@@ -19,13 +19,14 @@ enum MetricCatalogFixtures {
         let sr = Locale.preferredLanguages.first?.hasPrefix("sr") == true
         let walk = ru ? "6-мин ходьба" : sr ? "6-min hod" : "6-minute walk"
         let identifier = ru ? "Идентификатор" : sr ? "Identifikator" : "Identifier"
-        let specs: [(String, String, String, String)] = [
+        var specs: [(String, String, String, String)] = [
             ("six_min_walk_distance", walk, "m", "known"),
             ("six_minute_walking_test_distance", walk, "m", "known"),
             ("active_energy", ru ? "Активная энергия" : sr ? "Aktivna energija" : "Active energy", "kcal", "known"),
             ("unknown_metric", ru ? "Без единицы" : sr ? "Bez jedinice" : "Unknown unit", "", "unknown"),
             ("mixed_metric", ru ? "Разные единицы" : sr ? "Različite jedinice" : "Mixed units", "", "mixed"),
         ]
+        if has("--metrics-slow-range") { specs.append(("step_count", "Steps", "steps", "known")) }
         let legacy = ProcessInfo.processInfo.arguments.contains("--metrics-legacy-fixture")
         let range = metricRange()
         let rows: [[String: Any]] = specs.map { name, title, unit, status in
@@ -58,11 +59,12 @@ enum MetricCatalogFixtures {
             let base = name == "six_minute_walking_test_distance" ? 620.0 : 400.0
             return DataPoint(date: day, qty: base + Double(offset + 14), min: nil, max: nil)
         }
-        return MetricDataResponse(metric: name, bucket: "day", agg: name == "active_energy" ? "SUM" : "AVG",
+        return MetricDataResponse(metric: name, bucket: "day", agg: ["active_energy", "step_count"].contains(name) ? "SUM" : "AVG",
                                   points: points, bySource: nil, pointsBySource: nil)
     }
 
-    static func loadRange() throws -> MetricDateRange {
+    static func loadRange() async throws -> MetricDateRange {
+        if has("--metrics-slow-range") { try await Task.sleep(for: .seconds(8)) }
         if has("--metrics-unavailable-range") { throw URLError(.notConnectedToInternet) }
         if has("--metrics-invalid-range") { return MetricDateRange(min: "2026-02-30", max: "not-a-date") }
         if has("--metrics-no-range") { return MetricDateRange(min: "", max: "") }

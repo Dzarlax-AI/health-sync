@@ -26,6 +26,56 @@ struct SleepNight: Identifiable, Hashable, Sendable {
     }
 }
 
+extension SleepNight {
+    /// A source breakdown lists contributors, without identifying a preferred device.
+    func recordedSource(in groups: [SourceDataPoints]) -> String? {
+        let contributors = groups.compactMap { group -> (String, Double)? in
+            guard let point = group.points.first(where: { $0.date == date && $0.qty > 0 }) else { return nil }
+            return (group.source, point.qty)
+        }
+        guard contributors.count == 1, let (source, hours) = contributors.first,
+              !source.isEmpty, abs(hours - total) < 1.0 / 3600 else { return nil }
+        return source
+    }
+
+    static func loadDaily(from: String, to: String) async throws -> [SleepNight] {
+        async let totalT        = ServerClient.shared.metricData(name: "sleep_total",        from: from, to: to, bucket: "day")
+        async let deepT         = ServerClient.shared.metricData(name: "sleep_deep",         from: from, to: to, bucket: "day")
+        async let remT          = ServerClient.shared.metricData(name: "sleep_rem",          from: from, to: to, bucket: "day")
+        async let coreT         = ServerClient.shared.metricData(name: "sleep_core",         from: from, to: to, bucket: "day")
+        async let unspecifiedT  = ServerClient.shared.metricData(name: "sleep_unspecified",  from: from, to: to, bucket: "day")
+        async let awakeT        = ServerClient.shared.metricData(name: "sleep_awake",        from: from, to: to, bucket: "day")
+        // sleep_unspecified is non-fatal on pre-v2.3 servers; `try?`
+        // swallows the 404 so older deployments still render the chart.
+        let (totalR, deepR, remR, coreR, awakeR) = try await (totalT, deepT, remT, coreT, awakeT)
+        let unspecifiedR = try? await unspecifiedT
+
+        func index(_ pts: [DataPoint]?) -> [String: Double] {
+            var d: [String: Double] = [:]
+            for p in pts ?? [] { d[p.date] = p.qty }
+            return d
+        }
+        let t = index(totalR.points)
+        let dp = index(deepR.points)
+        let rm = index(remR.points)
+        let co = index(coreR.points)
+        let un = index(unspecifiedR?.points)
+        let aw = index(awakeR.points)
+        let dates = Set(t.keys).union(dp.keys).union(rm.keys).union(co.keys).union(un.keys).union(aw.keys)
+        return dates.sorted().map { date in
+            SleepNight(
+                date: date,
+                total:       t[date]  ?? 0,
+                deep:        dp[date] ?? 0,
+                rem:         rm[date] ?? 0,
+                core:        co[date] ?? 0,
+                unspecified: un[date] ?? 0,
+                awake:       aw[date] ?? 0
+            )
+        }
+    }
+}
+
 /// Flattened (date, stage, hours) point used for stacked-bar plotting. Swift
 /// Charts stacks BarMark automatically when foregroundStyle(by:) is set.
 private struct SleepStagePoint: Identifiable {
@@ -352,97 +402,30 @@ struct SleepView: View {
         loadError = nil
 
         let cal = Calendar(identifier: .gregorian)
-        let to = isoDate(Date())
-        let from = isoDate(cal.date(byAdding: .day, value: -days, to: Date()) ?? Date())
-        let lastFrom = isoDate(cal.date(byAdding: .day, value: -2, to: Date()) ?? Date())
+        let now = Date()
+        let to = isoDate(now)
+        let from = isoDate(cal.date(byAdding: .day, value: -(days - 1), to: now) ?? now)
 
         do {
-            async let totalT        = ServerClient.shared.metricData(name: "sleep_total",        from: from, to: to, bucket: "day")
-            async let deepT         = ServerClient.shared.metricData(name: "sleep_deep",         from: from, to: to, bucket: "day")
-            async let remT          = ServerClient.shared.metricData(name: "sleep_rem",          from: from, to: to, bucket: "day")
-            async let coreT         = ServerClient.shared.metricData(name: "sleep_core",         from: from, to: to, bucket: "day")
-            async let unspecifiedT  = ServerClient.shared.metricData(name: "sleep_unspecified",  from: from, to: to, bucket: "day")
-            async let awakeT        = ServerClient.shared.metricData(name: "sleep_awake",        from: from, to: to, bucket: "day")
-            // Last-night-only by-source query — covers two days to handle
-            // sleep that crosses midnight. Pick the source with the largest
-            // contribution; failure is non-fatal (source row hides itself).
-            async let sourceT = ServerClient.shared.metricData(
-                name: "sleep_total", from: lastFrom, to: to, bucket: "day", bySource: true
-            )
-
-            // sleep_unspecified is non-fatal: pre-v2.3 servers don't know
-            // the metric and 404 the request. `try?` swallows that so the
-            // rest of the chart still renders on older deployments.
-            let (totalR, deepR, remR, coreR, awakeR) = try await (totalT, deepT, remT, coreT, awakeT)
-            let unspecifiedR = try? await unspecifiedT
-
+            let series = try await SleepNight.loadDaily(from: from, to: to)
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            nights = mergeNights(total: totalR.points,
-                                 deep: deepR.points,
-                                 rem: remR.points,
-                                 core: coreR.points,
-                                 unspecified: unspecifiedR?.points,
-                                 awake: awakeR.points)
+            nights = series
+            lastNightSource = nil
+            isLoading = false
             lastLoadedAt = Date()
 
-            if let sourceR = try? await sourceT {
+            if let latest = series.last {
+                let source = try? await ServerClient.shared.metricData(
+                    name: "sleep_total", from: latest.date, to: latest.date, bucket: "day", bySource: true
+                )
                 guard !Task.isCancelled, generation == loadGeneration else { return }
-                lastNightSource = dominantSource(from: sourceR.pointsBySource)
-            } else {
-                lastNightSource = nil
+                lastNightSource = latest.recordedSource(in: source?.pointsBySource ?? [])
             }
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
             loadError = error.localizedDescription
         }
         if generation == loadGeneration { isLoading = false }
-    }
-
-    /// Pick the source with the largest sleep_total contribution across the
-    /// returned points. Server already cross-validates between Apple Watch
-    /// and ring sources for the daily aggregate; here we just surface which
-    /// one dominated for the latest day with data.
-    private func dominantSource(from groups: [SourceDataPoints]?) -> String? {
-        guard let groups, !groups.isEmpty else { return nil }
-        var best: (name: String, total: Double) = ("", 0)
-        for g in groups {
-            let total = (g.points.map(\.qty).max() ?? 0)  // most-recent day in this source
-            if total > best.total {
-                best = (g.source, total)
-            }
-        }
-        return best.total > 0 ? best.name : nil
-    }
-
-    private func mergeNights(total: [DataPoint]?,
-                             deep: [DataPoint]?,
-                             rem: [DataPoint]?,
-                             core: [DataPoint]?,
-                             unspecified: [DataPoint]?,
-                             awake: [DataPoint]?) -> [SleepNight] {
-        func index(_ pts: [DataPoint]?) -> [String: Double] {
-            var d: [String: Double] = [:]
-            for p in pts ?? [] { d[p.date] = p.qty }
-            return d
-        }
-        let t = index(total)
-        let dp = index(deep)
-        let rm = index(rem)
-        let co = index(core)
-        let un = index(unspecified)
-        let aw = index(awake)
-        let dates = Set(t.keys).union(dp.keys).union(rm.keys).union(co.keys).union(un.keys).union(aw.keys)
-        return dates.sorted().map { date in
-            SleepNight(
-                date: date,
-                total:       t[date]  ?? 0,
-                deep:        dp[date] ?? 0,
-                rem:         rm[date] ?? 0,
-                core:        co[date] ?? 0,
-                unspecified: un[date] ?? 0,
-                awake:       aw[date] ?? 0
-            )
-        }
     }
 
     // MARK: - Formatting

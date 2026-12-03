@@ -19,6 +19,9 @@ Local server path: `/Users/dzarlax/Projects/Code/Personal/health_processing`
 ## Commands
 
 ```bash
+# Verify the native dashboard and ingestion routes against a backend checkout
+python3 contract-tests/client-api/check.py ../health_processing
+
 # Open in Xcode
 open health-sync.xcodeproj
 

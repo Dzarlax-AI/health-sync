@@ -337,7 +337,7 @@ final class ServerClient {
     }
 
     func latestMetricValues() async throws -> [LatestValue] {
-        try await get([LatestValue].self, path: "/api/metrics/latest")
+        try await get([LatestValue]?.self, path: "/api/metrics/latest") ?? []
     }
 
     func listMetrics() async throws -> [MetricSummary] {
@@ -352,6 +352,7 @@ final class ServerClient {
                     from: String? = nil,
                     to: String? = nil,
                     bucket: String? = nil,
+                    aggregation: String? = nil,
                     bySource: Bool = false) async throws -> MetricDataResponse {
         if MetricCatalogFixtures.enabled { return MetricCatalogFixtures.data(name: name, from: from, to: to) }
         if InsightFixtures.enabled { return InsightFixtures.metricData(name: name, from: from) }
@@ -359,12 +360,17 @@ final class ServerClient {
         if let from { q.append(URLQueryItem(name: "from", value: from)) }
         if let to { q.append(URLQueryItem(name: "to", value: to)) }
         if let bucket { q.append(URLQueryItem(name: "bucket", value: bucket)) }
-        if bySource { q.append(URLQueryItem(name: "by_source", value: "1")) }
+        if let aggregation { q.append(URLQueryItem(name: "agg", value: aggregation)) }
+        if bySource {
+            q.append(URLQueryItem(name: "by_source", value: "1"))
+        } else if bucket == "day" {
+            q.append(URLQueryItem(name: "view", value: "quantity"))
+        }
         return try await get(MetricDataResponse.self, path: "/api/metrics/data", query: q)
     }
 
     func metricRange(name: String) async throws -> MetricDateRange {
-        if MetricCatalogFixtures.enabled { return try MetricCatalogFixtures.loadRange() }
+        if MetricCatalogFixtures.enabled { return try await MetricCatalogFixtures.loadRange() }
         return try await get(MetricDateRange.self,
                       path: "/api/metrics/range",
                       query: [URLQueryItem(name: "metric", value: name)])

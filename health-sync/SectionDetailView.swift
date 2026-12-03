@@ -23,7 +23,7 @@ struct SectionDetailView: View {
     @State private var todayInsights = TodayInsightsController()
 
     @State private var section: SectionResponse?
-    @State private var pointsByMetric: [String: [DataPoint]] = [:]
+    @State private var pointsByChart: [SectionChart: [DataPoint]] = [:]
     @State private var readinessHistory: [ReadinessPoint] = []
     @State private var sleepNights: [SleepNight] = []
     @State private var days: Int = 30
@@ -146,7 +146,7 @@ struct SectionDetailView: View {
             } else if c.stacked == true {
                 sleepStagesChartView()
             } else if let metric = c.metric {
-                metricChartView(metric: metric, color: parseColor(c.color), isBar: c.type == "bar")
+                metricChartView(metric: metric, series: pointsByChart[c] ?? [], color: parseColor(c.color), isBar: c.type == "bar")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -231,8 +231,8 @@ struct SectionDetailView: View {
     }
 
     @ViewBuilder
-    private func metricChartView(metric: String, color: Color, isBar: Bool) -> some View {
-        let points = (pointsByMetric[metric] ?? []).compactMap { point -> (id: String, date: Date, qty: Double)? in
+    private func metricChartView(metric: String, series: [DataPoint], color: Color, isBar: Bool) -> some View {
+        let points = series.compactMap { point -> (id: String, date: Date, qty: Double)? in
             guard let date = Self.chartDate(point.date) else { return nil }
             return (point.date, date, point.qty)
         }
@@ -280,10 +280,16 @@ struct SectionDetailView: View {
     }
 
     private var chartPlaceholder: some View {
-        Text("No data in this range.")
-            .font(.dsCaption)
-            .foregroundStyle(Color.dsHorizonTextSecondary)
-            .frame(maxWidth: .infinity, minHeight: 100)
+        Group {
+            if isLoading {
+                ProgressView()
+            } else {
+                Text("No data in this range.")
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 100)
     }
 
     private var stagePoints: [SleepStageChartPoint] {
@@ -374,6 +380,9 @@ struct SectionDetailView: View {
         let requestGeneration = UUID()
         chartLoadGeneration = requestGeneration
         isLoading = true
+        pointsByChart = [:]
+        sleepNights = []
+        readinessHistory = []
         await loadCharts(for: section, days: days, generation: requestGeneration)
         if requestGeneration == chartLoadGeneration {
             isLoading = false
@@ -385,13 +394,7 @@ struct SectionDetailView: View {
     private enum ChartChunk: Sendable {
         case readiness([ReadinessPoint])
         case sleepStages([SleepNight])
-        case metric(String, [DataPoint])
-    }
-
-    private struct ChartPayload: Sendable {
-        var readinessHistory: [ReadinessPoint] = []
-        var sleepNights: [SleepNight] = []
-        var pointsByMetric: [String: [DataPoint]] = [:]
+        case metric(SectionChart, [DataPoint])
     }
 
     private struct SleepStageChartPoint: Identifiable {
@@ -401,27 +404,13 @@ struct SectionDetailView: View {
         let hours: Double
     }
 
-    /// Fetch the time series data for each chart in parallel. Readiness and
-    /// sleep stages have their own dedicated endpoints; everything else maps
-    /// to /api/metrics/data. Per-chart failures are swallowed so one bad
-    /// fetch doesn't blank the whole page.
+    /// A slower chart must not delay its siblings or overwrite a newer period.
     private func loadCharts(for s: SectionResponse, days: Int, generation: UUID) async {
-        let payload = await fetchChartPayload(for: s, days: days)
-        guard !Task.isCancelled, generation == chartLoadGeneration else { return }
-        readinessHistory = payload.readinessHistory
-        sleepNights = payload.sleepNights
-        pointsByMetric = payload.pointsByMetric
-    }
-
-    /// Collect all range data before applying it. A generation guard at the
-    /// call site prevents an older picker request from repainting a newer one.
-    private func fetchChartPayload(for s: SectionResponse, days: Int) async -> ChartPayload {
         let cal = Calendar(identifier: .gregorian)
         let now = Date.now
         let to = isoDate(now)
         let from = isoDate(cal.date(byAdding: .day, value: -(days - 1), to: now) ?? now)
 
-        var payload = ChartPayload()
         await withTaskGroup(of: ChartChunk?.self) { group in
             for chart in s.charts {
                 if chart.virtual == true {
@@ -431,68 +420,36 @@ struct SectionDetailView: View {
                     }
                 } else if chart.stacked == true {
                     group.addTask {
-                        let nights = (try? await Self.loadSleepStages(from: from, to: to)) ?? []
+                        let nights = (try? await SleepNight.loadDaily(from: from, to: to)) ?? []
                         return .sleepStages(nights)
                     }
                 } else if let metric = chart.metric {
                     group.addTask {
                         let resp = try? await ServerClient.shared.metricData(
-                            name: metric, from: from, to: to, bucket: "day"
+                            name: metric, from: from, to: to, bucket: "day", aggregation: chart.agg
                         )
-                        return .metric(metric, resp?.points ?? [])
+                        return .metric(chart, resp?.points ?? [])
                     }
                 } else {
                     group.addTask { nil }
                 }
             }
             for await chunk in group {
+                guard !Task.isCancelled, generation == chartLoadGeneration else {
+                    group.cancelAll()
+                    return
+                }
                 switch chunk {
-                case .readiness(let pts):           payload.readinessHistory = pts
-                case .sleepStages(let nights):      payload.sleepNights = nights
-                case .metric(let m, let pts):       payload.pointsByMetric[m] = pts
+                case .readiness(let pts):           readinessHistory = pts
+                case .sleepStages(let nights):      sleepNights = nights
+                case .metric(let chart, let pts):   pointsByChart[chart] = pts
                 case .none:                         break
                 }
             }
         }
-        return payload
     }
 
-    private static func loadSleepStages(from: String, to: String) async throws -> [SleepNight] {
-        async let totalT        = ServerClient.shared.metricData(name: "sleep_total",        from: from, to: to, bucket: "day")
-        async let deepT         = ServerClient.shared.metricData(name: "sleep_deep",         from: from, to: to, bucket: "day")
-        async let remT          = ServerClient.shared.metricData(name: "sleep_rem",          from: from, to: to, bucket: "day")
-        async let coreT         = ServerClient.shared.metricData(name: "sleep_core",         from: from, to: to, bucket: "day")
-        async let unspecifiedT  = ServerClient.shared.metricData(name: "sleep_unspecified",  from: from, to: to, bucket: "day")
-        async let awakeT        = ServerClient.shared.metricData(name: "sleep_awake",        from: from, to: to, bucket: "day")
-        // sleep_unspecified is non-fatal on pre-v2.3 servers; `try?`
-        // swallows the 404 so older deployments still render the chart.
-        let (totalR, deepR, remR, coreR, awakeR) = try await (totalT, deepT, remT, coreT, awakeT)
-        let unspecifiedR = try? await unspecifiedT
 
-        func index(_ pts: [DataPoint]?) -> [String: Double] {
-            var d: [String: Double] = [:]
-            for p in pts ?? [] { d[p.date] = p.qty }
-            return d
-        }
-        let t = index(totalR.points)
-        let dp = index(deepR.points)
-        let rm = index(remR.points)
-        let co = index(coreR.points)
-        let un = index(unspecifiedR?.points)
-        let aw = index(awakeR.points)
-        let dates = Set(t.keys).union(dp.keys).union(rm.keys).union(co.keys).union(un.keys).union(aw.keys)
-        return dates.sorted().map { date in
-            SleepNight(
-                date: date,
-                total:       t[date]  ?? 0,
-                deep:        dp[date] ?? 0,
-                rem:         rm[date] ?? 0,
-                core:        co[date] ?? 0,
-                unspecified: un[date] ?? 0,
-                awake:       aw[date] ?? 0
-            )
-        }
-    }
 
     // MARK: - Helpers
 

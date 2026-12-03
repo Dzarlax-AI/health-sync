@@ -61,6 +61,24 @@ final class MetricsFlowUITests: XCTestCase {
     }
 
     @MainActor
+    func testMonthlyStepsVisibleBeforeSlowRangeMetadata() throws {
+        let app = launch(extra: ["--metrics-slow-range"])
+        let row = app.buttons["metric-row-step_count"]
+        reveal(row, app)
+        let clock = ContinuousClock()
+        let start = clock.now
+        row.tap()
+        let latest = app.staticTexts["414 steps"].firstMatch
+        XCTAssertTrue(latest.exists || latest.waitForExistence(timeout: 5))
+        let elapsed = start.duration(to: clock.now)
+        print("Monthly steps, tap to visible value: \(elapsed)")
+        XCTAssertLessThan(elapsed, .seconds(8))
+        XCTAssertFalse(app.staticTexts["Recorded since"].exists)
+        XCTAssertTrue(app.staticTexts["Recorded since"].waitForExistence(timeout: 12))
+        app.terminate()
+    }
+
+    @MainActor
     func testHistoricalRecordsAndReturnToCurrentPeriod() throws {
         let app = launch(extra: ["--metrics-history-fixture"])
         let row = app.buttons["metric-row-active_energy"]

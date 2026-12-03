@@ -50,6 +50,19 @@ struct MetricCatalogTests {
         #expect(MetricUnitMetadata(metric: "active_energy", units: " ", status: "known").displayUnit == nil)
     }
 
+    @Test func fullAndQuantitySeriesDecodeTheSameDailyValues() throws {
+        let responses = [
+            #"{"metric":"step_count","bucket":"day","agg":"SUM","points":[{"date":"2026-11-01","qty":0},{"date":"2026-11-03","qty":12}]}"#,
+            #"{"metric":"step_count","bucket":"day","agg":"SUM","points":[{"date":"2026-11-01","qty":0,"min":0,"max":0},{"date":"2026-11-03","qty":12,"min":1,"max":11}]}"#
+        ]
+        for json in responses {
+            let series = try JSONDecoder().decode(MetricDataResponse.self, from: Data(json.utf8))
+            #expect(series.agg == "SUM")
+            #expect(series.points?.map(\.date) == ["2026-11-01", "2026-11-03"])
+            #expect(series.points?.map(\.qty) == [0, 12])
+        }
+    }
+
     @Test func fixtureRespectsBothRequestedRangeBounds() {
         let range = MetricCatalogFixtures.metricRange()
         let response = MetricCatalogFixtures.data(name: "active_energy", from: range.max, to: range.max)
