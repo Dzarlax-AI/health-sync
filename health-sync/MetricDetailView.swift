@@ -1,16 +1,6 @@
 import SwiftUI
 import Charts
 
-/// Metrics for which the server uses SUM aggregation (totals per bucket).
-/// Mirrored from `internal/storage/aggregates.go::SumMetrics`. Used here to
-/// pick bar vs line chart and pick a sensible default `agg` query.
-private let sumMetrics: Set<String> = [
-    "step_count", "active_energy", "basal_energy_burned",
-    "apple_exercise_time", "apple_stand_time", "flights_climbed",
-    "walking_running_distance", "time_in_daylight", "apple_stand_hour",
-    "sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_unspecified", "sleep_awake",
-]
-
 struct MetricDetailView: View {
     let metric: String
     let displayName: String?
@@ -37,7 +27,7 @@ struct MetricDetailView: View {
                                 days: days, minimum: historicalRange?.from)!
     }
 
-    private var isSum: Bool { sumMetrics.contains(metric) }
+    private var isSum: Bool { controller.aggregation?.uppercased() == "SUM" }
 
     var body: some View {
         let window = selectedWindow

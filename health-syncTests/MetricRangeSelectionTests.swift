@@ -154,6 +154,67 @@ struct MetricRangeSelectionTests {
         #expect(controller.availableRange == nil)
     }
 
+    @Test func populatedChartUsesServerAggregationBeforeHistoryLookupFinishes() async throws {
+        let gate = MetricDataGate()
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
+        let controller = MetricDetailController(data: { metric, _ in
+            MetricDataResponse(metric: metric, bucket: "day", agg: "SUM",
+                points: [DataPoint(date: window.from, qty: 0, min: nil, max: nil)],
+                bySource: nil, pointsBySource: nil)
+        }, range: { metric in
+            _ = await gate.load(metric)
+            return MetricDateRange(min: window.from, max: window.to)
+        }, context: { "account" })
+        let load = Task { await controller.load(metric: "step_count", window: window) }
+        await gate.wait()
+        #expect(!controller.isLoading)
+        #expect(controller.availableRange == nil)
+        #expect(controller.points.first?.qty == 0)
+        #expect(controller.aggregation == "SUM")
+        #expect(controller.displayedWindow == window)
+        gate.finish(date: window.to, qty: 0)
+        await load.value
+        #expect(controller.availableRange == window)
+    }
+
+    @Test func lateBoundsCannotReplaceNewChart() async throws {
+        let gate = MetricDataGate()
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
+        let controller = MetricDetailController(data: { metric, _ in
+            Self.response(metric, date: metric == "empty" ? nil : window.to)
+        }, range: { metric in
+            if metric != "empty" { throw URLError(.notConnectedToInternet) }
+            _ = await gate.load(metric)
+            return MetricDateRange(min: "2025-01-01", max: "2025-01-10")
+        }, context: { "account" })
+        let old = Task { await controller.load(metric: "empty", window: window) }
+        await gate.wait()
+        #expect(controller.displayedWindow == window)
+        #expect(!controller.isLoading)
+        await controller.load(metric: "new", window: window)
+        gate.finish(date: window.to, qty: 0)
+        await old.value
+        #expect(controller.points.count == 1)
+        #expect(controller.availableRange == nil)
+    }
+
+    @Test func sourceAttributionRequiresOneContributorOnDisplayedDay() {
+        let night = SleepNight(date: "2026-11-01", total: 6, deep: 0, rem: 0, core: 6, unspecified: 0, awake: 0)
+        let watch = SourceDataPoints(source: "Watch", points: [
+            DataPoint(date: "2026-11-01", qty: 6, min: nil, max: nil)
+        ])
+        let yesterday = SourceDataPoints(source: "Ring", points: [
+            DataPoint(date: "2026-10-31", qty: 9, min: nil, max: nil)
+        ])
+        let ring = SourceDataPoints(source: "Ring", points: [
+            DataPoint(date: "2026-11-01", qty: 8, min: nil, max: nil)
+        ])
+        #expect(night.recordedSource(in: [yesterday]) == nil)
+        #expect(night.recordedSource(in: [yesterday, watch]) == "Watch")
+        #expect(night.recordedSource(in: [ring]) == nil)
+        #expect(night.recordedSource(in: [ring, watch]) == nil)
+    }
+
     private static func response(_ metric: String, date: String? = nil, qty: Double = 0) -> MetricDataResponse {
         MetricDataResponse(metric: metric, bucket: "day", agg: "AVG",
             points: date.map { [DataPoint(date: $0, qty: qty, min: nil, max: nil)] } ?? [],

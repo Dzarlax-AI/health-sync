@@ -52,6 +52,7 @@ struct MetricDateWindow: Hashable {
 @Observable
 final class MetricDetailController {
     private(set) var points: [DataPoint] = []
+    private(set) var aggregation: String?
     private(set) var displayedWindow: MetricDateWindow?
     private(set) var availableRange: MetricDateWindow?
     private(set) var isLoading = false
@@ -84,41 +85,50 @@ final class MetricDetailController {
             let requestedContext = try context()
             let identity = requestedContext + "|" + metric
             if appliedIdentity != identity {
-                points = []
-                displayedWindow = nil
+                clearChart()
                 appliedIdentity = identity
             }
-            // The range is advisory: a failed metadata read must not discard a valid chart.
-            async let bounds = readRange(metric)
-            async let values = readData(metric, window)
-            let (dataResult, rangeResult) = await (values, bounds)
-            guard requestID == id, !Task.isCancelled else { return }
-            guard (try? context()) == requestedContext else {
-                points = []; displayedWindow = nil; appliedIdentity = nil
-                loadError = ServerError.configurationChanged.localizedDescription
+            func mayPublish() -> Bool {
+                guard requestID == id, !Task.isCancelled else { return false }
+                guard (try? context()) == requestedContext else {
+                    clearChart()
+                    loadError = ServerError.configurationChanged.localizedDescription
+                    return false
+                }
+                return true
+            }
+            let response: MetricDataResponse
+            do {
+                response = try await data(metric, window)
+            } catch {
+                if mayPublish() { loadError = error.localizedDescription }
                 return
             }
-            availableRange = rangeResult
-            switch dataResult {
-            case .success(let response):
-                points = response.points ?? []
-                displayedWindow = window
-            case .failure(let error): loadError = error.localizedDescription
-            }
+            guard mayPublish() else { return }
+            points = response.points ?? []
+            aggregation = response.agg
+            displayedWindow = window
+            isLoading = false
+            // Bounds enrich both the stats card and empty history navigation.
+            let bounds = await readRange(metric)
+            if mayPublish() { availableRange = bounds }
         } catch {
             guard requestID == id, !Task.isCancelled else { return }
-            points = []; displayedWindow = nil; appliedIdentity = nil
+            clearChart()
             loadError = error.localizedDescription
         }
+    }
+
+    private func clearChart() {
+        points = []
+        aggregation = nil
+        availableRange = nil
+        displayedWindow = nil
+        appliedIdentity = nil
     }
 
     private func readRange(_ metric: String) async -> MetricDateWindow? {
         guard let value = try? await range(metric) else { return nil }
         return MetricDateWindow(from: value.min, to: value.max)
-    }
-
-    private func readData(_ metric: String, _ window: MetricDateWindow) async -> Result<MetricDataResponse, Error> {
-        do { return .success(try await data(metric, window)) }
-        catch { return .failure(error) }
     }
 }

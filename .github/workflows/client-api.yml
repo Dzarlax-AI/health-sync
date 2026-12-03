@@ -1,0 +1,23 @@
+name: Shared Health API
+
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          path: ios
+          persist-credentials: false
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          repository: Dzarlax-AI/health_dashboard
+          ref: main
+          path: server
+          persist-credentials: false
+      - run: |
+          python3 ios/contract-tests/client-api/check.py server
+          python3 ios/contract-tests/client-api/test_checker.py server
