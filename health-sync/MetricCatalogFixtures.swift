@@ -13,6 +13,7 @@ enum MetricCatalogFixtures {
         if has("--metrics-missing-config") { throw ServerError.missingConfig }
         catalogueAttempts += 1
         if has("--metrics-network-retry"), catalogueAttempts == 1 { throw URLError(.notConnectedToInternet) }
+        if has("--metrics-cancel-load"), catalogueAttempts == 1 { throw URLError(.cancelled) }
         if has("--metrics-empty-catalogue") { return [] }
         let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
         let sr = Locale.preferredLanguages.first?.hasPrefix("sr") == true

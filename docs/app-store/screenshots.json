@@ -1,0 +1,254 @@
+{
+  "result_bundle": "health-sync-appstore-final-20261110.xcresult",
+  "screenshots": [
+    {
+      "name": "qa-privacy-accessibility-bottom",
+      "file": "qa/qa-privacy-accessibility-bottom.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAtAccessibilityTextSize()"
+    },
+    {
+      "name": "qa-privacy-accessibility-top",
+      "file": "qa/qa-privacy-accessibility-top.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAtAccessibilityTextSize()"
+    },
+    {
+      "name": "qa-privacy-en-top",
+      "file": "qa/qa-privacy-en-top.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "qa-privacy-ru-top",
+      "file": "qa/qa-privacy-ru-top.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "qa-privacy-sr-top",
+      "file": "qa/qa-privacy-sr-top.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "qa-support-en",
+      "file": "qa/qa-support-en.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "qa-support-ru",
+      "file": "qa/qa-support-ru.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "qa-support-sr",
+      "file": "qa/qa-support-sr.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testPrivacyAndSupportWithoutServerInAllLanguages()"
+    },
+    {
+      "name": "store-en-dark-01-today",
+      "file": "screenshots/en/dark/store-en-dark-01-today.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-02-sleep",
+      "file": "screenshots/en/dark/store-en-dark-02-sleep.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-03-sleep-stages",
+      "file": "screenshots/en/dark/store-en-dark-03-sleep-stages.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-04-trends",
+      "file": "screenshots/en/dark/store-en-dark-04-trends.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-05-metrics",
+      "file": "screenshots/en/dark/store-en-dark-05-metrics.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-06-metric-history",
+      "file": "screenshots/en/dark/store-en-dark-06-metric-history.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-07-settings",
+      "file": "screenshots/en/dark/store-en-dark-07-settings.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-dark-08-privacy",
+      "file": "screenshots/en/dark/store-en-dark-08-privacy.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsDark()"
+    },
+    {
+      "name": "store-en-light-01-today",
+      "file": "screenshots/en/light/store-en-light-01-today.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-02-sleep",
+      "file": "screenshots/en/light/store-en-light-02-sleep.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-03-sleep-stages",
+      "file": "screenshots/en/light/store-en-light-03-sleep-stages.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-04-trends",
+      "file": "screenshots/en/light/store-en-light-04-trends.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-05-metrics",
+      "file": "screenshots/en/light/store-en-light-05-metrics.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-06-metric-history",
+      "file": "screenshots/en/light/store-en-light-06-metric-history.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-07-settings",
+      "file": "screenshots/en/light/store-en-light-07-settings.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    },
+    {
+      "name": "store-en-light-08-privacy",
+      "file": "screenshots/en/light/store-en-light-08-privacy.png",
+      "width": 1206,
+      "height": 2622,
+      "alpha": false,
+      "data": "synthetic",
+      "device": "iPhone 17 Pro",
+      "test": "AppStorePreparationUITests/testCaptureEnglishStoreScreenshotsLight()"
+    }
+  ],
+  "selected_for_upload": [
+    "screenshots/en/light/store-en-light-01-today.png",
+    "screenshots/en/dark/store-en-dark-02-sleep.png",
+    "screenshots/en/light/store-en-light-03-sleep-stages.png",
+    "screenshots/en/dark/store-en-dark-04-trends.png",
+    "screenshots/en/light/store-en-light-06-metric-history.png",
+    "screenshots/en/dark/store-en-dark-07-settings.png"
+  ],
+  "note": "Raw XCTest captures. No resizing, retouching or personal health data."
+}

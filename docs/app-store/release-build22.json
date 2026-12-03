@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "build": "22",
+  "bundle_id": "com.dzarlax.health-sync",
+  "source_commit": "c57ef29ae9507c2568482764932a37b3329273d2",
+  "source_includes_local_privacy_changes": true,
+  "source_snapshot": "/private/tmp/health-sync-privacy22-source-20261110",
+  "status": "selected_for_app_store_version",
+  "archive_path": "/private/tmp/health-sync-privacy22-20261110.xcarchive",
+  "archive_manifest_verified": true,
+  "archive_codesign_verified": true,
+  "archive_healthkit_verified": true,
+  "upload_log": "/private/tmp/health-sync-privacy22-upload-20261110.log",
+  "upload_accepted": true,
+  "processing_status": "Ready to Submit",
+  "connect_build_id": "320957e7-e5de-4af4-b77a-7a05412b14e3",
+  "selected_version": "1.0",
+  "selection_verified_after_reload": true,
+  "selected_at": "2026-11-10T17:10:45+01:00",
+  "submitted_for_review": false
+}

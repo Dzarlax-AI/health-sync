@@ -136,6 +136,13 @@ final class MetricsFlowUITests: XCTestCase {
     }
 
     @MainActor
+    func testCancelledCatalogueLoadDoesNotShowRetry() throws {
+        let app = launch(extra: ["--metrics-cancel-load"])
+        XCTAssertTrue(app.staticTexts["No metrics yet."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["metrics-retry"].exists)
+    }
+
+    @MainActor
     func testUnavailableOrInvalidRangeDoesNotOfferHistoricalAction() throws {
         for flag in ["--metrics-invalid-range", "--metrics-unavailable-range", "--metrics-no-range"] {
             let app = launch(extra: ["--metrics-history-fixture", flag])

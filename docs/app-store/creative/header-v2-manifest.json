@@ -1,0 +1,76 @@
+{
+  "date": "2026-11-11",
+  "appId": "6762629294",
+  "appVersion": "1.0",
+  "appStatusObserved": "Ready for Distribution",
+  "source": "Offline AppKit/CoreGraphics renderer render-header-v2.swift using actual app screenshots with synthetic data; embedded UI remains English.",
+  "reason": "Previous headline was clipped in the supplied iPhone product-page screenshot. Moved copy and phones into the center and removed small copy from Header.",
+  "assets": [
+    {
+      "file": "header-v2-universal-en-US.png",
+      "locale": "en-US",
+      "intendedPlacement": "Product Page Header",
+      "width": 5244,
+      "height": 2950,
+      "alpha": false,
+      "sha256": "9ac4a7b00223fbd5d9168b79f1cd8fab4418b44b2c99a8a2d014a2da62436017",
+      "appStoreAssetId": "07c00019-3158-88ae-8004-0236b2a34f06",
+      "status": "Approved",
+      "liveUsageVerified": "Product Page Header, iOS App Version 1.0, English (U.S.)"
+    },
+    {
+      "file": "header-v2-universal-ru.png",
+      "locale": "ru",
+      "intendedPlacement": "Product Page Header",
+      "width": 5244,
+      "height": 2950,
+      "alpha": false,
+      "sha256": "e61e661a6ab617f4cc1f8bdaba8f9f169bb4d3c5a4b38bc93174880fcf3bdc66",
+      "appStoreAssetId": "96000019-3158-88ae-8009-65c1fad9f654",
+      "status": "Approved",
+      "liveUsageVerified": "Product Page Header, iOS App Version 1.0, Russian"
+    }
+  ],
+  "submission": {
+    "id": "e00f06c6-45c6-45fc-8bcd-aa738abf7da6",
+    "submittedAt": "2026-11-11T19:03:00+01:00",
+    "status": "Approved",
+    "itemCount": 2,
+    "url": "https://appstoreconnect.apple.com/apps/6762629294/distribution/reviewsubmissions/details/e00f06c6-45c6-45fc-8bcd-aa738abf7da6"
+  },
+  "verification": {
+    "mobilePreviews": [
+      "header-v2-mobile-en-US.png",
+      "header-v2-mobile-ru.png"
+    ],
+    "previewSize": [
+      590,
+      350
+    ],
+    "method": "Approximate center crop based on supplied iPhone screenshot; both previews visually inspected. Actual live App Store rendering remains unverified until approval and replacement.",
+    "proof": "header-v2-review-20261111.jpg"
+  },
+  "liveReplacementPending": false,
+  "nextStep": "Check the actual iPhone App Store product page after storefront propagation.",
+  "unchanged": [
+    "App binary and build 22",
+    "Live app release",
+    "Search Results",
+    "App screenshots"
+  ],
+  "publication": {
+    "date": "2026-11-12",
+    "status": "Published in App Store Connect",
+    "verification": "Each v2 asset Recent Usage shows Product Page Header for iOS App Version 1.0 and its matching locale, Ready for Distribution. Actual iPhone storefront propagation has not been checked.",
+    "locales": {
+      "en-US": {
+        "lastModifiedObserved": "2026-11-12T19:18:00+01:00",
+        "proof": "header-v2-published-en-US-20261112.jpg"
+      },
+      "ru": {
+        "lastModifiedObserved": "2026-11-12T19:19:00+01:00",
+        "proof": "header-v2-published-ru-20261112.jpg"
+      }
+    }
+  }
+}

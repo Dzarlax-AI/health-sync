@@ -1,0 +1,35 @@
+{
+  "pr": "https://github.com/Dzarlax-AI/health-sync/pull/24",
+  "source_commit": "2fa4c314f72f313cd8b2767828eb757e49f94a5a",
+  "source_tree": "dd0de55d7d24517e38b9f6cef379fea325c9f6c1",
+  "tests": {
+    "passed": 172,
+    "failed": 0,
+    "skipped": 0
+  },
+  "source_directory": "/private/tmp/health-horizon-release-source-20261110",
+  "archive": "succeeded",
+  "upload": "accepted_by_apple",
+  "testflight_readiness": "user_will_verify",
+  "archive_path": "/private/tmp/health-horizon-20261110.xcarchive",
+  "version": "1.0",
+  "archive_build": "1",
+  "signed_bundle_verified": true,
+  "blended_center_contrast_lower_bound": 3.124,
+  "review": {
+    "CodeRabbit": "SUCCESS",
+    "blocking_findings": 0,
+    "nitpick": "Blended gauge center coverage; independently bounded over all RGB backgrounds and passed 3:1. Nonblocking docstring coverage warning retained."
+  },
+  "merge_commit": "471b111a2068165027b7a50df395470c7f5c2a54",
+  "merged_tree_matches_archive_source": true,
+  "uploaded_build": "21",
+  "apple_processing": "processing_at_upload_completion",
+  "upload_log": "/private/tmp/health-horizon-upload.log",
+  "merged_main_smoke_tests": {
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0
+  },
+  "temporary_release_source_and_build_cache_removed": true
+}

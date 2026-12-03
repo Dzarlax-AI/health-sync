@@ -55,6 +55,14 @@ Settings includes background status and recent diagnostic events to help disting
 
 The app reads HealthKit data; it does not write health records. HealthKit permissions and background behavior need real-device validation.
 
+### Privacy and support
+
+Settings includes a built-in privacy policy and setup/support guide, available without a server connection in English, Russian and Serbian. They describe the selected HealthKit reads, configured-server uploads, local storage, sync controls and the distinction between Health access and permission for external AI processing. The server operator controls its own retention, backups and deletion process. These information screens do not implement or certify server-side AI consent.
+
+`health-sync/PrivacyInfo.xcprivacy` declares the app's own-container UserDefaults access (`CA92.1`) and no tracking. This required-reason declaration is separate from App Store Connect's data-collection questionnaire; the server deployment's actual practices must be verified before completing that questionnaire. Public [privacy](https://dzarlax-ai.github.io/health-sync/privacy.html) and [support](https://dzarlax-ai.github.io/health-sync/support.html) pages are hosted on GitHub Pages in English, Russian and Serbian. Their source is in `docs/public/`; the publication-only `codex/app-store-pages` branch contains those files at its root.
+
+Submission preparation is recorded in [the App Store plan](docs/ai-plans/2026-11-10-app-store-submission.html). [The local submission gallery](docs/app-store/index.html) contains synthetic screenshot assets and verification details. App Store screenshots use isolated test fixtures. Review uses the existing restricted `review` tenant, refreshed with 120 days of artificial records through 10 November 2026. The existing API key is unchanged and remains outside Git. No additional server was provisioned. `scripts/refresh-review-demo.py` defaults to an offline dry run; its guarded apply path checks review identity, synthetic sources and notification settings before ingestion.
+
 The following scheduler identifiers are already declared in [Info.plist](health-sync/Info.plist):
 
 - `com.health-sync.background-sync`

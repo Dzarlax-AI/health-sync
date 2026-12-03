@@ -141,6 +141,7 @@ final class RelayPushTests: XCTestCase {
     }
 
     private func makePreferences(
+        inboxEnabled: Bool = true,
         apnsPushEnabled: Bool = true,
         apnsPushConfigured: Bool? = true,
         apnsTransportMode: String? = nil,
@@ -160,7 +161,7 @@ final class RelayPushTests: XCTestCase {
             pushDaytimeUpdates: true,
             pushDigestsNudges: true,
             telegramNotificationsEnabled: true,
-            inboxEnabled: true,
+            inboxEnabled: inboxEnabled,
             apnsPushEnabled: apnsPushEnabled,
             apnsPushConfigured: apnsPushConfigured,
             apnsTransportMode: apnsTransportMode,
@@ -168,6 +169,27 @@ final class RelayPushTests: XCTestCase {
             telegramConfigured: false,
             activePushDevicesCount: 0
         )
+    }
+
+    func testPushOptInOnlyOffersUsableServerTransports() {
+        XCTAssertTrue(PushNotificationOptIn.supportsPush(makePreferences(), relaySupported: false))
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(makePreferences(inboxEnabled: false), relaySupported: true))
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(makePreferences(apnsPushEnabled: false), relaySupported: true))
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(makePreferences(apnsPushConfigured: false), relaySupported: true))
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(makePreferences(apnsTransportMode: "none"), relaySupported: true))
+
+        let relay = makePreferences(apnsTransportMode: "relay", apnsRelayURL: RelayPushConstants.trustedProductionOrigin)
+        XCTAssertTrue(PushNotificationOptIn.supportsPush(relay, relaySupported: true))
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(relay, relaySupported: false))
+        let untrustedRelay = makePreferences(apnsTransportMode: "relay", apnsRelayURL: "https://example.org")
+        XCTAssertFalse(PushNotificationOptIn.supportsPush(untrustedRelay, relaySupported: true))
+    }
+
+    func testPushOptInRespectsExistingNotificationDenial() {
+        XCTAssertTrue(PushNotificationOptIn.canAsk(.notDetermined))
+        XCTAssertTrue(PushNotificationOptIn.canAsk(.authorized))
+        XCTAssertTrue(PushNotificationOptIn.canAsk(.provisional))
+        XCTAssertFalse(PushNotificationOptIn.canAsk(.denied))
     }
 
     func testRestoredRegistrationReattestsWhenTheInstallationKeyIsInvalid() async {

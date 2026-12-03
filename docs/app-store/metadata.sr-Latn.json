@@ -1,0 +1,14 @@
+{
+  "status": "draft_not_submitted",
+  "appName": "Sync for Health dash",
+  "version": "1.0",
+  "supportUrl": "https://dzarlax-ai.github.io/health-sync/support.html",
+  "privacyPolicyUrl": "https://dzarlax-ai.github.io/health-sync/privacy.html",
+  "locale": "sr-Latn",
+  "appStoreConnectStatus": "unsupported_locale",
+  "promotionalText": "Povežite Apple Health sa svojim serverom. Pratite san, aktivnost i oporavak i izaberite koje zdravstvene podatke želite da sinhronizujete.",
+  "description": "Sync for Health dash povezuje Apple Health na vašem iPhone uređaju sa kompatibilnim Health Dashboard serverom.\n\nPotrebni su adresa servera i API ključ koji izdaje njegov administrator. Aplikacija ne obezbeđuje server niti kreira naloge.\n\nVAŠ DNEVNI PREGLED\nPregledajte dnevne pokazatelje, istoriju sna, promene spremnosti za napor i pojedinačne zdravstvene metrike u interfejsu za iPhone. Grafikoni i objašnjenja prikazuju podatke dostupne na povezanom serveru.\n\nIZABERITE PODATKE ZA SINHRONIZACIJU\nIzaberite vitalne znake, aktivnost, san i druge podržane kategorije. Upravljajte slanjem treninga i, po želji, zapisa pulsa tokom njih. Proverite nedavna slanja i ponovite neuspele pokušaje.\n\nSINHRONIZACIJA U POZADINI\nUključite sinhronizaciju u pozadini i izaberite željeni interval. iOS određuje kada se pozadinski zadaci izvršavaju, pa slanje može kasniti. Dok je aplikacija otvorena, sinhronizaciju možete pokrenuti ručno.\n\nPOVEZIVANJE SA VAŠIM SERVEROM\nAplikacija čita podatke iz aplikacije Apple Health kojima ste dozvolili pristup i šalje izabrane kategorije podešenom serveru. API ključ se čuva u sistemu Keychain na iPhone uređaju. Podešavanja servera određuju sadržaj pregleda i dostupna AI objašnjenja.\n\nZA IPHONE\nSvetla i tamna tema. Interfejs je dostupan na engleskom, ruskom i srpskom jeziku. Jezik sadržaja pregleda podešava se na serveru.\n\nPodaci, ocene i objašnjenja služe za praćenje opšteg stanja i ličnih pokazatelja. Ne predstavljaju dijagnozu ili medicinski savet i ne zamenjuju stručnu pomoć.\n\nPotrebni su iOS 26 ili noviji i kompatibilan Health Dashboard server. Za sinhronizaciju je potreban pristup izabranim podacima iz aplikacije Apple Health.",
+  "keywords": "zdravlje,san,aktivnost,oporavak,trening,puls,metrike,sinhronizacija,server",
+  "appStoreConnectLimitation": "Serbian is not an available App Store metadata localization. Translation prepared locally; no substitute locale selected.",
+  "appleReference": "https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations"
+}

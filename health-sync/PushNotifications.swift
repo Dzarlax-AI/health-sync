@@ -489,6 +489,16 @@ final class PushRegistrationManager {
         self.resetBadge = resetBadge
     }
 
+    static func enablePushNotifications(while isCurrent: @MainActor () -> Bool = { true }) async {
+        guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true,
+              isCurrent()
+        else { return }
+
+        UserDefaults.standard.set(true, forKey: PushNotificationConstants.enabledDefaultsKey)
+        registerNotificationCategories()
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
     static func registerNotificationCategories(center: UNUserNotificationCenter = .current()) {
         let openAction = UNNotificationAction(
             identifier: PushNotificationConstants.checkinOpenActionID,

@@ -9693,6 +9693,732 @@
           }
         }
       }
+    },
+    "Privacy & support": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy & support"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конфиденциальность и поддержка"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatnost i podrška"
+          }
+        }
+      }
+    },
+    "Privacy policy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy policy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Политика конфиденциальности"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Politika privatnosti"
+          }
+        }
+      }
+    },
+    "Setup & support": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup & support"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройка и поддержка"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podešavanje i podrška"
+          }
+        }
+      }
+    },
+    "For general wellness and personal tracking. Not a substitute for professional medical advice.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For general wellness and personal tracking. Not a substitute for professional medical advice."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для наблюдения за самочувствием и личными показателями. Не заменяет консультацию врача."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za praćenje opšteg stanja i ličnih pokazatelja. Ne zamenjuje savet lekara."
+          }
+        }
+      }
+    },
+    "A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужны совместимый сервер Health Dashboard и API-ключ от его администратора. Приложение не создаёт аккаунт и не предоставляет сервер."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potrebni su kompatibilan Health Dashboard server i API ključ njegovog administratora. Aplikacija ne kreira nalog niti obezbeđuje server."
+          }
+        }
+      }
+    },
+    "Apple Health access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Health access"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступ к Apple Health"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pristup aplikaciji Apple Health"
+          }
+        }
+      }
+    },
+    "Health Sync reads the Apple Health data you authorize for selected sync categories, including vital signs, activity, sleep, body measurements and other supported metrics. Workout uploads can include workout details and an optional heart-rate timeline. The app does not write records to Apple Health.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health Sync reads the Apple Health data you authorize for selected sync categories, including vital signs, activity, sleep, body measurements and other supported metrics. Workout uploads can include workout details and an optional heart-rate timeline. The app does not write records to Apple Health."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health Sync читает разрешённые вами данные Apple Health для выбранных категорий синхронизации: жизненные показатели, активность, сон, измерения тела и другие поддерживаемые метрики. При отправке тренировок могут передаваться их параметры и, по вашему выбору, записи пульса во время тренировки. Приложение не записывает данные в Apple Health."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health Sync čita podatke iz aplikacije Apple Health kojima ste dozvolili pristup za izabrane kategorije sinhronizacije: vitalne znake, aktivnost, san, telesna merenja i druge podržane metrike. Prenos treninga može da uključi detalje treninga i, po vašem izboru, zapise pulsa tokom treninga. Aplikacija ne upisuje podatke u Apple Health."
+          }
+        }
+      }
+    },
+    "Where your data goes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where your data goes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Куда отправляются данные"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuda se podaci šalju"
+          }
+        }
+      }
+    },
+    "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбранные данные здоровья и тренировок отправляются на указанный вами сервер с использованием его API-ключа. Передаются в том числе даты измерений и названия источников. С этого же сервера приложение получает записи, оценки и пояснения для дашборда. Перед подключением выберите сервер и оператора, которым доверяете."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izabrani podaci o zdravlju i treninzima šalju se na server koji podesite, uz njegov API ključ. Prenose se i datumi merenja i nazivi izvora. Aplikacija sa tog servera preuzima zapise, ocene i objašnjenja za pregled podataka. Pre povezivanja izaberite server i operatera kojima verujete."
+          }
+        }
+      }
+    },
+    "On your iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your iPhone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На вашем iPhone"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na vašem iPhone uređaju"
+          }
+        }
+      }
+    },
+    "The API key is stored in Keychain. Preferences, sync progress, recent upload history and background diagnostics are stored on your device. The app does not include advertising or third-party analytics SDKs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The API key is stored in Keychain. Preferences, sync progress, recent upload history and background diagnostics are stored on your device. The app does not include advertising or third-party analytics SDKs."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API-ключ хранится в Связке ключей. Настройки, состояние синхронизации, недавняя история отправок и диагностика фоновой работы хранятся на устройстве. В приложение не встроены рекламные SDK и SDK сторонней аналитики."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API ključ se čuva u sistemu Keychain. Podešavanja, stanje sinhronizacije, nedavna istorija slanja i dijagnostika rada u pozadini čuvaju se na uređaju. Aplikacija ne sadrži reklamne SDK-ove ni SDK-ove za analitiku trećih strana."
+          }
+        }
+      }
+    },
+    "Your choices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your choices"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваши настройки"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vaš izbor"
+          }
+        }
+      }
+    },
+    "Choose the categories and workout options in Settings. You can disable background sync and sync on launch, and change Health access in iOS Settings. Manual sync remains available when configured. Revoking Health access prevents future reads of that data; it does not delete records already uploaded.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the categories and workout options in Settings. You can disable background sync and sync on launch, and change Health access in iOS Settings. Manual sync remains available when configured. Revoking Health access prevents future reads of that data; it does not delete records already uploaded."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбирайте категории и параметры тренировок в настройках приложения. Можно отключить фоновую синхронизацию и синхронизацию при запуске, а также изменить доступ к данным здоровья в настройках iOS. После настройки подключения остаётся доступна ручная синхронизация. Отзыв доступа запрещает дальнейшее чтение этих данных, но не удаляет уже отправленные записи."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izaberite kategorije i opcije treninga u podešavanjima aplikacije. Možete isključiti sinhronizaciju u pozadini i pri pokretanju, kao i promeniti pristup zdravstvenim podacima u podešavanjima iOS-a. Ručna sinhronizacija ostaje dostupna kada je veza podešena. Ukidanje pristupa sprečava buduće čitanje tih podataka, ali ne briše već poslate zapise."
+          }
+        }
+      }
+    },
+    "Server storage & deletion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server storage & deletion"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранение и удаление на сервере"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čuvanje i brisanje na serveru"
+          }
+        }
+      }
+    },
+    "The operator of your configured server controls server storage, backups, retention and deletion. Ask that operator for its privacy policy and deletion process. Deleting this app or disconnecting it does not delete server-held records.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The operator of your configured server controls server storage, backups, retention and deletion. Ask that operator for its privacy policy and deletion process. Deleting this app or disconnecting it does not delete server-held records."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оператор указанного вами сервера управляет хранением данных, резервными копиями, сроками хранения и удалением. Уточните у него политику конфиденциальности и порядок удаления данных. Удаление приложения или отключение от сервера не удаляет записи на сервере."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operater podešenog servera upravlja čuvanjem podataka, rezervnim kopijama, rokovima čuvanja i brisanjem. Zatražite njegovu politiku privatnosti i postupak brisanja podataka. Brisanje aplikacije ili prekid veze ne briše zapise na serveru."
+          }
+        }
+      }
+    },
+    "AI explanations": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI explanations"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пояснения AI"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI objašnjenja"
+          }
+        }
+      }
+    },
+    "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер может предоставлять пояснения, созданные AI. Перед их использованием уточните у оператора, каким провайдерам передаются данные, какие именно данные передаются и как дать или отозвать согласие. Разрешение на чтение Apple Health не является согласием на передачу данных внешнему AI-провайдеру."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server može da pruža objašnjenja koja generiše AI. Pre korišćenja proverite sa operaterom kojim se provajderima podaci šalju, koji podaci se dele i kako da date ili povučete saglasnost. Dozvola za čitanje podataka iz aplikacije Apple Health nije saglasnost za deljenje podataka sa spoljnim AI provajderom."
+          }
+        }
+      }
+    },
+    "General wellness": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General wellness"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Общее самочувствие"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opšte stanje"
+          }
+        }
+      }
+    },
+    "Health information, scores and explanations are for general wellness and personal tracking. They are not a diagnosis, medical advice or a substitute for professional care. Do not use this app for emergencies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health information, scores and explanations are for general wellness and personal tracking. They are not a diagnosis, medical advice or a substitute for professional care. Do not use this app for emergencies."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные здоровья, оценки и пояснения предназначены для наблюдения за общим самочувствием и личными показателями. Они не являются диагнозом, медицинской рекомендацией и не заменяют профессиональную помощь. Не используйте приложение в экстренных ситуациях."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zdravstveni podaci, ocene i objašnjenja služe za praćenje opšteg stanja i ličnih pokazatelja. Ne predstavljaju dijagnozu ili medicinski savet i ne zamenjuju stručnu pomoć. Ne koristite aplikaciju u hitnim slučajevima."
+          }
+        }
+      }
+    },
+    "Connect your server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect your server"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение сервера"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Povezivanje sa serverom"
+          }
+        }
+      }
+    },
+    "Ask your Health Dashboard server administrator for the server URL and an API key. In Settings, expand Connection details, enter them and tap Test connection. The app does not create server accounts or provide a hosted server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask your Health Dashboard server administrator for the server URL and an API key. In Settings, expand Connection details, enter them and tap Test connection. The app does not create server accounts or provide a hosted server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получите адрес сервера и API-ключ у администратора Health Dashboard. В настройках раскройте раздел «Детали подключения», введите их и нажмите «Проверить подключение». Приложение не создаёт аккаунты на сервере и не предоставляет сервер."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatražite adresu servera i API ključ od administratora Health Dashboard servera. U podešavanjima otvorite detalje veze, unesite ih i proverite vezu. Aplikacija ne kreira naloge na serveru niti obezbeđuje server."
+          }
+        }
+      }
+    },
+    "Choose Health access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Health access"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбор доступа к данным здоровья"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izbor pristupa zdravstvenim podacima"
+          }
+        }
+      }
+    },
+    "Choose the metric categories and workout options you want to upload, then run Sync now and review the Health access request. You can change access later in iOS Settings. Missing permission or missing Health records can leave charts empty.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the metric categories and workout options you want to upload, then run Sync now and review the Health access request. You can change access later in iOS Settings. Missing permission or missing Health records can leave charts empty."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите категории метрик и параметры тренировок для отправки, затем нажмите «Синхронизировать» и проверьте запрос доступа к данным здоровья. Позже доступ можно изменить в настройках iOS. Если разрешение не выдано или записей нет, графики могут быть пустыми."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izaberite kategorije metrika i opcije treninga za slanje, zatim pokrenite sinhronizaciju i pregledajte zahtev za pristup zdravstvenim podacima. Pristup kasnije možete promeniti u podešavanjima iOS-a. Bez dozvole ili odgovarajućih zapisa grafikoni mogu ostati prazni."
+          }
+        }
+      }
+    },
+    "Check delivery": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check delivery"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка отправки"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provera slanja"
+          }
+        }
+      }
+    },
+    "Recent activity & re-sync shows upload results and retry actions. Server acceptance confirms delivery, not completion of server processing. iOS controls background scheduling, so the selected interval is not a guaranteed upload frequency.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent activity & re-sync shows upload results and retry actions. Server acceptance confirms delivery, not completion of server processing. iOS controls background scheduling, so the selected interval is not a guaranteed upload frequency."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В разделе недавних отправок и повторной синхронизации доступны результаты и повторные попытки. Принятие данных сервером подтверждает доставку, но не завершение их обработки. Расписание фоновой работы определяет iOS, поэтому выбранный интервал не гарантирует частоту отправки."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odeljak za nedavnu aktivnost i ponovnu sinhronizaciju prikazuje rezultate slanja i ponovne pokušaje. Prihvatanje na serveru potvrđuje isporuku, ali ne i završetak obrade. iOS određuje raspored rada u pozadini, pa izabrani interval ne garantuje učestalost slanja."
+          }
+        }
+      }
+    },
+    "Get help safely": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get help safely"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обращение за помощью"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bezbedno traženje pomoći"
+          }
+        }
+      }
+    },
+    "For server access, account details or deletion requests, contact your server administrator. For app setup and troubleshooting, open the project documentation below. Do not include API keys, health records or private server details in public reports.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For server access, account details or deletion requests, contact your server administrator. For app setup and troubleshooting, open the project documentation below. Do not include API keys, health records or private server details in public reports."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По вопросам доступа, аккаунта и удаления данных обращайтесь к администратору своего сервера. Инструкции по настройке и устранению неполадок доступны в документации проекта ниже. Не публикуйте API-ключи, данные здоровья и приватные сведения о сервере в открытых обращениях."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za pristup serveru, nalog ili brisanje podataka obratite se administratoru svog servera. Za podešavanje aplikacije i rešavanje problema otvorite dokumentaciju projekta ispod. Ne objavljujte API ključeve, zdravstvene zapise ili privatne podatke o serveru u javnim prijavama."
+          }
+        }
+      }
+    },
+    "Project documentation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project documentation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Документация проекта"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokumentacija projekta"
+          }
+        }
+      }
+    },
+    "Push notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push notifications"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push-уведомления"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push obaveštenja"
+          }
+        }
+      }
+    },
+    "When notifications are enabled, your server can deliver push notifications directly or use the Health Sync push relay. The relay stores the encrypted Apple push token and information used to verify the app installation and manage notification delivery. It does not receive Health records, report contents, or your server API key. Turn off push notifications in Settings to stop delivery and revoke the registration.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When notifications are enabled, your server can deliver push notifications directly or use the Health Sync push relay. The relay stores the encrypted Apple push token and information used to verify the app installation and manage notification delivery. It does not receive Health records, report contents, or your server API key. Turn off push notifications in Settings to stop delivery and revoke the registration."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если уведомления включены, ваш сервер может отправлять их напрямую или через Relay Health Sync. Relay хранит зашифрованный токен Apple и данные, необходимые для проверки установки приложения и доставки уведомлений. Данные здоровья, содержимое отчётов и API-ключ вашего сервера в Relay не передаются. Чтобы остановить доставку и отозвать регистрацию, выключите push-уведомления в настройках."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kada su obaveštenja uključena, vaš server može da ih šalje direktno ili preko Health Sync posrednika. Posrednik čuva šifrovani Apple token i podatke za proveru instalacije aplikacije i isporuku obaveštenja. Ne prima zdravstvene podatke, sadržaj izveštaja ni API ključ vašeg servera. Isključite push obaveštenja u podešavanjima da biste zaustavili isporuku i opozvali registraciju."
+          }
+        }
+      }
+    },
+    "Enable push notifications?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable push notifications?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить push-уведомления?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključiti push obaveštenja?"
+          }
+        }
+      }
+    },
+    "Enable notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable notifications"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить уведомления"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključi obaveštenja"
+          }
+        }
+      }
+    },
+    "Get notified about reports, updates, and check-ins. Tap a notification to open the report or check-in right away. You can turn off notifications in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get notified about reports, updates, and check-ins. Tap a notification to open the report or check-in right away. You can turn off notifications in Settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получайте уведомления об отчётах, обновлениях и чек-инах. Из уведомления можно сразу открыть нужный отчёт или чек-ин. Уведомления можно отключить в настройках."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primajte obaveštenja o izveštajima, ažuriranjima i upitnicima. Dodirnite obaveštenje da odmah otvorite izveštaj ili upitnik. Obaveštenja možete isključiti u podešavanjima."
+          }
+        }
+      }
     }
   },
   "version": "1.1"
