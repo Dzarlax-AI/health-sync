@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-10",
+  "app_id": "6762629294",
+  "build": "1.0 (22)",
+  "status": "published_verified",
+  "answer": "No, we do not collect data from this app",
+  "deployment_model": "Users connect their own Health Dashboard server using their own server URL and API key; no general developer-hosted account service.",
+  "evidence": [
+    "User explicitly confirmed that uploads go to the user-owned server.",
+    "Build 22 snapshot: SettingsView and SyncConfiguration default serverURL to empty.",
+    "HealthSyncTransport and ServerClient derive every request URL from the configured user server; no developer fallback endpoint.",
+    "No advertising, analytics or third-party package SDKs in the app; no IDFA, IDFV, remote diagnostic collector or app-controlled AI API client.",
+    "API key stays in Keychain locally and is sent only to the user-configured endpoint; preferences and sync/background diagnostics stay on device.",
+    "User-owned backend persists selected Health/Fitness data and may call AI/Telegram providers configured by that server operator; those independent deployments are not a general developer data-collection service.",
+    "Developer App Review account is artificial/shared and its notes explicitly instruct reviewers not to upload personal Health records.",
+    "Support documentation opens an external GitHub page via SwiftUI Link; no embedded collection form or web view."
+  ],
+  "not_a_claim": [
+    "Data never leaves the iPhone",
+    "User server does not store Health records",
+    "User server never uses external AI"
+  ],
+  "future_change_boundary": "Reassess before introducing developer-hosted real-user accounts, telemetry, analytics, direct third-party collection or developer-managed AI processing.",
+  "apple_definition": "https://developer.apple.com/app-store/app-privacy-details/",
+  "code_paths": [
+    "health-sync/SyncConfiguration.swift",
+    "health-sync/SettingsView.swift",
+    "health-sync/ServerClient.swift",
+    "health-sync/HealthSyncTransport.swift",
+    "health-sync/BackgroundSyncDiagnostics.swift",
+    "health-sync/HealthSupportView.swift"
+  ],
+  "app_store_connect": {
+    "url": "https://appstoreconnect.apple.com/apps/6762629294/distribution/privacy",
+    "saved_preview": "Data Not Collected",
+    "data_types": "Data is not collected from this app.",
+    "privacy_policy_url": "https://dzarlax-ai.github.io/health-sync/privacy.html",
+    "publication": "Published after explicit user confirmation of the Apple accuracy/compliance/update attestation; UI shows Published a few seconds ago by Alexey Panfilov.",
+    "evidence": "connect-privacy-published-20261110.png",
+    "app_version_status": "1.0 Prepare for Submission; no App Review submission performed."
+  }
+}

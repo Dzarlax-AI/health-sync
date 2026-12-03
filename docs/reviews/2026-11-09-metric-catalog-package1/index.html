@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Health Sync — пакет 1: проверка</title><style>
+body{margin:0;background:#f5f3ef;color:#252830;font:16px/1.6 system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:32px 22px}h1{line-height:1.2}a{color:#51439a}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}article{background:white;border:1px solid #deddd7;border-radius:16px;padding:18px}img{width:100%;height:auto;border-radius:10px}h2{font-size:19px}p{overflow-wrap:anywhere}@media(max-width:760px){.grid{grid-template-columns:1fr}article img{max-width:368px;display:block;margin:auto}}
+</style></head><body><main>
+<h1>Единицы и варианты метрик: локальная проверка</h1>
+<p>9 ноября 2026 · iPhone 17 Pro / iOS 26.5 · Синтетические данные, русский интерфейс. Прод-ключ и приватные данные не использованы.</p>
+<p>Пакет 1 выполнен локально. <a href="../../ai-plans/2026-11-09-design-review-fixes.html#package1-results">Фактические изменения и проверки в плане</a>.</p>
+<div class="grid">
+<article><img src="01-catalogue-ru.jpg" alt="Каталог с двумя различимыми вариантами ходьбы и явными состояниями единиц"><h2>1. Каталог</h2><p>Одинаковые названия дополнены идентификаторами и последней датой. Обычные метрики не перегружены идентификатором. Счётчик переведён как число записей; неизвестные и смешанные единицы обозначены явно.</p></article>
+<article><img src="02-known-detail-ru.jpg" alt="Карточка выбранного варианта с единицей в заголовке графика и статистике"><h2>2. Известная единица</h2><p>Уточнение выбранного варианта сохраняется в detail. Подтверждённая единица видна возле графика и каждого значения статистики. Тесты проверили переход к каждому из двух разных рядов.</p></article>
+<article><img src="03-mixed-detail-ru.jpg" alt="Карточка смешанных единиц с предупреждением без выдуманной единицы"><h2>3. Смешанные единицы</h2><p>График и статистика сохраняют существующие значения и показывают ограничение «Единицы различаются». Приложение не присваивает произвольную единицу и не преобразует ряд.</p></article>
+</div>
+<p>Проверено: 123 unit-теста iOS, 3 новых UI-теста, целевые серверные SQL/tenant/контрактные тесты на отдельной PostgreSQL, Go-пакеты без production-БД, совместимость OpenAPI и типизация web-клиента. Публикация сервера и приложения не выполнялась.</p>
+</main></body></html>

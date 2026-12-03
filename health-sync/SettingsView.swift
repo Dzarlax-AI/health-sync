@@ -40,6 +40,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
                     serverSection
+                    informationSection
                     syncStatusSection
                     accountSection
                     syncSection
@@ -78,6 +79,48 @@ struct SettingsView: View {
     }
 
     // MARK: - Account
+
+    private var informationSection: some View {
+        VStack(alignment: .leading, spacing: .dsSpacing) {
+            SectionHeader(title: "Privacy & support")
+            VStack(spacing: 0) {
+                NavigationLink(destination: HealthPrivacyView()) {
+                    informationRow("Privacy policy", systemImage: "hand.raised")
+                }
+                .accessibilityIdentifier("settings-privacy-policy")
+                Divider()
+                NavigationLink(destination: HealthSupportView()) {
+                    informationRow("Setup & support", systemImage: "questionmark.circle")
+                }
+                .accessibilityIdentifier("settings-support")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, .dsSpacing)
+            Text("For general wellness and personal tracking. Not a substitute for professional medical advice.")
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, .dsSpacing)
+                .padding(.bottom, .dsSpacing)
+        }
+        .dsCard()
+    }
+
+    private func informationRow(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        HStack(spacing: .dsSpacing) {
+            Label(title, systemImage: systemImage)
+                .font(.dsBody)
+                .foregroundStyle(Color.dsHorizonText)
+            Spacer(minLength: .dsSpacingSm)
+            Image(systemName: "chevron.right")
+                .font(.dsCaption.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, .dsSpacingSm)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
 
     /// Compact identity block — confirms which user / tenant the API key
     /// resolves to on the server, so a wrong key doesn't silently route
@@ -321,6 +364,11 @@ struct SettingsView: View {
                     connectionBadge
                 }
 
+                Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 DisclosureGroup(isExpanded: $showServerDetails) {
                     VStack(spacing: .dsSpacingSm) {
                         DSTextField(label: "URL", placeholder: "https://health.example.com", text: $serverURL)
@@ -420,15 +468,7 @@ struct SettingsView: View {
                         get: { morningPushEnabled },
                         set: { newValue in
                             if newValue {
-                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-                                    DispatchQueue.main.async {
-                                        morningPushEnabled = granted
-                                        if granted {
-                                            PushRegistrationManager.registerNotificationCategories()
-                                            UIApplication.shared.registerForRemoteNotifications()
-                                        }
-                                    }
-                                }
+                                Task { await PushRegistrationManager.enablePushNotifications() }
                             } else {
                                 morningPushEnabled = false
                                 UIApplication.shared.unregisterForRemoteNotifications()

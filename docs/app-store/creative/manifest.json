@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-10",
+  "source": "Deterministic HTML/CSS export using actual app screenshots with synthetic data and the existing app icon. Localized promotional text; embedded UI screenshots remain English.",
+  "status": "uploaded_processed_and_usage_verified",
+  "assets": [
+    {
+      "file": "header-universal-en-US.png",
+      "locale": "en-US",
+      "placement": "Product Page Header",
+      "width": 5244,
+      "height": 2950,
+      "alpha": false,
+      "appStoreAssetId": "81c00019-3158-88ae-8011-288c51798e0b",
+      "versionUsageVerified": "iOS App Version 1.0, English (U.S.)"
+    },
+    {
+      "file": "header-universal-ru.png",
+      "locale": "ru",
+      "placement": "Product Page Header",
+      "width": 5244,
+      "height": 2950,
+      "alpha": false,
+      "appStoreAssetId": "15000019-3158-88ae-8032-3190cdcefcfb",
+      "versionUsageVerified": "iOS App Version 1.0, Russian"
+    },
+    {
+      "file": "search-en-US.png",
+      "locale": "en-US",
+      "placement": "Search Results",
+      "width": 1920,
+      "height": 1280,
+      "alpha": false,
+      "appStoreAssetId": "37800019-3158-88ae-801e-a6ced0409f05",
+      "versionUsageVerified": "iOS App Version 1.0, English (U.S.)"
+    },
+    {
+      "file": "search-ru.png",
+      "locale": "ru",
+      "placement": "Search Results",
+      "width": 1920,
+      "height": 1280,
+      "alpha": false,
+      "appStoreAssetId": "7d800019-3158-88ae-8038-7cb615f878e6",
+      "versionUsageVerified": "iOS App Version 1.0, Russian"
+    }
+  ],
+  "superseded_uploads": [
+    "header-en-US.png",
+    "header-ru.png",
+    "search-en-US.jpg"
+  ],
+  "superseded_upload_note": "Removed from version placements; retained in Asset Library. Final assets above completed processing."
+}

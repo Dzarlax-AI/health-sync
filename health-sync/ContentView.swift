@@ -1,13 +1,19 @@
 import SwiftUI
+import UserNotifications
 
 enum TabSelection: Hashable {
     case today, sleep, trends, metrics, settings
 }
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var connectionRequest: UUID?
     @State private var selection: TabSelection = .today
+    @State private var pushOfferFingerprint: String?
+    @State private var showsPushOffer = false
     @AppStorage("health-sync.config-revision") private var configRevision = 0
+    @AppStorage(PushNotificationOptIn.answeredDefaultsKey) private var answeredPushOffer = false
+    @AppStorage(PushNotificationConstants.enabledDefaultsKey) private var pushEnabled = false
     private let pushRouter = PushNavigationRouter.shared
 
     var body: some View {
@@ -47,6 +53,52 @@ struct ContentView: View {
                 selection = .today
             }
         }
+        .task(id: scenePhase == .active ? configRevision : nil) {
+            await offerPushNotifications()
+        }
+        .onChange(of: configRevision) {
+            showsPushOffer = false
+            pushOfferFingerprint = nil
+        }
+        .alert("Enable push notifications?", isPresented: $showsPushOffer, presenting: pushOfferFingerprint) { fingerprint in
+            Button("Enable notifications") {
+                guard isCurrentPushOffer(fingerprint) else { return }
+                answeredPushOffer = true
+                Task {
+                    await PushRegistrationManager.enablePushNotifications {
+                        isCurrentPushOffer(fingerprint)
+                    }
+                }
+            }
+            Button("Later", role: .cancel) { answeredPushOffer = true }
+        } message: { _ in
+            Text("Get notified about reports, updates, and check-ins. Tap a notification to open the report or check-in right away. You can turn off notifications in Settings.")
+        }
+    }
+
+    private func isCurrentPushOffer(_ fingerprint: String) -> Bool {
+        (try? UserDefaultsSyncConfiguration.shared.snapshot())?.fingerprint == fingerprint
+    }
+
+    private func offerPushNotifications() async {
+        guard !SyncRuntime.isTestMode, scenePhase == .active, !answeredPushOffer, !pushEnabled,
+              !showsPushOffer, pushRouter.pendingDestination == nil,
+              let configuration = try? UserDefaultsSyncConfiguration.shared.snapshot()
+        else { return }
+
+        let authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard !Task.isCancelled, PushNotificationOptIn.canAsk(authorization),
+              let preferences = try? await ServerClient.shared.notificationPreferences(
+                  endpoint: configuration.endpoint, apiKey: configuration.apiKey)
+        else { return }
+
+        guard !Task.isCancelled, scenePhase == .active, !answeredPushOffer, !pushEnabled,
+              !showsPushOffer, pushRouter.pendingDestination == nil,
+              isCurrentPushOffer(configuration.fingerprint),
+              PushNotificationOptIn.supportsPush(preferences, relaySupported: AppleAppAttestProvider().isSupported)
+        else { return }
+        pushOfferFingerprint = configuration.fingerprint
+        showsPushOffer = true
     }
 }
 

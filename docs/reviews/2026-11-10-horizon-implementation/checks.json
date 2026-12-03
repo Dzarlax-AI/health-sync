@@ -1,0 +1,58 @@
+{
+  "integrated": {
+    "result": "Failed",
+    "totalTestCount": 171,
+    "passedTests": 170,
+    "failedTests": 1,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-integrated.xcresult"
+  },
+  "targeted_after_scroll_fix": {
+    "result": "Failed",
+    "totalTestCount": 8,
+    "passedTests": 7,
+    "failedTests": 1,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-final.xcresult"
+  },
+  "accepted_palette": {
+    "result": "Passed",
+    "totalTestCount": 5,
+    "passedTests": 5,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-accepted.xcresult"
+  },
+  "caption_and_sleep_capsule": {
+    "result": "Passed",
+    "totalTestCount": 3,
+    "passedTests": 3,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-label-pill.xcresult"
+  },
+  "second_device_iphone17": {
+    "result": "Passed",
+    "totalTestCount": 1,
+    "passedTests": 1,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-iphone17.xcresult"
+  },
+  "pre_release": {
+    "result": "Passed",
+    "totalTestCount": 172,
+    "passedTests": 172,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-pr-release.xcresult"
+  },
+  "merged_main_smoke": {
+    "result": "Passed",
+    "totalTestCount": 4,
+    "passedTests": 4,
+    "failedTests": 0,
+    "skippedTests": 0,
+    "result_bundle": "/private/tmp/health-horizon-merged-main.xcresult"
+  }
+}

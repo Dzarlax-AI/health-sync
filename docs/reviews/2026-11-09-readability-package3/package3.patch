@@ -1,0 +1,1661 @@
+--- a/README.md
++++ b/README.md
+@@ -15,7 +15,7 @@
+ 
+ The Metrics dashboard shows each series’ latest record date. An empty current period can open the latest available 7/30/90-day window using fresh server range metadata, with an explicit return to the current period. Failed refreshes retain the previous chart and its original dates. Missing configuration opens the connection fields in Settings; network errors offer retry. Server insights expand by default when no AI text is visible, while manual disclosure choices persist during polling within the same date and account.
+ 
+-The five main tabs are Today, Sleep, Trends, Metrics and Settings. Domain detail screens share landscape headers, score rings and chart cards. The interface supports light and dark appearances, with consistent ring colors across themes and layouts for larger text.
++The five main tabs are Today, Sleep, Trends, Metrics and Settings. Domain detail screens share landscape headers, score rings and chart cards. The interface supports light and dark appearances, with consistent ring colors across themes and layouts for larger text. Scrolling content stays below the system status area. Large domain rings keep their labels outside the value; accessibility text sizes use scalable text summaries. Trends identify the latest record by date and explain changes relative to the start of the selected range.
+ 
+ **The server owns the health interpretation.** Scores, metric names, section explanations and insight content come from the server. Server Insight and AI Insight remain separate: unavailable, generating or invalid AI content does not replace the server's facts. The app respects the server's insight mode and feature gates.
+ 
+--- a/health-sync/DomainAppearance.swift
++++ b/health-sync/DomainAppearance.swift
+@@ -108,6 +108,24 @@
+ }
+ 
+ extension View {
++    /// Clip scrolling foreground at the viewport; paint the landscape in the
++    /// system inset separately so text never travels underneath the clock.
++    func domainScrollViewport(_ appearance: DomainAppearance) -> some View {
++        clipped()
++            .background {
++                GeometryReader { viewport in
++                    DomainLandscape(appearance: appearance)
++                        .frame(height: 550)
++                        .offset(y: -130)
++                        .frame(height: viewport.safeAreaInsets.top, alignment: .top)
++                        .clipped()
++                        .offset(y: -viewport.safeAreaInsets.top)
++                }
++                .allowsHitTesting(false)
++                .accessibilityHidden(true)
++            }
++    }
++
+     func domainSurface(_ appearance: DomainAppearance) -> some View {
+         modifier(DomainSurface(appearance: appearance))
+     }
+@@ -145,6 +163,36 @@
+     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+ 
+     var body: some View {
++        Group {
++            if dynamicTypeSize.isAccessibilitySize {
++                ViewThatFits(in: .horizontal) {
++                    HStack(alignment: .firstTextBaseline, spacing: 16) {
++                        Text(label).font(.callout).fixedSize()
++                        Spacer(minLength: 0)
++                        accessibleValue.fixedSize()
++                    }
++                    VStack(alignment: .leading, spacing: 4) {
++                        Text(label).font(.callout).fixedSize(horizontal: false, vertical: true)
++                        accessibleValue
++                    }
++                }
++                .foregroundStyle(Color.dsRingText)
++                .frame(maxWidth: .infinity, alignment: .leading)
++            } else {
++                ring
++            }
++        }
++        .accessibilityElement(children: .ignore)
++        .accessibilityLabel(label)
++        .accessibilityValue(value)
++    }
++
++    private var accessibleValue: some View {
++        Text(value).font(.system(.title2, design: .rounded).weight(.semibold))
++            .monospacedDigit().fixedSize(horizontal: false, vertical: true)
++    }
++
++    private var ring: some View {
+         VStack(spacing: 8) {
+             ZStack {
+                 Circle().fill(LinearGradient(colors: [.dsRingShellLight, .dsRingShellMid, .dsRingShellDark],
+@@ -166,22 +214,20 @@
+                     Text(value).font(.system(size: size * 0.24, weight: .semibold, design: .rounded))
+                         .monospacedDigit().foregroundStyle(Color.dsRingText)
+                         .lineLimit(1).minimumScaleFactor(0.5)
+-                    if showsCaption && !dynamicTypeSize.isAccessibilitySize {
+-                        Text(label).font(.system(size: compact ? 10 : 12, weight: .medium))
++                    if showsCaption && compact {
++                        Text(label).font(.caption2.weight(.medium))
+                             .foregroundStyle(Color.dsRingTextSecondary).multilineTextAlignment(.center)
+                             .fixedSize(horizontal: false, vertical: true)
+                     }
+                 }.padding(.horizontal, size * 0.22)
+             }
+             .frame(width: size, height: size)
+-            if showsCaption && dynamicTypeSize.isAccessibilitySize {
+-                Text(label).font(.dsCaption).foregroundStyle(Color.dsRingText)
++            if showsCaption && !compact {
++                Text(label).font(.body).foregroundStyle(Color.dsRingText)
+                     .multilineTextAlignment(.center)
+-            }
+-        }
+-        .accessibilityElement(children: .ignore)
+-        .accessibilityLabel(label)
+-        .accessibilityValue(value)
++                    .fixedSize(horizontal: false, vertical: true)
++            }
++        }
+     }
+ }
+ 
+--- a/health-sync/EnergyView.swift
++++ b/health-sync/EnergyView.swift
+@@ -143,6 +143,8 @@
+             .padding(.dsSpacing)
+             .padding(.bottom, .dsTabBarClearance)
+         }
++        .domainScrollViewport(appearance)
++        .accessibilityIdentifier("energy-scroll")
+         .background { DomainBackdrop(appearance: appearance) }
+         .navigationTitle("")
+         .navigationBarTitleDisplayMode(.inline)
+--- a/health-sync/InsightFixtures.swift
++++ b/health-sync/InsightFixtures.swift
+@@ -6,6 +6,20 @@
+     static var enabled: Bool {
+         ProcessInfo.processInfo.arguments.contains("--ui-test-mode") &&
+         ProcessInfo.processInfo.arguments.contains("--insights-fixture")
++    }
++
++    static func readinessHistory(days: Int) -> [ReadinessPoint] {
++        let arguments = ProcessInfo.processInfo.arguments
++        guard enabled, arguments.contains("--trends-date-fixture") else {
++            return sleepNights(days: days).enumerated().map { ReadinessPoint(date: $0.element.date, score: 55 + $0.offset % 35) }
++        }
++        let today = MetricDateWindow.iso(Date(), timeZone: .current)
++        let end = arguments.contains("--trends-yesterday")
++            ? MetricDateWindow.ending(at: today, days: 2)!.from
++            : arguments.contains("--trends-historical") ? "2024-02-29" : today
++        let first = MetricDateWindow.ending(at: end, days: days)!.from
++        let lastScore = arguments.contains("--trends-flat") ? 55 : arguments.contains("--trends-falling") ? 45 : 65
++        return [ReadinessPoint(date: first, score: 55), ReadinessPoint(date: end, score: lastScore)]
+     }
+ 
+     static func sleepNights(days: Int) -> [SleepNight] {
+--- a/health-sync/InsightPairView.swift
++++ b/health-sync/InsightPairView.swift
+@@ -36,14 +36,11 @@
+                         Button { disclosure.toggleAI() } label: {
+                             HStack(spacing: 8) {
+                                 Label("AI Insight", systemImage: "sparkles").font(.dsBodySm.weight(.semibold))
+-                                if snapshot.generation.narrativeMode == "preview" {
+-                                    Text("AI preview").font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+-                                }
+                                 Spacer(minLength: 0)
+                                 Image(systemName: aiExpanded ? "chevron.up" : "chevron.down")
+                                     .font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+                             }
+-                            .frame(maxWidth: .infinity, alignment: .leading)
++                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                             .contentShape(Rectangle())
+                         }
+                         .buttonStyle(.plain)
+@@ -103,7 +100,7 @@
+                             }.foregroundStyle(Color.dsTextSecondary)
+                         }
+                         .multilineTextAlignment(.leading)
+-                        .frame(maxWidth: .infinity, alignment: .leading)
++                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                         .contentShape(Rectangle())
+                     }
+                     .buttonStyle(.plain)
+--- a/health-sync/Localizable.xcstrings
++++ b/health-sync/Localizable.xcstrings
+@@ -1,6 +1,50 @@
+ {
+   "sourceLanguage" : "en",
+   "strings" : {
++    "Date unavailable" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Date unavailable"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Дата недоступна"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Datum nije dostupan"
++          }
++        }
++      }
++    },
++    "Latest value" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Latest value"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Последнее значение"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Poslednja vrednost"
++          }
++        }
++      }
++    },
+     "AI insight is unavailable." : {
+       "localizations" : {
+         "en" : {
+@@ -1575,9 +1619,75 @@
+       "isCommentAutoGenerated" : true,
+       "localizations" : {
+         "en" : {
+-          "stringUnit" : {
+-            "state" : "new",
+-            "value" : "%1$lld points %2$@ than the start of this range"
++          "variations" : {
++            "plural" : {
++              "one" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "%1$lld point %2$@ than the start of this range"
++                }
++              },
++              "other" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "%1$lld points %2$@ than the start of this range"
++                }
++              }
++            }
++          }
++        },
++        "ru" : {
++          "variations" : {
++            "plural" : {
++              "one" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "На %1$lld пункт %2$@, чем в начале периода"
++                }
++              },
++              "few" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "На %1$lld пункта %2$@, чем в начале периода"
++                }
++              },
++              "many" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "На %1$lld пунктов %2$@, чем в начале периода"
++                }
++              },
++              "other" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "На %1$lld пункта %2$@, чем в начале периода"
++                }
++              }
++            }
++          }
++        },
++        "sr" : {
++          "variations" : {
++            "plural" : {
++              "one" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "Za %1$lld poen %2$@ nego na početku perioda"
++                }
++              },
++              "few" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "Za %1$lld poena %2$@ nego na početku perioda"
++                }
++              },
++              "other" : {
++                "stringUnit" : {
++                  "state" : "translated",
++                  "value" : "Za %1$lld poena %2$@ nego na početku perioda"
++                }
++              }
++            }
+           }
+         }
+       }
+@@ -2114,7 +2224,27 @@
+     },
+     "AI insight" : {
+       "comment" : "The title of a screen that shows the user's AI insights.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI insight"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Вывод ИИ"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI uvid"
++          }
++        }
++      }
+     },
+     "AI Insight" : {
+       "localizations" : {
+@@ -2140,7 +2270,27 @@
+     },
+     "AI plan" : {
+       "comment" : "A label for the \"AI plan\" section of the Today view.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI plan"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "План ИИ"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI plan"
++          }
++        }
++      }
+     },
+     "All phases" : {
+       "extractionState" : "stale",
+@@ -2482,7 +2632,28 @@
+         }
+       }
+     },
+-    "Chart range" : {},
++    "Chart range" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Chart range"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Период графика"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Period grafikona"
++          }
++        }
++      }
++    },
+     "Check connection settings" : {
+       "localizations" : {
+         "en" : {
+@@ -2529,7 +2700,27 @@
+     },
+     "Connect a server to see your health data." : {
+       "comment" : "Text displayed in a button that opens the settings screen to connect a server.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Connect a server to see your health data."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Подключите сервер для просмотра данных о здоровье."
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Povežite server da biste videli podatke o zdravlju."
++          }
++        }
++      }
+     },
+     "Connect server" : {
+       "localizations" : {
+@@ -2713,7 +2904,27 @@
+     },
+     "Daily guidance" : {
+       "comment" : "A label describing the daily guidance section.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Daily guidance"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Рекомендации на день"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Dnevne smernice"
++          }
++        }
++      }
+     },
+     "Daily values" : {
+       "comment" : "A label displayed above a chart of daily values.",
+@@ -2940,7 +3151,27 @@
+     },
+     "Detailed plan is updating" : {
+       "comment" : "A label that indicates that the detailed plan is being generated.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Detailed plan is updating"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Подробный план обновляется"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Detaljan plan se ažurira"
++          }
++        }
++      }
+     },
+     "Details" : {
+       "comment" : "A label for a button that reveals more details.",
+@@ -3258,7 +3489,27 @@
+     },
+     "Explore your data" : {
+       "comment" : "A heading for a section of the app.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Explore your data"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ваши показатели подробнее"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Istražite svoje podatke"
++          }
++        }
++      }
+     },
+     "Fair" : {
+       "localizations" : {
+@@ -3573,7 +3824,28 @@
+         }
+       }
+     },
+-    "higher" : {},
++    "higher" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "higher"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "выше"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "više"
++          }
++        }
++      }
++    },
+     "History & re-sync" : {
+       "localizations" : {
+         "en" : {
+@@ -3602,6 +3874,18 @@
+           "stringUnit" : {
+             "state" : "translated",
+             "value" : "Часы"
++          }
++        },
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Hours"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Sati"
+           }
+         }
+       }
+@@ -4071,11 +4355,51 @@
+     },
+     "Learn more" : {
+       "comment" : "A button that can be tapped to learn more.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Learn more"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Подробнее"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Saznaj više"
++          }
++        }
++      }
+     },
+     "Loading your health data" : {
+       "comment" : "A label that describes the loading of health data.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Loading your health data"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Загрузка данных о здоровье"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Učitavanje podataka o zdravlju"
++          }
++        }
++      }
+     },
+     "Local push after each successful sync" : {
+       "localizations" : {
+@@ -4143,7 +4467,28 @@
+         }
+       }
+     },
+-    "lower" : {},
++    "lower" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "lower"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "ниже"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "niže"
++          }
++        }
++      }
++    },
+     "Max" : {
+       "localizations" : {
+         "en" : {
+@@ -4525,7 +4870,27 @@
+     },
+     "No score" : {
+       "comment" : "A label that reads \"No score\" when the user's readiness score is zero.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "No score"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Нет оценки"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Nema ocene"
++          }
++        }
++      }
+     },
+     "No sleep data yet." : {
+       "localizations" : {
+@@ -4798,7 +5163,28 @@
+         }
+       }
+     },
+-    "Overview" : {},
++    "Overview" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Overview"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Обзор"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Pregled"
++          }
++        }
++      }
++    },
+     "Partial" : {
+       "localizations" : {
+         "en" : {
+@@ -5190,10 +5576,51 @@
+         }
+       }
+     },
+-    "Readiness history" : {},
++    "Readiness history" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Readiness history"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "История готовности"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Istorija spremnosti"
++          }
++        }
++      }
++    },
+     "Readiness range" : {
+       "comment" : "A label for a picker that lets the user select the number of days to show in the readiness chart.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Readiness range"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Период готовности"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Period spremnosti"
++          }
++        }
++      }
+     },
+     "Readiness today" : {
+       "localizations" : {
+@@ -5310,7 +5737,27 @@
+     },
+     "Recommendation is updating" : {
+       "comment" : "A label that indicates that the recommendation is being generated.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Recommendation is updating"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Рекомендация обновляется"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Preporuka se ažurira"
++          }
++        }
++      }
+     },
+     "Recorded since" : {
+       "localizations" : {
+@@ -5673,11 +6120,51 @@
+     },
+     "Show more" : {
+       "comment" : "A button that shows more text.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Show more"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Показать больше"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Prikaži više"
++          }
++        }
++      }
+     },
+     "Shows more detail" : {
+       "comment" : "A hint that describes a button that shows more details.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Shows more detail"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Показывает подробности"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Prikazuje više detalja"
++          }
++        }
++      }
+     },
+     "Signals to watch" : {
+       "comment" : "A label for the signals that the user can watch.",
+@@ -6091,7 +6578,28 @@
+         }
+       }
+     },
+-    "Sync issue" : {},
++    "Sync issue" : {
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Sync issue"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Проблема синхронизации"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Problem sa sinhronizacijom"
++          }
++        }
++      }
++    },
+     "Sync now" : {
+       "localizations" : {
+         "en" : {
+@@ -6592,11 +7100,51 @@
+     },
+     "Today's AI plan" : {
+       "comment" : "A label for the title of the section that displays the user's AI plan for today.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Today's AI plan"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "План ИИ на сегодня"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Današnji AI plan"
++          }
++        }
++      }
+     },
+     "Today’s readiness" : {
+       "comment" : "A label displayed above the user's readiness score.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Today’s readiness"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Готовность сегодня"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Današnja spremnost"
++          }
++        }
++      }
+     },
+     "Trend" : {
+       "localizations" : {
+@@ -6649,7 +7197,27 @@
+     },
+     "Unchanged from the start of this range" : {
+       "comment" : "A description of readiness score change that indicates no change from the start of the range.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Unchanged from the start of this range"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Без изменений относительно начала периода"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Bez promene u odnosu na početak perioda"
++          }
++        }
++      }
+     },
+     "Up to date" : {
+       "extractionState" : "stale",
+@@ -6676,7 +7244,27 @@
+     },
+     "Updated" : {
+       "comment" : "A label for a sync that has been successfully completed.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Updated"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Обновлено"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ažurirano"
++          }
++        }
++      }
+     },
+     "Upload size: %lld" : {
+       "extractionState" : "stale",
+@@ -6703,7 +7291,27 @@
+     },
+     "Upload status" : {
+       "comment" : "A label displayed above the upload status of the user's HealthKit data.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Upload status"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Статус отправки"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Status slanja"
++          }
++        }
++      }
+     },
+     "Upload was only partly accepted" : {
+       "localizations" : {
+@@ -6773,7 +7381,27 @@
+     },
+     "View AI insight" : {
+       "comment" : "A label for a button that opens a new view.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "View AI insight"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Открыть вывод ИИ"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Prikaži AI uvid"
++          }
++        }
++      }
+     },
+     "View all" : {
+       "comment" : "A button that can be used to view all the metrics.",
+@@ -6802,7 +7430,27 @@
+     },
+     "View details" : {
+       "comment" : "A label for a button that expands a Today AI insight.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "View details"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Подробнее"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Prikaži detalje"
++          }
++        }
++      }
+     },
+     "Vital signs" : {
+       "localizations" : {
+@@ -6873,7 +7521,27 @@
+     },
+     "Why this fits today" : {
+       "comment" : "A heading for the reasons why the AI plan fits today.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Why this fits today"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Почему это подходит сегодня"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Zašto ovo odgovara današnjem danu"
++          }
++        }
++      }
+     },
+     "Why?" : {
+       "comment" : "A button that reveals the reasons for the current readiness score.",
+@@ -6946,7 +7614,27 @@
+     },
+     "Your health over time" : {
+       "comment" : "A description of the health trends.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Your health over time"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Как меняются ваши показатели"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Vaše zdravlje tokom vremena"
++          }
++        }
++      }
+     },
+     "your-secret-key" : {
+       "localizations" : {
+@@ -7071,11 +7759,51 @@
+     },
+     "Cardio" : {
+       "comment" : "Section key for the cardio section.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Cardio"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Кардио"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Kardio"
++          }
++        }
++      }
+     },
+     "Stress" : {
+       "comment" : "Label for the stress value in the energy section.",
+-      "isCommentAutoGenerated" : true
++      "isCommentAutoGenerated" : true,
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Stress"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Стресс"
++          }
++        },
++        "sr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Stres"
++          }
++        }
++      }
+     },
+     "Unit not specified" : {
+       "localizations" : {
+--- a/health-sync/SectionDetailView.swift
++++ b/health-sync/SectionDetailView.swift
+@@ -63,6 +63,8 @@
+             .padding(.dsSpacing)
+             .padding(.bottom, .dsTabBarClearance)
+         }
++        .domainScrollViewport(appearance)
++        .accessibilityIdentifier("section-scroll-\(sectionKey)")
+         .background { DomainBackdrop(appearance: appearance) }
+         .navigationTitle("")
+         .navigationBarTitleDisplayMode(.inline)
+--- a/health-sync/ServerClient.swift
++++ b/health-sync/ServerClient.swift
+@@ -265,9 +265,7 @@
+ 
+     func readinessHistory(days: Int = 30) async throws -> [ReadinessPoint] {
+         if InsightFixtures.enabled {
+-            return InsightFixtures.sleepNights(days: days).enumerated().map {
+-                ReadinessPoint(date: $0.element.date, score: 55 + $0.offset % 35)
+-            }
++            return InsightFixtures.readinessHistory(days: days)
+         }
+         struct Wrap: Decodable { let points: [ReadinessPoint] }
+         let w = try await get(Wrap.self,
+@@ -359,9 +357,9 @@
+     func sections() async throws -> SectionsCatalogueResponse {
+         if InsightFixtures.enabled {
+             return SectionsCatalogueResponse(sections: [
+-                SectionCatalogueEntry(key: "recovery", title: "Recovery", subtitle: "Synthetic charts", icon: "leaf"),
+-                SectionCatalogueEntry(key: "activity", title: "Activity", subtitle: "Synthetic charts", icon: "figure.walk"),
+-                SectionCatalogueEntry(key: "cardio", title: "Cardio", subtitle: "Synthetic charts", icon: "heart")
++                SectionCatalogueEntry(key: "recovery", title: String(localized: "Recovery"), subtitle: "Synthetic charts", icon: "leaf"),
++                SectionCatalogueEntry(key: "activity", title: String(localized: "Activity"), subtitle: "Synthetic charts", icon: "figure.walk"),
++                SectionCatalogueEntry(key: "cardio", title: String(localized: "Cardio"), subtitle: "Synthetic charts", icon: "heart")
+             ])
+         }
+         let lang = await serverLang()
+--- a/health-sync/SleepView.swift
++++ b/health-sync/SleepView.swift
+@@ -114,6 +114,8 @@
+                         .padding(.bottom, .dsTabBarClearance)
+                         .frame(maxWidth: .infinity)
+                     }
++                    .domainScrollViewport(.sleep)
++                    .accessibilityIdentifier("sleep-scroll")
+                 }
+             }
+             .toolbar(.hidden, for: .navigationBar)
+--- a/health-sync/TodaySections.swift
++++ b/health-sync/TodaySections.swift
+@@ -101,11 +101,24 @@
+     private func ring(value: String, label: LocalizedStringKey, title: LocalizedStringKey,
+                       fraction: Double?, appearance: DomainAppearance) -> some View {
+         VStack(spacing: 10) {
+-            DomainGauge(value: value, label: label, fraction: fraction, appearance: appearance,
+-                        size: dynamicTypeSize.isAccessibilitySize ? 158 : max(76, (contentWidth - 48) / 3), compact: true, showsCaption: appearance == .energy)
+-            Text(title).font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsRingText)
+-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+-        }.frame(maxWidth: .infinity)
++            DomainGauge(value: value, label: dynamicTypeSize.isAccessibilitySize ? title : label,
++                        fraction: fraction, appearance: appearance,
++                        size: max(76, (contentWidth - 48) / 3), compact: true, showsCaption: appearance == .energy)
++            if dynamicTypeSize.isAccessibilitySize {
++                if appearance == .energy {
++                    Text(label).font(.caption).foregroundStyle(Color.dsRingText)
++                        .frame(maxWidth: .infinity, alignment: .trailing)
++                }
++            } else {
++                Text(title).font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsRingText)
++                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
++            }
++        }
++        .frame(maxWidth: .infinity)
++        .contentShape(Rectangle())
++        .accessibilityElement(children: .combine)
++        .accessibilityLabel(title)
++        .accessibilityValue(appearance == .energy ? Text(value) + Text(" ") + Text(label) : Text(value))
+     }
+ 
+     private var shouldShowHeroDetails: Bool {
+@@ -268,6 +281,8 @@
+             .frame(minHeight: 34)
+             .background(backgroundTint, in: Capsule())
+             .overlay(Capsule().stroke(Color.dsElevatedBorder, lineWidth: 1))
++            .frame(minWidth: 44, minHeight: 44)
++            .contentShape(Rectangle())
+         }
+         .buttonStyle(.plain)
+         .accessibilityIdentifier("today-sync-status")
+--- a/health-sync/TodayView.swift
++++ b/health-sync/TodayView.swift
+@@ -48,6 +48,8 @@
+                                 .offset(y: -130)
+                         }
+                     }
++                    .domainScrollViewport(.recovery)
++                    .accessibilityIdentifier("today-scroll")
+                 }
+             }
+             .insightLifecycle(todayInsights)
+--- a/health-sync/TrendsView.swift
++++ b/health-sync/TrendsView.swift
+@@ -2,6 +2,8 @@
+ import Charts
+ 
+ struct TrendsView: View {
++    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
++    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 42
+     @State private var history: [ReadinessPoint] = []
+     @State private var days: Int = 30
+     @State private var loadError: String?
+@@ -36,6 +38,8 @@
+                         .padding(.bottom, .dsTabBarClearance)
+                         .frame(maxWidth: .infinity)
+                     }
++                    .clipped()
++                    .accessibilityIdentifier("trends-scroll")
+                 }
+             }
+             .toolbar(.hidden, for: .navigationBar)
+@@ -121,20 +125,32 @@
+     }
+ 
+     private var readinessSummary: some View {
+-        HStack(alignment: .center, spacing: .dsSpacing) {
++        let layout = dynamicTypeSize.isAccessibilitySize
++            ? AnyLayout(VStackLayout(alignment: .leading, spacing: .dsSpacing))
++            : AnyLayout(HStackLayout(alignment: .center, spacing: .dsSpacing))
++        return layout {
+             Text("\(latestReadinessScore)")
+-                .font(.system(size: 42, weight: .bold, design: .rounded))
++                .font(.system(size: scoreSize, weight: .bold, design: .rounded))
+                 .foregroundStyle(Color.dsReadiness)
++                .accessibilityLabel("Readiness")
++                .accessibilityValue("\(latestReadinessScore)")
+             VStack(alignment: .leading, spacing: 2) {
+-                Text("Today’s readiness")
++                Text(ReadinessPresentation.title(date: history.last?.date ?? "", today: MetricDateWindow.iso(Date(), timeZone: .current)))
+                     .font(.dsCaption)
+                     .foregroundStyle(Color.dsTextSecondary)
+-                Text(readinessDeltaSummary)
++                    .accessibilityIdentifier("readiness-summary-title")
++                if let date = history.last?.date {
++                    Text(ReadinessPresentation.dateCaption(date))
++                        .font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
++                        .accessibilityIdentifier("readiness-summary-date")
++                }
++                Text(readinessChangeExplanation)
+                     .font(.dsCaption)
+                     .foregroundStyle(Color.dsTextSecondary)
+-                    .lineLimit(2)
+-            }
+-            Spacer(minLength: 0)
++                    .fixedSize(horizontal: false, vertical: true)
++                    .accessibilityIdentifier("readiness-comparison")
++            }
++            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+             if let readinessBadge {
+                 DSStatusBadge(verbatim: readinessBadge.label, status: readinessBadge.status)
+             }
+@@ -152,25 +168,7 @@
+     }
+ 
+     private var readinessChangeExplanation: String {
+-        guard let first = history.first?.score, let last = history.last?.score else {
+-            return String(localized: "No trend yet")
+-        }
+-        let delta = last - first
+-        if delta == 0 {
+-            return String(localized: "Unchanged from the start of this range")
+-        }
+-        let direction = delta > 0 ? String(localized: "higher") : String(localized: "lower")
+-        return String(localized: "\(abs(delta)) points \(direction) than the start of this range")
+-    }
+-
+-    private var readinessDeltaSummary: String {
+-        guard let first = history.first?.score, let last = history.last?.score else {
+-            return String(localized: "No trend yet")
+-        }
+-        let delta = last - first
+-        if delta == 0 { return String(localized: "Unchanged from start") }
+-        let direction = delta > 0 ? String(localized: "higher") : String(localized: "lower")
+-        return String(localized: "\(abs(delta)) points \(direction)")
++        ReadinessPresentation.comparison(first: history.first?.score, last: history.last?.score)
+     }
+ 
+     private var rangeStartLabel: String {
+@@ -189,15 +187,11 @@
+     }
+ 
+     private func formattedRangeDate(_ value: String?) -> String {
+-        guard let value,
+-              let date = try? Date(value, strategy: .iso8601.year().month().day()) else {
+-            return value ?? ""
+-        }
+-        return date.formatted(.dateTime.day().month(.abbreviated))
++        value.map(ReadinessPresentation.dateCaption) ?? ""
+     }
+ 
+     private static func chartDate(_ raw: String) -> Date? {
+-        try? Date(raw, strategy: .iso8601.year().month().day())
++        MetricDateWindow.date(raw)
+     }
+ 
+     private var latestReadinessScore: Int {
+--- /dev/null
++++ b/health-sync/ReadinessPresentation.swift
+@@ -0,0 +1,24 @@
++import Foundation
++
++/// Presentation of server points only; scores and bands remain server-owned.
++enum ReadinessPresentation {
++    static func title(date: String, today: String) -> String {
++        if MetricDateWindow.date(date) != nil, date == today {
++            return String(localized: "Today’s readiness")
++        }
++        return String(localized: "Latest value")
++    }
++
++    static func dateCaption(_ value: String) -> String {
++        guard let date = MetricDateWindow.date(value) else { return String(localized: "Date unavailable") }
++        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt))
++    }
++
++    static func comparison(first: Int?, last: Int?) -> String {
++        guard let first, let last else { return String(localized: "No trend yet") }
++        let delta = last - first
++        if delta == 0 { return String(localized: "Unchanged from the start of this range") }
++        let direction = delta > 0 ? String(localized: "higher") : String(localized: "lower")
++        return String(localized: "\(abs(delta)) points \(direction) than the start of this range")
++    }
++}
+--- /dev/null
++++ b/health-syncTests/ReadinessPresentationTests.swift
+@@ -0,0 +1,28 @@
++import Foundation
++import Testing
++@testable import health_sync
++
++@MainActor
++struct ReadinessPresentationTests {
++    @Test func todayTitleRequiresAnExactValidCalendarDate() {
++        #expect(ReadinessPresentation.title(date: "2026-11-09", today: "2026-11-09") == String(localized: "Today’s readiness"))
++        for date in ["2026-11-08", "2024-02-29", "", "2026-02-30"] {
++            #expect(ReadinessPresentation.title(date: date, today: "2026-11-09") == String(localized: "Latest value"))
++        }
++    }
++
++    @Test func comparisonAlwaysNamesItsBaseline() {
++        #expect(ReadinessPresentation.comparison(first: 55, last: 55) == String(localized: "Unchanged from the start of this range"))
++        #expect(ReadinessPresentation.comparison(first: nil, last: 55) == String(localized: "No trend yet"))
++        for (first, last) in [(55, 65), (65, 55), (55, 56), (56, 55)] {
++            let direction = last > first ? String(localized: "higher") : String(localized: "lower")
++            #expect(ReadinessPresentation.comparison(first: first, last: last) == String(localized: "\(abs(last - first)) points \(direction) than the start of this range"))
++        }
++    }
++
++    @Test func dateCaptionPreservesCalendarDateAndYear() throws {
++        let date = try #require(MetricDateWindow.date("2024-02-29"))
++        #expect(ReadinessPresentation.dateCaption("2024-02-29") == date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt)))
++        #expect(ReadinessPresentation.dateCaption("bad") == String(localized: "Date unavailable"))
++    }
++}
+--- /dev/null
++++ b/health-syncUITests/ReadabilityUITests.swift
+@@ -0,0 +1,223 @@
++import XCTest
++import UIKit
++
++final class ReadabilityUITests: XCTestCase {
++    private var systemTop: CGFloat = 0
++    override func setUpWithError() throws { continueAfterFailure = false }
++
++    @MainActor
++    func testSystemThemeScrollClippingAndNativeBack() throws {
++        let app = launch()
++        let sync = element("today-sync-status", app)
++        XCTAssertTrue(sync.waitForExistence(timeout: 5))
++        assertTarget(sync)
++        assertDisclosure("overall", app)
++        checkScroll("today-scroll", name: "Today", app)
++        top("today-scroll", app)
++
++        app.tabBars.buttons["Sleep"].tap()
++        XCTAssertTrue(element("domain-hero-sleep", app).waitForExistence(timeout: 5))
++        assertDisclosure("sleep", app)
++        checkScroll("sleep-scroll", name: "Sleep", app)
++
++        app.tabBars.buttons["Today"].tap()
++        element("today-ring-recovery", app).tap()
++        XCTAssertTrue(element("domain-hero-recovery", app).waitForExistence(timeout: 5))
++        assertBack(app)
++        assertDisclosure("recovery", app)
++        checkScroll("section-scroll-recovery", name: "Recovery", app)
++        app.navigationBars.buttons.firstMatch.tap()
++
++        element("today-ring-energy", app).tap()
++        XCTAssertTrue(element("energy-current", app).waitForExistence(timeout: 5))
++        assertBack(app)
++        assertDisclosure("energy", app)
++        checkScroll("energy-scroll", name: "Energy", app)
++        app.navigationBars.buttons.firstMatch.tap()
++
++        app.tabBars.buttons["Trends"].tap()
++        XCTAssertTrue(element("readiness-summary-title", app).waitForExistence(timeout: 5))
++        checkScroll("trends-scroll", name: "Trends", app, compareLandscape: false)
++        app.terminate()
++    }
++
++    @MainActor
++    func testRussianAccessibilityXXXLAndVoiceOverDescriptions() throws {
++        try checkLargeText(locale: "ru", today: "Сегодня", sleep: "Сон")
++    }
++
++    @MainActor
++    func testSerbianAccessibilityXXXLAndVoiceOverDescriptions() throws {
++        try checkLargeText(locale: "sr", today: "Danas", sleep: "San")
++    }
++
++    @MainActor
++    func testEnglishAccessibilityXXXLAndVoiceOverDescriptions() throws {
++        try checkLargeText(locale: "en", today: "Today", sleep: "Sleep")
++    }
++
++    @MainActor
++    func testTrendsDatesAndComparisonAcrossRangesAndLanguages() throws {
++        let cases: [(String, String, String, String, [String])] = [
++            ("en", "Trends", "Today’s readiness", "higher than the start of this range", []),
++            ("ru", "Тренды", "Последнее значение", "ниже, чем в начале периода", ["--trends-yesterday", "--trends-falling"]),
++            ("sr", "Trendovi", "Poslednja vrednost", "Bez promene u odnosu na početak perioda", ["--trends-historical", "--trends-flat"])
++        ]
++        for (locale, tab, title, comparison, extra) in cases {
++            let app = launch(locale: locale, extra: ["--trends-date-fixture"] + extra)
++            app.tabBars.buttons[tab].tap()
++            let summary = element("readiness-summary-title", app)
++            XCTAssertTrue(summary.waitForExistence(timeout: 5))
++            XCTAssertEqual(summary.label, title)
++            let date = element("readiness-summary-date", app)
++            XCTAssertFalse(date.label.isEmpty)
++            if extra.contains("--trends-historical") { XCTAssertTrue(date.label.contains("2024")) }
++            let dateLabel = date.label
++            let buttons = app.segmentedControls.buttons
++            XCTAssertEqual(buttons.count, 3)
++            for index in [0, 2, 1] {
++                buttons.element(boundBy: index).tap()
++                XCTAssertTrue(element("readiness-comparison", app).label.contains(comparison))
++                XCTAssertEqual(summary.label, title)
++                XCTAssertEqual(date.label, dateLabel)
++            }
++            capture("Trends dates and comparison \(locale)", app)
++            app.terminate()
++        }
++    }
++
++    @MainActor
++    private func checkLargeText(locale: String, today: String, sleep: String) throws {
++        let app = launch(locale: locale, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
++        let energy = element("today-ring-energy", app)
++        XCTAssertTrue(energy.waitForExistence(timeout: 5))
++        XCTAssertTrue(energy.label.contains(locale == "ru" ? "Энергия" : locale == "sr" ? "Energija" : "Energy"))
++        XCTAssertTrue((energy.value as? String)?.contains("58") == true)
++        capture("Today Accessibility XXXL \(locale)", app)
++
++        app.tabBars.buttons[sleep].tap()
++        let gauge = element("domain-hero-sleep", app)
++        XCTAssertTrue(gauge.waitForExistence(timeout: 5))
++        XCTAssertEqual(gauge.value as? String, "95%")
++        XCTAssertLessThan(gauge.frame.height, 230, "Text summary must not retain a large fixed ring")
++        XCTAssertGreaterThan(gauge.frame.height, 40, "Value must scale with Dynamic Type")
++        capture("Sleep Accessibility XXXL \(locale)", app)
++        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
++
++        app.tabBars.buttons[today].tap()
++        top("today-scroll", app)
++        reveal("today-ring-recovery", app).tap()
++        let recovery = element("domain-hero-recovery", app)
++        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
++        XCTAssertEqual(recovery.value as? String, "84%")
++        XCTAssertLessThan(recovery.frame.height, 230)
++        XCTAssertTrue(recovery.label.contains(locale == "ru" ? "Восстановление" : locale == "sr" ? "Oporavak" : "Recovery"))
++        capture("Recovery Accessibility XXXL \(locale)", app)
++        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
++        app.navigationBars.buttons.firstMatch.tap()
++        top("today-scroll", app)
++        reveal("today-ring-energy", app).tap()
++        let reserve = element("energy-current", app)
++        capture("Energy navigation result \(locale)", app)
++        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
++        XCTAssertEqual(reserve.value as? String, "58")
++        XCTAssertLessThan(reserve.frame.height, 230)
++        capture("Energy Accessibility XXXL \(locale)", app)
++        app.terminate()
++    }
++
++    @MainActor
++    private func launch(locale: String = "en", extra: [String] = []) -> XCUIApplication {
++        let app = XCUIApplication()
++        app.launchArguments = ["--ui-test-mode", "--insights-fixture", "-AppleLanguages", "(\(locale))", "-AppleLocale", locale] + extra
++        app.launch()
++        XCTAssertTrue(app.scrollViews["today-scroll"].waitForExistence(timeout: 5))
++        let status = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
++        XCTAssertTrue(status.waitForExistence(timeout: 5), "System status bar must be queried from SpringBoard")
++        systemTop = status.frame.maxY
++        return app
++    }
++
++    @MainActor
++    private func assertDisclosure(_ slot: String, _ app: XCUIApplication) {
++        for prefix in ["ai", "server"] {
++            let button = reveal("\(prefix)-insight-\(slot)", app)
++            assertTarget(button)
++            XCTAssertEqual(button.label, prefix == "ai" ? "AI Insight" : "Server Insight")
++            XCTAssertEqual(button.value as? String, prefix == "ai" ? "Expanded" : "Collapsed")
++        }
++    }
++
++    @MainActor
++    private func assertTarget(_ button: XCUIElement) {
++        XCTAssertGreaterThanOrEqual(button.frame.width, 44)
++        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
++    }
++
++    @MainActor
++    private func assertBack(_ app: XCUIApplication) {
++        let back = app.navigationBars.buttons.firstMatch
++        XCTAssertTrue(back.isHittable)
++        XCTAssertGreaterThanOrEqual(back.frame.minY, systemTop)
++    }
++
++    @MainActor
++    private func checkScroll(_ id: String, name: String, _ app: XCUIApplication, compareLandscape: Bool = true) {
++        top(id, app)
++        let scroll = app.scrollViews[id]
++        XCTAssertTrue(scroll.exists)
++        let before = statusBand(app)
++        XCTAssertNotNil(before)
++        capture("System theme \(name) top", app)
++        for index in 1...2 {
++            scroll.swipeUp(velocity: .slow)
++            if compareLandscape {
++                let after = statusBand(app)
++                XCTAssertNotNil(after)
++                XCTAssertEqual(after, before, "Scrolling foreground must not paint over the fixed status inset")
++            }
++            capture("System theme \(name) scroll \(index)", app)
++        }
++    }
++
++    @MainActor
++    private func statusBand(_ app: XCUIApplication) -> Data? {
++        let image = app.screenshot().image
++        guard let cgImage = image.cgImage else { return nil }
++        let scale = CGFloat(cgImage.width) / app.frame.width
++        let rect = CGRect(x: 0, y: (systemTop - 5) * scale, width: CGFloat(cgImage.width), height: 4 * scale)
++        guard let crop = cgImage.cropping(to: rect) else { return nil }
++        return UIImage(cgImage: crop).pngData()
++    }
++
++    @MainActor
++    private func top(_ id: String, _ app: XCUIApplication) {
++        let scroll = app.scrollViews[id]
++        for _ in 0..<3 { scroll.swipeDown(velocity: .fast) }
++    }
++
++    @MainActor
++    private func element(_ id: String, _ app: XCUIApplication) -> XCUIElement {
++        app.descendants(matching: .any).matching(identifier: id).firstMatch
++    }
++
++    @MainActor @discardableResult
++    private func reveal(_ id: String, _ app: XCUIApplication) -> XCUIElement {
++        let value = element(id, app)
++        XCTAssertTrue(value.waitForExistence(timeout: 5), "Missing \(id)")
++        for _ in 0..<14 {
++            if value.isHittable && value.frame.midY < app.tabBars.firstMatch.frame.minY { return value }
++            app.swipeUp()
++        }
++        XCTAssertTrue(value.isHittable, "Cannot reach \(id)")
++        return value
++    }
++
++    @MainActor
++    private func capture(_ name: String, _ app: XCUIApplication) {
++        let shot = XCTAttachment(screenshot: app.screenshot())
++        shot.name = name
++        shot.lifetime = .keepAlways
++        add(shot)
++    }
++}

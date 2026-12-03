@@ -163,16 +163,19 @@ struct MetricsView: View {
 
     private func load() async {
         isLoading = true
+        defer { isLoading = false }
         loadError = nil
         missingConfiguration = false
         do {
             metrics = try await ServerClient.shared.listMetrics()
             lastLoadedAt = Date()
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return
+            }
             if case .missingConfig = error as? ServerError { missingConfiguration = true }
             loadError = error.localizedDescription
         }
-        isLoading = false
     }
 }
 

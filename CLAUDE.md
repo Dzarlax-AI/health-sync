@@ -1,5 +1,11 @@
 # CLAUDE.md
 
+## One shared Health API
+
+Each product operation has one canonical API contract and one server implementation of its business rules. React and iOS use the same operation for the same inputs, including date ranges, sources, aggregation and permissions. Choose the data source, published dbt results and fallback on the server. Extend the canonical operation when adding a screen, client or faster read path. Register HTTP contract changes in the backend OpenAPI generator and verify them with `make contract-check`.
+
+Keep existing client URLs and legacy Go pages working during migration. Compatibility routes and protocol adapters delegate equivalent operations to the canonical implementation. Review every new route against the existing operations and test shared behavior across affected consumers.
+
 ## Project
 
 iOS app (iOS 26+, Swift 6, SwiftUI) that syncs Apple Health data to a
