@@ -100,14 +100,19 @@ final class SleepCandidateDelivery {
 
     private func storeCapture(_ capture: SleepCandidateCapture, ledger: inout SleepCandidateLedger,
                               configuration: SyncConfiguration, authorization: SleepCandidateAuthorization,
-                              initial: Bool, notBefore: Date?, observedAt: Date = Date()) throws {
+                              initial: Bool, notBefore requested: Date?, observedAt: Date = Date()) throws {
+        let notBefore = [requested, authorization.notBefore].compactMap { $0 }.max()
         try ledger.collect(capture, notBefore: notBefore, revisionBound: authorization.revisionBound,
                            boundedWithdrawals: authorization.revisionBound && authorization.observeConfirmedDeletions,
-                           observedAt: observedAt, earlyObservations: authorization.earlyObservations)
+                           observedAt: observedAt, earlyObservations: authorization.earlyObservations,
+                           // The one-time history read may add nights older than the
+                           // deletion window. They are sent once and never withdrawn.
+                           boundedHistory: initial ? false : nil)
         let activeIDs = ledger.activeDeletionIDs(now: observedAt)
         ledger.deletionEvidence?.prune(known: activeIDs, now: observedAt)
         // A read that yields no accepted episode can be an authorization gap.
         if initial {
+            ledger.initialReadAttemptedAt = observedAt
             let nights = ledger.nights
             ledger.initialReadComplete = capture.episodes.contains { episode in
                 guard let window = episode.coverage(), capture.contains(window),
@@ -126,9 +131,14 @@ final class SleepCandidateDelivery {
         }
     }
 
-    func needsInitialRead(_ configuration: SyncConfiguration, authorization: SleepCandidateAuthorization) -> Bool {
+    /// A history read without an accepted episode (no eligible source, or
+    /// hidden read authorization) is repeated at most once per day.
+    func needsInitialRead(_ configuration: SyncConfiguration, authorization: SleepCandidateAuthorization,
+                          now: Date = Date()) -> Bool {
         do {
-            return try !journal.load(endpoint: configuration.endpoint, authorization: authorization).initialReadComplete
+            let ledger = try journal.load(endpoint: configuration.endpoint, authorization: authorization)
+            guard !ledger.initialReadComplete else { return false }
+            return ledger.initialReadAttemptedAt.map { now.timeIntervalSince($0) >= 24 * 3600 || $0 > now } ?? true
         } catch {
             log.error("Sleep candidate journal requires access or reconciliation")
             return false
@@ -162,8 +172,10 @@ final class SleepCandidateDelivery {
                     ledger.pending.remove(at: index)
                     ledger.lastAcceptance = .init(packetID: next.packet.id, serverID: receipt.id, acceptedAt: clock())
                 } catch SleepCandidateAcknowledgementError.missing {
+                    // The server has the feature off for this profile. Keep the
+                    // packet and retry once the confirmation period rolls over.
                     ledger.pending[index].hold = .awaitingMode(confirmation: authorization.confirmation)
-                    log.notice("Sleep candidate delivery is waiting for confirmation of prepare mode")
+                    log.notice("Sleep candidate delivery is waiting for the server to accept candidates")
                 } catch SleepCandidateAcknowledgementError.mismatched {
                     ledger.pending[index].hold = .recheckAcknowledgement
                     ledger.pending[index].reconciliationConfirmation = authorization.confirmation
@@ -174,9 +186,11 @@ final class SleepCandidateDelivery {
                             ledger.pending[index].retryAt = max(retryAt, retryAfter)
                         }
                     } else {
-                        ledger.pending[index].hold = .rejected(status: status)
-                    ledger.pending[index].reconciliationConfirmation = authorization.confirmation
-                        log.error("Sleep candidate request requires reconciliation after HTTP \(status)")
+                        // The server refused this packet (for example a
+                        // conflict with an accepted revision). Skip it so later
+                        // nights are not blocked; never resend it.
+                        ledger.pending.remove(at: index)
+                        log.error("Sleep candidate packet skipped after HTTP \(status)")
                     }
                 } catch SyncTransportError.unauthorized {
                     ledger.pending[index].hold = .awaitingMode(confirmation: authorization.confirmation)

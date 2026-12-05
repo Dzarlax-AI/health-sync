@@ -176,29 +176,182 @@ struct SleepCandidateTests {
         #expect(try journal().load(endpoint: b.endpoint, authorization: tokenB).nights.isEmpty)
     }
 
-    @Test func rejectedBatchesAndJournalLossRequireReconciliation() async throws {
-        for problem in [SyncTransportError.http(status: 400, retryAfter: nil), .http(status: 409, retryAfter: nil)] {
+    @Test func automaticWriterNeedsNoManagedConfigurationAndRotatesConfirmationDaily() throws {
+        let enrollment = UUID()
+        let day = Date(timeIntervalSince1970: 1_796_000_000)
+        func writer(_ key: String, _ at: Date) -> SleepCandidateAuthorization? {
+            SleepCandidateAuthorization.automatic(for: config(key: key), now: at) { _ in enrollment }
+        }
+        let first = try #require(writer("a", day))
+        #expect(writer("a", day.addingTimeInterval(3600)) == first)
+        let tomorrow = try #require(writer("a", day.addingTimeInterval(86_400)))
+        #expect(tomorrow.confirmation != first.confirmation)
+        #expect(tomorrow.profileID == first.profileID)
+        #expect(tomorrow.enrollment == enrollment)
+        #expect(try #require(writer("b", day)).profileID != first.profileID)
+        #expect(first.revisionBound && first.observeConfirmedDeletions && first.allowNewJournal)
+        #expect(!first.earlyObservations)
+        #expect(first.verifiedBundleOnly.isEmpty)
+        #expect(first.notBefore == SleepCandidateAuthorization.historyFloor)
+        let locked = SleepCandidateAuthorization.automatic(for: config(key: "a"), now: day) { _ in throw APIKeyError.locked }
+        #expect(locked == nil)
+    }
+
+    @Test func serverWithFeatureOffIsRetriedOncePerDayWithTheSamePacket() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let uploader = CandidateTransport()
+        let configuration = config(key: "a")
+        let enrollment = UUID()
+        // Recent wall-clock dates: bounded withdrawals only track the last weeks.
+        let today = (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        var clock = Date(timeIntervalSince1970: today + 3600)
+        func writer() -> SleepCandidateAuthorization? {
+            SleepCandidateAuthorization.automatic(for: configuration, now: clock) { _ in enrollment }
+        }
+        let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in writer() }
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        let night = SleepCandidateCapture(queryStart: clock.addingTimeInterval(-5 * 86_400), queryEnd: clock,
+            samples: [sample("night", .core, hours: 6, source: source, origin: clock.addingTimeInterval(-20 * 3600))])
+        delivery.capture(night, configuration: configuration, authorization: writer())
+        func send() async { await delivery.deliver(configuration: configuration, clock: { clock }, isCurrent: { true }) }
+
+        uploader.error = SleepCandidateAcknowledgementError.missing
+        await send()
+        clock.addTimeInterval(2 * 3600)
+        await send()
+        #expect(uploader.requests.count == 1)
+        clock.addTimeInterval(86_400)
+        await send()
+        #expect(uploader.requests.count == 2)
+        uploader.error = nil
+        clock.addTimeInterval(86_400)
+        await send()
+        #expect(uploader.requests.count == 3)
+        #expect(uploader.requests.allSatisfy { $0.packet == uploader.requests[0].packet })
+        let ledger = try store.load(endpoint: configuration.endpoint, authorization: try #require(writer()))
+        #expect(ledger.pending.isEmpty)
+        #expect(ledger.lastAcceptance?.packetID == uploader.requests.last?.packet.id)
+    }
+
+    @Test func rejectedPacketIsSkippedAndLaterNightsStillSend() async throws {
+        for status in [400, 409, 413, 422] {
             let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: dir) }
             let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
             let uploader = CandidateTransport()
             let configuration = config(key: "a")
-            var token = authorization()
+            let token = authorization()
             let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in token }
-            delivery.capture(capture([sample("core", .core, hours: 6)]), configuration: configuration, authorization: token)
-            uploader.error = problem
+            delivery.capture(capture([sample("first-night", .core, hours: 6)]), configuration: configuration, authorization: token)
+            delivery.capture(capture([sample("first-night", .core, hours: 6),
+                                      sample("second-night", .core, offset: 24, hours: 6)]),
+                             configuration: configuration, authorization: token)
+            #expect(try store.load(endpoint: configuration.endpoint, authorization: token).pending.count == 2)
+            uploader.failures = [SyncTransportError.http(status: status, retryAfter: nil)]
             await delivery.deliver(configuration: configuration, clock: { now }, isCurrent: { true })
             await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(86_400) }, isCurrent: { true })
-            #expect(uploader.requests.count == 1)
-            token = authorization(profile: token.profileID, enrollment: token.enrollment)
-            uploader.error = nil
-            await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(86_400) }, isCurrent: { true })
             #expect(uploader.requests.count == 2)
-            #expect(uploader.requests.first?.packet == uploader.requests.last?.packet)
-            try FileManager.default.removeItem(at: dir)
-            #expect(throws: SleepCandidateJournal.Failure.requiresReconciliation) {
-                try store.load(endpoint: configuration.endpoint, authorization: token)
-            }
+            #expect(uploader.requests[0].packet != uploader.requests[1].packet)
+            let ledger = try store.load(endpoint: configuration.endpoint, authorization: token)
+            #expect(ledger.pending.isEmpty)
+            #expect(ledger.lastAcceptance?.packetID == uploader.requests[1].packet.id)
         }
+    }
+
+    @Test func serverErrorsKeepThePacketForRetry() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let uploader = CandidateTransport()
+        let configuration = config(key: "a")
+        let token = authorization()
+        let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in token }
+        delivery.capture(capture([sample("core", .core, hours: 6)]), configuration: configuration, authorization: token)
+        uploader.error = SyncTransportError.http(status: 503, retryAfter: nil)
+        await delivery.deliver(configuration: configuration, clock: { now }, isCurrent: { true })
+        await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(10) }, isCurrent: { true })
+        #expect(uploader.requests.count == 1)
+        uploader.error = nil
+        await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(3600) }, isCurrent: { true })
+        #expect(uploader.requests.count == 2)
+        #expect(uploader.requests[0].packet == uploader.requests[1].packet)
+    }
+
+    @Test func historyFloorSkipsPilotNightsAndCandidateIDsRepeatAcrossJournals() throws {
+        let floor = SleepCandidateAuthorization.historyFloor
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        // The night ending 2026-11-21 is already on the server; the next one is not.
+        let delivered = sample("delivered", .core, hours: 6, source: source, origin: floor.addingTimeInterval(-4 * 3600))
+        let missing = sample("missing", .core, hours: 6, source: source, origin: floor.addingTimeInterval(22 * 3600))
+        let input = SleepCandidateCapture(queryStart: floor.addingTimeInterval(-3 * 86_400),
+                                          queryEnd: floor.addingTimeInterval(3 * 86_400), samples: [delivered, missing])
+        let observedAt = floor.addingTimeInterval(4 * 86_400)
+        var first = SleepCandidateLedger(enrollment: UUID())
+        try first.collect(input, notBefore: floor, revisionBound: true, observedAt: observedAt)
+        #expect(first.nights.map { $0.input.candidate.stages.map(\.id) } == [["missing"]])
+        #expect(first.pending.count == 1)
+        var recreated = SleepCandidateLedger(enrollment: UUID())
+        try recreated.collect(input, notBefore: floor, revisionBound: true, observedAt: observedAt.addingTimeInterval(60))
+        #expect(recreated.nights.map(\.input.candidate.id) == first.nights.map(\.input.candidate.id))
+        #expect(UUID(uuidString: try #require(first.nights.first?.input.candidate.id)) != nil)
+    }
+
+    @Test func historyReadSendsNightsOlderThanTheDeletionWindowOnce() throws {
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        let input = capture([sample("old", .core, hours: 6, source: source)])
+        let later = now.addingTimeInterval(20 * 86_400)
+        var ordinary = SleepCandidateLedger(enrollment: UUID())
+        try ordinary.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later)
+        #expect(ordinary.pending.isEmpty)
+        var history = SleepCandidateLedger(enrollment: UUID())
+        try history.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later, boundedHistory: false)
+        #expect(history.pending.count == 1)
+        try history.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later.addingTimeInterval(60))
+        #expect(history.pending.count == 1)
+        #expect(history.activeDeletionIDs(now: later).isEmpty)
+    }
+
+    @Test func lostJournalIsRecreatedForTheSameEnrollment() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let configuration = config(key: "a")
+        let token = authorization()
+        _ = try store.load(endpoint: configuration.endpoint, authorization: token)
+        try FileManager.default.removeItem(at: dir)
+        #expect(try store.load(endpoint: configuration.endpoint, authorization: token).nights.isEmpty)
+        let foreign = authorization(profile: token.profileID)
+        try FileManager.default.removeItem(at: dir)
+        #expect(throws: SleepCandidateJournal.Failure.requiresReconciliation) {
+            try store.load(endpoint: configuration.endpoint, authorization: foreign)
+        }
+    }
+
+    @Test func emptyHistoryReadIsRepeatedAtMostDaily() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let configuration = config(key: "a")
+        let token = authorization()
+        let delivery = SleepCandidateDelivery(journal: store, transport: CandidateTransport()) { _ in token }
+        let attempt = Date()
+        #expect(delivery.needsInitialRead(configuration, authorization: token, now: attempt))
+        delivery.capture(capture([]), configuration: configuration, authorization: token, initial: true)
+        #expect(!delivery.needsInitialRead(configuration, authorization: token, now: attempt.addingTimeInterval(3600)))
+        #expect(delivery.needsInitialRead(configuration, authorization: token, now: attempt.addingTimeInterval(25 * 3600)))
+    }
+
+    @Test func pendingQueueKeepsOnlyTheNewestPackets() throws {
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        for night in 0..<(SleepCandidateLedger.maximumPending + 5) {
+            let row = sample("night-\(night)", .core, offset: Double(night) * 24, hours: 6)
+            try ledger.collect(.init(queryStart: now.addingTimeInterval(-86_400),
+                                     queryEnd: now.addingTimeInterval(200 * 86_400), samples: [row]))
+        }
+        #expect(ledger.pending.count == SleepCandidateLedger.maximumPending)
+        #expect(ledger.pending.last?.packet.body.range(of: Data("night-\(SleepCandidateLedger.maximumPending + 4)".utf8)) != nil)
     }
 
     @Test func missingWriterStateCannotBeRecreatedByAnExistingAuthorization() throws {
@@ -486,8 +639,9 @@ private final class EnrollmentMarkers {
     var markers: [String: UUID] = [:]
 
     func check(_ partition: String, _ enrollment: UUID, _ create: Bool) -> Bool {
-        if create {
-            guard markers[partition] == nil else { return false }
+        // Mirrors KeychainStore: a journal may be (re)created only for the
+        // enrollment in the device-only marker.
+        if create, markers[partition] == nil {
             markers[partition] = enrollment
             return true
         }
@@ -499,11 +653,13 @@ private final class EnrollmentMarkers {
 private final class CandidateTransport: SleepCandidateUploading {
     var requests: [(key: String, packet: SleepCandidatePacket)] = []
     var error: Error?
+    var failures: [Error] = []
     var onUpload: (() -> Void)?
 
     func uploadSleepCandidates(_ packet: SleepCandidatePacket, configuration: SyncConfiguration) async throws -> TransportReceipt {
         requests.append((configuration.apiKey, packet))
         onUpload?()
+        if !failures.isEmpty { throw failures.removeFirst() }
         if let error { throw error }
         return .init(id: 1)
     }
