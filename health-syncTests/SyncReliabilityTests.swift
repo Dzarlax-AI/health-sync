@@ -86,4 +86,24 @@ struct SyncReliabilityTests {
         clock.now = try #require(state.value.metrics.retryAt).addingTimeInterval(1)
         #expect(await engine.syncNow(reason: .observer) == .accepted(points: 1, workouts: 0))
     }
+
+    @Test func observerBurstDuringAPassQueuesExactlyOneFollowUp() async throws {
+        let state = InMemoryTestSyncState()
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport)
+        var observers: [Task<SyncOutcome, Never>] = []
+        var first = true
+        health.onFetch = {
+            guard first else { return }
+            first = false
+            for _ in 0..<3 { observers.append(Task { await engine.syncNow(reason: .observer) }) }
+            for _ in 0..<20 { await Task.yield() }
+        }
+        _ = await engine.syncNow(reason: .manual)
+        for observer in observers { _ = await observer.value }
+        #expect(observers.count == 3)
+        #expect(health.fetches.count == 2)
+        #expect(transport.metricUploadCount == 2)
+    }
 }

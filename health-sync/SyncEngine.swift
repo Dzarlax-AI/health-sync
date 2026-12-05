@@ -34,6 +34,7 @@ final class SyncEngine {
         let authorization: SleepCandidateAuthorization
         let startedAt: Date
     }
+    private var observerFollowUpQueued = false
     private var deferredSleepCaptures: [DeferredSleepCapture] = []
     private let defaults: UserDefaults
     private let historyStore: SyncHistoryStore
@@ -192,9 +193,13 @@ final class SyncEngine {
         if let task {
             guard activeFingerprint == config.fingerprint else { return configurationFailure() }
             // HealthKit observers fire in bursts (steps, heart rate, energy,
-            // sleep). Join the running pass instead of queueing another one.
-            if reason == .observer { return await waitForSyncTask(task) }
-            do { try scheduleFollowUp(config) }
+            // sleep). Coalesce a burst into one follow-up pass: an update that
+            // lands after this pass read its range is still uploaded.
+            if reason == .observer, observerFollowUpQueued { return await waitForSyncTask(task) }
+            do {
+                try scheduleFollowUp(config)
+                if reason == .observer { observerFollowUpQueued = true }
+            }
             catch { return stateFailureOutcome() }
             return await waitForSyncTask(task)
         }
@@ -286,6 +291,9 @@ final class SyncEngine {
         while !Task.isCancelled {
             guard var current = state, current.fingerprint == config.fingerprint else { return configurationFailure() }
             let generation = current.requestedGeneration
+            // A new pass reads fresh data; the next observer burst may queue
+            // one more follow-up.
+            observerFollowUpQueued = false
             let cutoff = clock()
             activeMetricsSince = metricsSince(current, cutoff)
             activeWorkoutsSince = workoutsSince(current, cutoff)
