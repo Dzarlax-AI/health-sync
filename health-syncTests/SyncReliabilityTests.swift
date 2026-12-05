@@ -159,7 +159,7 @@ struct SyncReliabilityTests {
         #expect(next.since <= historical.end)
     }
 
-    @Test func oversizedMetricsUploadIsSplitByDayAndAStuckDayIsSkipped() async throws {
+    @Test func oversizedMetricsUploadIsSplitByDayAndAStuckDayIsRetriedLater() async throws {
         let clock = TestClock(Date(timeIntervalSince1970: 10 * day + 3600))
         let state = InMemoryTestSyncState()
         let lastAccepted = Date(timeIntervalSince1970: 7 * day)
@@ -174,18 +174,149 @@ struct SyncReliabilityTests {
         // The whole window is too large, and so is one single day (8→9).
         transport.metricErrorsByUpload = [1: tooLarge, 3: tooLarge]
         let outcome = await engine.syncNow(reason: .backgroundTask)
+        // The rejected day is not counted as uploaded.
         #expect(outcome == .accepted(points: 3, workouts: 0))
         // One rejected window plus four per-day chunks (7, 8, 9, partial 10).
         #expect(transport.metricUploadCount == 5)
-        #expect(state.value.metrics.failure == nil)
+        let skipped = try #require(state.value.oversizedMetrics)
+        #expect(skipped.days == [DateInterval(start: Date(timeIntervalSince1970: 8 * day), end: Date(timeIntervalSince1970: 9 * day))])
+        // The skip stays visible without blocking newer metrics.
+        #expect(state.value.metrics.failure?.code == .rejectedAck)
         #expect(state.value.metrics.retryAt == nil)
         #expect(state.value.metrics.pendingSince == nil)
         #expect(state.value.fullResyncStart == nil)
-        // Newer metrics are no longer blocked behind the oversized window.
-        clock.now.addTimeInterval(60 * 60)
+        clock.now.addTimeInterval(30 * 60)
         #expect(await engine.syncNow(reason: .backgroundTask) == .accepted(points: 1, workouts: 0))
         #expect(transport.metricUploadCount == 6)
-        let last = try #require(health.fetches.last)
-        #expect(last.since >= clock.now.addingTimeInterval(-2 * day))
+        #expect(state.value.metrics.failure?.code == .rejectedAck)
+        // After the backoff the skipped day is retried on its own.
+        clock.now = skipped.retryAt.addingTimeInterval(1)
+        let before = health.fetches.count
+        _ = await engine.syncNow(reason: .backgroundTask)
+        #expect(health.fetches.dropFirst(before).first?.since == Date(timeIntervalSince1970: 8 * day))
+        #expect(transport.metricUploadCount == 8)
+        #expect(state.value.oversizedMetrics == nil)
+        #expect(state.value.metrics.failure == nil)
+    }
+
+    @Test func oversizedSleepChunkKeepsInitialSleepHistoryPending() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 200 * day + 3600))
+        let state = InMemoryTestSyncState()
+        let lastAccepted = Date(timeIntervalSince1970: 105 * day)
+        state.value.metrics.acceptedAt = lastAccepted
+        state.value.metrics.scannedThrough = lastAccepted
+        state.value.initialSleepHistoryState = .pending
+        state.value.enabledMetricGroups = [.sleep]
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, groups: [.sleep], clock: { clock.now })
+        transport.metricErrorsByUpload = [1: .http(status: 413, retryAfter: nil)]
+        let window = DateInterval(start: clock.now.addingTimeInterval(-2 * day), end: clock.now.addingTimeInterval(day))
+        _ = await engine.syncFullDays(in: window, reason: .dailyResync)
+        #expect(transport.metricUploadCount == 1)
+        #expect(state.value.initialSleepHistoryState == .pending)
+        #expect(state.value.oversizedMetrics?.sleep.count == 1)
+        #expect(state.value.metrics.failure?.code == .rejectedAck)
+    }
+
+    @Test func resumedResyncUploadsSleepAfterTheTimeItWasActuallyRead() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 30 * day + 3600))
+        let state = InMemoryTestSyncState()
+        let lastAccepted = Date(timeIntervalSince1970: 29 * day)
+        state.value.metrics.acceptedAt = lastAccepted
+        state.value.metrics.scannedThrough = lastAccepted
+        state.value.initialSleepHistoryState = .notRequired
+        state.value.enabledMetricGroups = [.sleep, .vitals]
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, groups: [.sleep, .vitals], clock: { clock.now })
+        transport.onMetricUploadAsync = {
+            if transport.metricUploadCount == 1 { await engine.cancelCurrentSync() }
+        }
+        let firstRead = clock.now
+        // A daily resync ends at tomorrow's midnight, after "now".
+        let window = DateInterval(start: Date(timeIntervalSince1970: 29 * day), end: Date(timeIntervalSince1970: 31 * day))
+        #expect(await engine.syncFullDays(in: window, reason: .dailyResync) == .cancelled)
+        #expect(state.value.fullResyncProgress?.sleepUploadedThrough == firstRead)
+        transport.onMetricUploadAsync = nil
+        clock.now.addTimeInterval(3 * day)
+        let before = health.fetches.count
+        _ = await engine.syncNow(reason: .backgroundTask)
+        let sleep = try #require(health.fetches.dropFirst(before).first { $0.groups == [.sleep] })
+        #expect(sleep.since <= firstRead)
+        #expect(sleep.until == window.end)
+    }
+
+    @Test func groupEnabledDuringAnInterruptedResyncGetsItsBackfill() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 30 * day + 3600))
+        let state = InMemoryTestSyncState()
+        let lastAccepted = Date(timeIntervalSince1970: 10 * day)
+        state.value.metrics.acceptedAt = lastAccepted
+        state.value.metrics.scannedThrough = lastAccepted
+        state.value.initialSleepHistoryState = .notRequired
+        state.value.enabledMetricGroups = [.vitals]
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let provider = TestSyncConfiguration()
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, provider: provider, clock: { clock.now })
+        transport.onMetricUploadAsync = {
+            if transport.metricUploadCount == 19 { await engine.cancelCurrentSync() }
+        }
+        let window = DateInterval(start: clock.now.addingTimeInterval(-6 * day), end: clock.now.addingTimeInterval(day))
+        _ = await engine.syncFullDays(in: window, reason: .dailyResync)
+        #expect(state.value.fullResyncProgress?.nextDay == Date(timeIntervalSince1970: 29 * day))
+        transport.onMetricUploadAsync = nil
+        provider.value = SyncConfiguration(endpoint: provider.value.endpoint, apiKey: provider.value.apiKey,
+                                           fingerprint: provider.value.fingerprint, metricGroups: [.vitals, .activity],
+                                           workoutsEnabled: false, backgroundEnabled: true, syncOnLaunch: false,
+                                           interval: 60, workoutHRTimeline: false)
+        let before = health.fetches.count
+        _ = await engine.syncNow(reason: .backgroundTask)
+        let resumed = try #require(health.fetches.dropFirst(before).first)
+        #expect(resumed.groups == [.vitals, .activity])
+        #expect(resumed.since <= clock.now.addingTimeInterval(-3 * day))
+        #expect(state.value.fullResyncStart == nil)
+    }
+
+    @Test func repeatedUnlockRecoveryOfTheSameIntervalDoesNotRewindProgress() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 30 * day + 3600))
+        let state = InMemoryTestSyncState()
+        let lastAccepted = Date(timeIntervalSince1970: 10 * day)
+        state.value.metrics.acceptedAt = lastAccepted
+        state.value.metrics.scannedThrough = lastAccepted
+        state.value.initialSleepHistoryState = .notRequired
+        state.value.enabledMetricGroups = [.vitals]
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, clock: { clock.now })
+        var cancelAt = 5
+        transport.onMetricUploadAsync = {
+            if transport.metricUploadCount == cancelAt { await engine.cancelCurrentSync() }
+        }
+        let window = DateInterval(start: Date(timeIntervalSince1970: 12 * day), end: Date(timeIntervalSince1970: 31 * day))
+        _ = await engine.syncFullDays(in: window, reason: .dailyResync)
+        #expect(state.value.fullResyncProgress?.nextDay == Date(timeIntervalSince1970: 15 * day))
+        cancelAt = 6
+        let before = health.fetches.count
+        _ = await engine.syncFullDays(in: window, reason: .dailyResync)
+        #expect(health.fetches.dropFirst(before).first?.since == Date(timeIntervalSince1970: 15 * day))
+        #expect(state.value.fullResyncProgress?.nextDay == Date(timeIntervalSince1970: 16 * day))
+    }
+
+    @Test func replayOlderThanTheCursorDoesNotMoveItBack() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 20 * day + 3600))
+        let state = InMemoryTestSyncState()
+        let lastScanned = Date(timeIntervalSince1970: 20 * day)
+        state.value.metrics.acceptedAt = lastScanned
+        state.value.metrics.scannedThrough = lastScanned
+        state.value.initialSleepHistoryState = .notRequired
+        state.value.enabledMetricGroups = [.vitals]
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, clock: { clock.now })
+        let historical = DateInterval(start: Date(timeIntervalSince1970: 12 * day), end: Date(timeIntervalSince1970: 13 * day))
+        _ = await engine.syncFullDays(in: historical, reason: .dailyResync)
+        #expect(state.value.fullResyncStart == nil)
+        #expect(state.value.metrics.scannedThrough == lastScanned)
     }
 }
