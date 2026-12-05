@@ -93,7 +93,7 @@ struct SleepView: View {
     @State private var lastNightSource: String?
     @State private var days: Int = 30
     @State private var isLoading = false
-    @State private var loadError: String?
+    @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
 
     var body: some View {
@@ -107,7 +107,7 @@ struct SleepView: View {
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
                             if let loadError, !nights.isEmpty {
-                                SyncRefreshBanner(message: loadError, lastLoadedAt: lastLoadedAt) {
+                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                             }
@@ -119,7 +119,7 @@ struct SleepView: View {
                             if isLoading && nights.isEmpty {
                                 ProgressView().padding(.top, 60)
                             } else if let err = loadError, nights.isEmpty {
-                                emptyState(LocalizedStringKey(err), isError: true)
+                                DashboardErrorBlock(error: err) { Task { await load() } }
                             } else if nights.isEmpty {
                                 emptyState("No sleep data yet.", isError: false)
                             } else if let last = nights.last {
@@ -399,6 +399,8 @@ struct SleepView: View {
         let generation = UUID()
         loadGeneration = generation
         isLoading = true
+        // Only the newest generation owns the spinner, including on early return.
+        defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
 
         let cal = Calendar(identifier: .gregorian)
@@ -422,10 +424,10 @@ struct SleepView: View {
                 lastNightSource = latest.recordedSource(in: source?.pointsBySource ?? [])
             }
         } catch {
-            guard !Task.isCancelled, generation == loadGeneration else { return }
-            loadError = error.localizedDescription
+            guard !Task.isCancelled, generation == loadGeneration,
+                  let mapped = DashboardError.make(error) else { return }
+            loadError = mapped
         }
-        if generation == loadGeneration { isLoading = false }
     }
 
     // MARK: - Formatting

@@ -146,12 +146,18 @@ struct SettingsView: View {
                     }
                     if let reportLang = account.reportLang, !reportLang.isEmpty {
                         Divider().padding(.leading, .dsSpacing)
-                        accountRow(label: "Report language", value: reportLang, trailing: nil)
+                        accountRow(label: "Report language", value: Self.languageName(reportLang), trailing: nil)
                     }
                 }
             }
             .dsCard()
         }
+    }
+
+    /// Shows "Russian" rather than the raw `ru` code, in the device language.
+    /// Unknown codes fall back to the code itself.
+    static func languageName(_ code: String) -> String {
+        Locale.current.localizedString(forIdentifier: code)?.localizedCapitalized ?? code
     }
 
     private func accountRow(label: LocalizedStringKey, value: String, trailing: String?) -> some View {
@@ -1089,7 +1095,7 @@ struct NotificationPreferencesView: View {
             let loaded = try await ServerClient.shared.notificationPreferences()
             apply(loaded)
         } catch {
-            loadError = error.localizedDescription
+            loadError = DashboardError.make(error)?.message
         }
         isLoading = false
     }

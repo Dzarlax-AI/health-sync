@@ -5,9 +5,10 @@ struct MetricsView: View {
     @State private var metrics: [MetricSummary] = []
     @State private var search: String = ""
     @State private var isLoading = false
-    @State private var loadError: String?
+    @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
     @State private var missingConfiguration = false
+    @State private var loadGeneration = UUID()
 
     private var filtered: [MetricSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,7 +50,14 @@ struct MetricsView: View {
                             .font(.largeTitle).foregroundStyle(Color.dsHorizonTextSecondary)
                         Text(missingConfiguration ? "Connect your server to browse metrics." : "Couldn't load metrics")
                             .font(.dsBody).multilineTextAlignment(.center)
-                        if !missingConfiguration { Text(verbatim: err).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary) }
+                        if !missingConfiguration {
+                            Text(verbatim: err.message).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                                .multilineTextAlignment(.center)
+                            if let detail = err.detail {
+                                Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
                         if missingConfiguration {
                             Button("Connect server", action: openConnection)
                                 .buttonStyle(DSSecondaryButtonStyle())
@@ -70,7 +78,7 @@ struct MetricsView: View {
                                 .foregroundStyle(Color.dsHorizonTextSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let loadError {
-                                SyncRefreshBanner(message: loadError, lastLoadedAt: lastLoadedAt) {
+                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                             }
@@ -161,20 +169,24 @@ struct MetricsView: View {
         .accessibilityIdentifier("metric-row-\(metric.name)")
     }
 
+    /// `.task` and `.refreshable` can overlap; only the newest request may
+    /// publish results or clear the spinner.
     private func load() async {
+        let generation = UUID()
+        loadGeneration = generation
         isLoading = true
-        defer { isLoading = false }
+        defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
         missingConfiguration = false
         do {
-            metrics = try await ServerClient.shared.listMetrics()
+            let loaded = try await ServerClient.shared.listMetrics()
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            metrics = loaded
             lastLoadedAt = Date()
         } catch {
-            if error is CancellationError || (error as? URLError)?.code == .cancelled {
-                return
-            }
-            if case .missingConfig = error as? ServerError { missingConfiguration = true }
-            loadError = error.localizedDescription
+            guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }
+            if mapped.kind == .missingConfig { missingConfiguration = true }
+            loadError = mapped
         }
     }
 }

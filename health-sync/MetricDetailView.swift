@@ -21,7 +21,7 @@ struct MetricDetailView: View {
     @State private var days: Int = 30
     private var points: [DataPoint] { controller.points }
     private var isLoading: Bool { controller.isLoading }
-    private var loadError: String? { controller.loadError }
+    private var loadError: DashboardError? { controller.loadError }
     private var selectedWindow: MetricDateWindow {
         MetricDateWindow.ending(at: historicalRange?.to ?? MetricDateWindow.iso(Date(), timeZone: .current),
                                 days: days, minimum: historicalRange?.from)!
@@ -56,7 +56,8 @@ struct MetricDetailView: View {
                 if let loadError, !points.isEmpty {
                     VStack(alignment: .leading, spacing: .dsSpacingSm) {
                         Text("Couldn’t update this period. The chart still shows the previous dates.")
-                        Text(verbatim: loadError)
+                        Text(verbatim: loadError.message)
+                        if let detail = loadError.detail { Text(verbatim: detail) }
                         Button("Retry") { Task { await load() } }
                     }
                     .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
@@ -65,7 +66,7 @@ struct MetricDetailView: View {
                 if isLoading && points.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 220)
                 } else if let err = loadError, points.isEmpty {
-                    emptyState(LocalizedStringKey(err), isError: true)
+                    DashboardErrorBlock(error: err, minHeight: 200) { Task { await load() } }
                 } else if points.isEmpty {
                     VStack(spacing: .dsSpacingSm) {
                         emptyState(historicalRange == nil ? "No data in this range." : "No records are available for these dates.", isError: false)

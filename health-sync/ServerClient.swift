@@ -21,7 +21,8 @@ enum ServerError: LocalizedError {
         case .invalidURL:
             return String(localized: "Invalid server URL")
         case .http(let c, let body):
-            if let body, !body.isEmpty { return String(localized: "HTTP \(c): \(body)") }
+            // Never surface an HTML error page; it is noise to the user.
+            if let body, let safe = DashboardError.sanitized(body) { return String(localized: "HTTP \(c): \(safe)") }
             return String(localized: "HTTP \(c)")
         case .redirected(let to):
             return String(localized: "Auth required — server redirected to \(to). Check your API key or proxy (e.g. Authentik) configuration.")
@@ -325,8 +326,7 @@ final class ServerClient {
         if InsightFixtures.enabled {
             return InsightFixtures.readinessHistory(days: days)
         }
-        struct Wrap: Decodable { let points: [ReadinessPoint] }
-        let w = try await get(Wrap.self,
+        let w = try await get(ReadinessHistoryResponse.self,
                               path: "/api/readiness-history",
                               query: [URLQueryItem(name: "days", value: String(days))])
         return w.points
