@@ -130,6 +130,7 @@ struct SleepView: View {
                                         .accessibilityIdentifier("domain-hero-sleep")
                                 }.domainHero(.sleep)
                                 sleepHero(last)
+                                SleepExplanationEntry(date: last.date)
                                 DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
                                 sleepStructureCard(last)
                                 if let source = lastNightSource {
