@@ -56,7 +56,7 @@ final class MetricDetailController {
     private(set) var displayedWindow: MetricDateWindow?
     private(set) var availableRange: MetricDateWindow?
     private(set) var isLoading = false
-    private(set) var loadError: String?
+    private(set) var loadError: DashboardError?
     private var requestID = UUID()
     private var appliedIdentity: String?
     private let data: @MainActor (String, MetricDateWindow) async throws -> MetricDataResponse
@@ -92,7 +92,7 @@ final class MetricDetailController {
                 guard requestID == id, !Task.isCancelled else { return false }
                 guard (try? context()) == requestedContext else {
                     clearChart()
-                    loadError = ServerError.configurationChanged.localizedDescription
+                    loadError = DashboardError.make(ServerError.configurationChanged)
                     return false
                 }
                 return true
@@ -101,7 +101,7 @@ final class MetricDetailController {
             do {
                 response = try await data(metric, window)
             } catch {
-                if mayPublish() { loadError = error.localizedDescription }
+                if mayPublish() { loadError = DashboardError.make(error) }
                 return
             }
             guard mayPublish() else { return }
@@ -114,8 +114,10 @@ final class MetricDetailController {
             if mayPublish() { availableRange = bounds }
         } catch {
             guard requestID == id, !Task.isCancelled else { return }
-            clearChart()
-            loadError = error.localizedDescription
+            if let mapped = DashboardError.make(error) {
+                clearChart()
+                loadError = mapped
+            }
         }
     }
 
