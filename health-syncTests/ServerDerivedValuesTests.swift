@@ -18,7 +18,7 @@ struct ServerDerivedValuesTests {
           {"date":"2026-11-01","asleep_hours":7,"awake_hours":0.5,"deep_hours":1.2,"rem_hours":1.6,
            "core_hours":4.2,"efficiency":93.3,"efficiency_eligible":true,"efficiency_reason":"eligible"},
           {"date":"2026-11-02","asleep_hours":6.5,"unspecified_hours":6.5,
-           "efficiency_eligible":false,"efficiency_reason":"missing_awake","future":1}
+           "efficiency_eligible":false,"efficiency_reason":"missing_awake","stages_measured":false,"source":"RingConn","future":1}
         ]}
         """#)
         #expect(response.from == "2026-11-01")
@@ -35,6 +35,9 @@ struct ServerDerivedValuesTests {
         #expect(coarse.efficiencyReason == "missing_awake")
         #expect(coarse.awakeHours == nil)
         #expect(coarse.stagesNotMeasured)
+        #expect(coarse.displayedSource == "RingConn")
+        #expect(!staged.stagesNotMeasured)
+        #expect(staged.displayedSource == nil)
     }
 
     @Test func sleepNightsTolerateNullListAndMalformedOptionalFields() throws {
@@ -124,5 +127,42 @@ struct ServerDerivedValuesTests {
         #expect(ReadinessPresentation.comparison(change: without.change, pointCount: without.points.count) == nil)
         let malformed = try decode(ReadinessHistoryResponse.self, #"{"points":[],"change":{"from_date":"x"}}"#)
         #expect(malformed.change == nil)
+    }
+
+    // MARK: - Server verdicts for stages and source
+
+    @Test func missingStageFieldsAssertNothing() throws {
+        // Zero or absent stage hours without `stages_measured` must not read as "not measured".
+        let night = try decode(SleepNight.self, #"{"date":"2026-11-01","asleep_hours":6,"unspecified_hours":6,"deep_hours":0}"#)
+        #expect(night.stagesMeasured == nil)
+        #expect(!night.stagesNotMeasured)
+        #expect(night.displayedSource == nil)
+        #expect(SleepPresentation.hours(night.remHours) == "—")
+    }
+
+    @Test func stagesNotMeasuredOnlyWhenServerSaysFalse() throws {
+        #expect(try decode(SleepNight.self, #"{"date":"d","stages_measured":false}"#).stagesNotMeasured)
+        #expect(!(try decode(SleepNight.self, #"{"date":"d","stages_measured":true}"#).stagesNotMeasured))
+        // Malformed values decode leniently to "unknown".
+        let bad = try decode(SleepNight.self, #"{"date":"d","stages_measured":"no","source":5}"#)
+        #expect(bad.stagesMeasured == nil && bad.source == nil)
+        // Null stage hours stay nil, not zero.
+        let nullStages = try decode(SleepNight.self, #"{"date":"d","deep_hours":null,"rem_hours":null,"core_hours":null,"stages_measured":false}"#)
+        #expect(nullStages.deepHours == nil && nullStages.stageSegments.isEmpty)
+    }
+
+    @Test func sourceIsServerSelectedAndHiddenWhenBlank() throws {
+        #expect(try decode(SleepNight.self, #"{"date":"d","source":"Apple Watch"}"#).displayedSource == "Apple Watch")
+        #expect(try decode(SleepNight.self, #"{"date":"d","source":null}"#).displayedSource == nil)
+        #expect(try decode(SleepNight.self, #"{"date":"d","source":"  "}"#).displayedSource == nil)
+    }
+
+    // MARK: - Explanation date
+
+    @Test func explanationQueryCarriesTheBriefingDate() {
+        let withDate = ServerClient.explanationQuery(lang: "en", date: "2026-11-01")
+        #expect(withDate.contains(URLQueryItem(name: "date", value: "2026-11-01")))
+        #expect(!ServerClient.explanationQuery(lang: "en", date: nil).contains { $0.name == "date" })
+        #expect(ExplanationWhyButton(key: "readiness", date: "2026-11-01").date == "2026-11-01")
     }
 }

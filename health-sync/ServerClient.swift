@@ -674,10 +674,15 @@ final class ServerClient {
     /// endpoint (`readiness_explanation_key`, `explanation_key`).
     func explanation(key: String, date: String? = nil) async throws -> ExplanationResponse {
         let lang = await serverLang()
-        var query = [URLQueryItem(name: "lang", value: lang)]
-        if let date { query.append(URLQueryItem(name: "date", value: date)) }
+        let query = Self.explanationQuery(lang: lang, date: date)
         let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? key
         return try await get(ExplanationResponse.self, path: "/api/explanations/\(encoded)", query: query)
+    }
+
+    static func explanationQuery(lang: String, date: String?) -> [URLQueryItem] {
+        var query = [URLQueryItem(name: "lang", value: lang)]
+        if let date { query.append(URLQueryItem(name: "date", value: date)) }
+        return query
     }
 
     /// Sleep duration comparison for a wake date; read for `explanation_key`.

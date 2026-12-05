@@ -18,20 +18,12 @@ extension SleepNight {
 
     var hasUnspecified: Bool { (unspecifiedHours ?? 0) > 0 }
 
-    /// Coarse-only night: the source reported asleep time but no stages.
-    var stagesNotMeasured: Bool {
-        hasUnspecified && [deepHours, remHours, coreHours].allSatisfy { ($0 ?? 0) == 0 }
-    }
+    /// True only when the server explicitly says stages were not measured.
+    var stagesNotMeasured: Bool { stagesMeasured == false }
 
-    /// A source breakdown lists contributors, without identifying a preferred device.
-    func recordedSource(in groups: [SourceDataPoints]) -> String? {
-        guard let total = asleepHours else { return nil }
-        let contributors = groups.compactMap { group -> (String, Double)? in
-            guard let point = group.points.first(where: { $0.date == date && $0.qty > 0 }) else { return nil }
-            return (group.source, point.qty)
-        }
-        guard contributors.count == 1, let (source, hours) = contributors.first,
-              !source.isEmpty, abs(hours - total) < 1.0 / 3600 else { return nil }
+    /// The server-selected device, verbatim; nil when absent or blank.
+    var displayedSource: String? {
+        guard let source, !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return source
     }
 }
@@ -79,7 +71,6 @@ struct SleepView: View {
     @State private var todayInsights = TodayInsightsController()
     @State private var loadGeneration = UUID()
     @State private var nights: [SleepNight] = []
-    @State private var lastNightSource: String?
     @State private var days: Int = 30
     @State private var isLoading = false
     @State private var loadError: DashboardError?
@@ -122,8 +113,8 @@ struct SleepView: View {
                                 SleepExplanationEntry(date: last.date)
                                 DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
                                 sleepStructureCard(last)
-                                if let source = lastNightSource {
-                                    sourceCard(source, night: last)
+                                if last.displayedSource != nil || last.stagesNotMeasured {
+                                    sourceCard(last)
                                 }
                                 chartCard
                             }
@@ -306,28 +297,28 @@ struct SleepView: View {
 
     // MARK: - Empty / error
 
-    /// Tiny "data from <device>" footer under the last-night card. Helpful
-    /// when you wear both an Apple Watch and a smart ring — at a glance you
-    /// see which one the server cross-validated to. Chosen as the source
-    /// with the largest sleep_total contribution on the most recent night.
-    private func sourceCard(_ source: String, night: SleepNight?) -> some View {
+    /// Tiny "data from <device>" footer under the last-night card. The device
+    /// is the server's selection (`source`), shown verbatim.
+    private func sourceCard(_ night: SleepNight) -> some View {
         // "Stages not measured" hint surfaces when the picked source for the
         // last night reported coarse asleep time but no per-stage breakdown
         // — RingConn, iPhone Sleep Schedule, older Apple Watch. Makes it
         // obvious to a two-device user *why* the night's chart row looks
         // different from their staged Watch nights. Stays hidden for
         // normal Apple-Watch-with-stages nights.
-        let noStages = night?.stagesNotMeasured ?? false
+        let noStages = night.stagesNotMeasured
         return HStack(spacing: 8) {
-            Image(systemName: sourceIcon(for: source))
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .frame(width: 18)
-            Text("Source")
-                .font(.dsCaption)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-            Text(source)
-                .font(.dsCaption.weight(.medium))
-                .foregroundStyle(Color.dsHorizonText)
+            if let source = night.displayedSource {
+                Image(systemName: sourceIcon(for: source))
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .frame(width: 18)
+                Text("Source")
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                Text(verbatim: source)
+                    .font(.dsCaption.weight(.medium))
+                    .foregroundStyle(Color.dsHorizonText)
+            }
             if noStages {
                 Text("· stages not measured")
                     .font(.dsCaption)
@@ -385,17 +376,8 @@ struct SleepView: View {
             let series = try await ServerClient.shared.sleepNights(from: from, to: to)
             guard !Task.isCancelled, generation == loadGeneration else { return }
             nights = series
-            lastNightSource = nil
             isLoading = false
             lastLoadedAt = Date()
-
-            if let latest = series.last {
-                let source = try? await ServerClient.shared.metricData(
-                    name: "sleep_total", from: latest.date, to: latest.date, bucket: "day", bySource: true
-                )
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                lastNightSource = latest.recordedSource(in: source?.pointsBySource ?? [])
-            }
         } catch {
             guard !Task.isCancelled, generation == loadGeneration,
                   let mapped = DashboardError.make(error) else { return }

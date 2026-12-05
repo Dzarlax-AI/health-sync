@@ -198,24 +198,6 @@ struct MetricRangeSelectionTests {
         #expect(controller.availableRange == nil)
     }
 
-    @Test func sourceAttributionRequiresOneContributorOnDisplayedDay() {
-        let night = SleepNight(date: "2026-11-01", asleepHours: 6, awakeHours: 0, deepHours: 0, remHours: 0, coreHours: 6, unspecifiedHours: 0)
-        let watch = SourceDataPoints(source: "Watch", points: [
-            DataPoint(date: "2026-11-01", qty: 6, min: nil, max: nil)
-        ])
-        let yesterday = SourceDataPoints(source: "Ring", points: [
-            DataPoint(date: "2026-10-31", qty: 9, min: nil, max: nil)
-        ])
-        let ring = SourceDataPoints(source: "Ring", points: [
-            DataPoint(date: "2026-11-01", qty: 8, min: nil, max: nil)
-        ])
-        #expect(night.recordedSource(in: [yesterday]) == nil)
-        #expect(night.recordedSource(in: [yesterday, watch]) == "Watch")
-        #expect(night.recordedSource(in: [ring]) == nil)
-        #expect(night.recordedSource(in: [ring, watch]) == nil)
-        #expect(SleepNight(date: "2026-11-01").recordedSource(in: [watch]) == nil)
-    }
-
     @Test func controllerPublishesServerSummaryAndClearsItWithTheChart() async throws {
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
         let summary = MetricDataSummary(last: 3, avg: 2, min: 1, max: 3, points: 3, aggregation: "AVG", rule: "unweighted_mean_of_bucket_values")

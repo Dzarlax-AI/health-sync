@@ -546,9 +546,15 @@ struct SleepNight: Decodable, Sendable, Identifiable, Hashable {
     var efficiency: Double? = nil
     var efficiencyEligible: Bool? = nil
     var efficiencyReason: String? = nil
+    /// Server verdict on whether per-stage tracking exists for the night.
+    /// nil = the server did not say; the app asserts nothing then.
+    var stagesMeasured: Bool? = nil
+    /// Device the server selected for the night, shown verbatim; nil hides it.
+    var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case date, efficiency
+        case date, efficiency, source
+        case stagesMeasured = "stages_measured"
         case asleepHours = "asleep_hours"
         case awakeHours = "awake_hours"
         case deepHours = "deep_hours"
@@ -1035,6 +1041,8 @@ extension SleepNight {
         efficiency = try? c.decodeIfPresent(Double.self, forKey: .efficiency)
         efficiencyEligible = try? c.decodeIfPresent(Bool.self, forKey: .efficiencyEligible)
         efficiencyReason = try? c.decodeIfPresent(String.self, forKey: .efficiencyReason)
+        stagesMeasured = try? c.decodeIfPresent(Bool.self, forKey: .stagesMeasured)
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
     }
 }
 

@@ -47,7 +47,8 @@ enum InsightFixtures {
                               deepHours: deep, remHours: rem, coreHours: core,
                               unspecifiedHours: unspecified,
                               efficiency: index == days - 1 ? 95 : 86 + Double(index % 9),
-                              efficiencyEligible: true, efficiencyReason: "eligible")
+                              efficiencyEligible: true, efficiencyReason: "eligible",
+                              stagesMeasured: unspecified == 0, source: "Apple Watch")
         }
     }
 
