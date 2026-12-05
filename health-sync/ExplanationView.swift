@@ -1,0 +1,397 @@
+import SwiftUI
+
+// Renders the server's explanation blocks. The client computes nothing:
+// every number is a ready-made string, `value` only sizes a bar.
+
+extension ExplanationTone {
+    var color: Color {
+        switch self {
+        case .positive: return .dsGood
+        case .negative: return .dsDanger
+        case .warning:  return .dsWarn
+        case .info:     return .dsCardio
+        case .neutral:  return .dsTextSecondary
+        }
+    }
+}
+
+/// Signed bar geometry. `scale` is the absolute value that fills half of the
+/// bar; larger values saturate. Returns -1...1.
+enum ExplanationBarGeometry {
+    static func fraction(value: Double?, scale: Double?) -> Double {
+        guard let value, value.isFinite, let scale, scale.isFinite, scale > 0 else { return 0 }
+        return max(-1, min(1, value / scale))
+    }
+}
+
+struct ExplanationBlocksView: View {
+    let blocks: [ExplanationBlock]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingLg) {
+            ForEach(Array(blocks.filter { $0.kind.isKnown }.enumerated()), id: \.offset) { _, block in
+                ExplanationBlockView(block: block)
+            }
+        }
+    }
+}
+
+struct ExplanationBlockView: View {
+    let block: ExplanationBlock
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            if let title = block.title, !title.isEmpty {
+                Text(verbatim: title)
+                    .font(.dsBodySm.weight(.semibold))
+                    .foregroundStyle(Color.dsText)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch block.kind {
+        case .equation:      ExplanationEquationView(terms: block.terms)
+        case .contributions: ExplanationContributionsView(items: block.items, scale: block.scale)
+        case .changes:       ExplanationChangesView(items: block.items)
+        case .facts:         ExplanationFactsView(items: block.items)
+        case .notes:         ExplanationNotesView(items: block.items, blockTone: block.tone)
+        case .text:
+            if let text = block.text, !text.isEmpty {
+                Text(verbatim: text)
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .unknown:       EmptyView()
+        }
+    }
+}
+
+private struct ExplanationEquationView: View {
+    let terms: [ExplanationTerm]
+
+    var body: some View {
+        if !terms.isEmpty {
+            FlowLayout(spacing: .dsSpacingSm) {
+                ForEach(Array(terms.enumerated()), id: \.offset) { index, term in
+                    if term.isResult {
+                        Text(verbatim: "=").font(.dsBody).foregroundStyle(Color.dsTextSecondary)
+                    } else if index > 0 {
+                        Text(verbatim: "+").font(.dsBody).foregroundStyle(Color.dsTextSecondary)
+                    }
+                    VStack(spacing: 2) {
+                        Text(verbatim: term.text)
+                            .font(.system(.title3, design: .rounded).weight(term.isResult ? .bold : .semibold))
+                            .foregroundStyle(term.isResult ? Color.dsText : term.tone.color)
+                        Text(verbatim: term.label)
+                            .font(.dsCaption)
+                            .foregroundStyle(Color.dsTextSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, .dsSpacingSm)
+                    .padding(.vertical, .dsSpacingXs)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(term.isResult ? Color.dsSurface2 : Color.dsSurface)
+                    )
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+private struct ExplanationContributionsView: View {
+    let items: [ExplanationItem]
+    let scale: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacing) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        if let label = item.label, !label.isEmpty {
+                            Text(verbatim: label).font(.dsBodySm.weight(.medium)).foregroundStyle(Color.dsText)
+                        }
+                        Spacer(minLength: .dsSpacingSm)
+                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.color)
+                    }
+                    if item.value != nil {
+                        SignedBar(fraction: ExplanationBarGeometry.fraction(value: item.value, scale: scale),
+                                  color: item.tone.color)
+                    }
+                    if let detail = item.detail, !detail.isEmpty {
+                        Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+private struct SignedBar: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let half = geo.size.width / 2
+            let length = half * abs(fraction)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.dsSurface2)
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(length, fraction == 0 ? 0 : 2))
+                    .offset(x: fraction >= 0 ? half : half - length)
+                Rectangle().fill(Color.dsBorder).frame(width: 1).offset(x: half)
+            }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ExplanationChangesView: View {
+    let items: [ExplanationItem]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        if let label = item.label, !label.isEmpty {
+                            Text(verbatim: label).font(.dsBodySm).foregroundStyle(Color.dsText)
+                        }
+                        Spacer(minLength: .dsSpacingSm)
+                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.color)
+                    }
+                    if let detail = item.detail, !detail.isEmpty {
+                        Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+private struct ExplanationFactsView: View {
+    let items: [ExplanationItem]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
+                    if let label = item.label, !label.isEmpty {
+                        Text(verbatim: label).font(.dsBodySm).foregroundStyle(Color.dsTextSecondary)
+                    }
+                    Spacer(minLength: .dsSpacingSm)
+                    Text(verbatim: item.text)
+                        .font(.dsBodySm.weight(.medium))
+                        .foregroundStyle(Color.dsText)
+                        .multilineTextAlignment(.trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+private struct ExplanationNotesView: View {
+    let items: [ExplanationItem]
+    let blockTone: ExplanationTone
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let tone = item.tone == .neutral ? blockTone : item.tone
+                HStack(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
+                    Circle().fill(tone.color).frame(width: 6, height: 6)
+                    Text(verbatim: item.text)
+                        .font(.dsBodySm)
+                        .foregroundStyle(Color.dsTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// Wraps children onto new lines when a row is full.
+private struct FlowLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(width: bounds.width, subviews: subviews)
+        for (index, origin) in result.origins.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                                  proposal: .unspecified)
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            maxX = max(maxX, x - spacing)
+        }
+        return (CGSize(width: maxX, height: y + rowHeight), origins)
+    }
+}
+
+// MARK: - Sheet
+
+@MainActor
+@Observable
+final class ExplanationLoader {
+    enum Phase: Equatable { case loading, loaded(ExplanationResponse), failed }
+
+    private(set) var phase: Phase = .loading
+    let key: String
+    let date: String?
+
+    init(key: String, date: String? = nil) {
+        self.key = key
+        self.date = date
+    }
+
+    func load() async {
+        phase = .loading
+        do {
+            let response = try await ServerClient.shared.explanation(key: key, date: date)
+            guard !Task.isCancelled else { return }
+            phase = .loaded(response)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            phase = .failed
+        }
+    }
+}
+
+struct ExplanationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var loader: ExplanationLoader
+
+    init(key: String, date: String? = nil) {
+        _loader = State(initialValue: ExplanationLoader(key: key, date: date))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: .dsSpacingLg) {
+                    switch loader.phase {
+                    case .loading:
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                    case .failed:
+                        VStack(spacing: .dsSpacing) {
+                            Text("Couldn't load the explanation.")
+                                .font(.dsBodySm)
+                                .foregroundStyle(Color.dsTextSecondary)
+                            Button("Try again") { Task { await loader.load() } }
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 60)
+                    case .loaded(let response):
+                        header(response)
+                        ExplanationBlocksView(blocks: response.blocks)
+                    }
+                }
+                .padding(.dsSpacing)
+            }
+            .background(Color.dsBackground)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .task { await loader.load() }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("explanation-sheet")
+    }
+
+    @ViewBuilder
+    private func header(_ response: ExplanationResponse) -> some View {
+        VStack(alignment: .leading, spacing: .dsSpacingXs) {
+            if !response.title.isEmpty {
+                Text(verbatim: response.title)
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .foregroundStyle(Color.dsText)
+            }
+            if let value = response.value, !value.text.isEmpty {
+                Text(verbatim: value.text)
+                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    .foregroundStyle(Color.dsText)
+            }
+        }
+    }
+}
+
+// MARK: - Entry points
+
+/// "Why?" button opening the explanation sheet for a server-announced key.
+struct ExplanationWhyButton: View {
+    let key: String
+    var date: String?
+    @State private var isPresented = false
+
+    var body: some View {
+        Button { isPresented = true } label: {
+            Label("Why?", systemImage: "questionmark.circle")
+                .font(.dsCaption.weight(.semibold))
+                .foregroundStyle(Color.dsAccent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.dsSurface2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("explanation-why-\(key)")
+        .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date) }
+    }
+}
+
+/// Sleep entry point: asks the comparison endpoint whether the night is
+/// explainable and only then shows "Why?".
+struct SleepExplanationEntry: View {
+    let date: String
+    @State private var key: String?
+
+    var body: some View {
+        Group {
+            if let key, !key.isEmpty {
+                HStack {
+                    Spacer(minLength: 0)
+                    ExplanationWhyButton(key: key, date: date)
+                }
+            }
+        }
+        .task(id: date) {
+            key = nil
+            let response = try? await ServerClient.shared.sleepComparison(date: date)
+            guard !Task.isCancelled else { return }
+            key = response?.explanationKey
+        }
+    }
+}

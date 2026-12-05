@@ -101,6 +101,18 @@ struct TodayHeroBlock: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
 
+            if let key = briefing.readinessExplanationKey, !key.isEmpty {
+                HStack(spacing: .dsSpacingSm) {
+                    if let score = briefing.readinessToday {
+                        Text("Readiness \(score)")
+                            .font(.dsBodySm.weight(.semibold))
+                            .foregroundStyle(Color.dsHorizonText)
+                    }
+                    ExplanationWhyButton(key: key)
+                }
+                .frame(width: contentWidth, alignment: .center)
+            }
+
             if let todayInsights {
                 InsightPairView(snapshot: todayInsights, stale: insightsStale)
                     .id("\(insightsIdentity?.uuidString ?? "")-\(todayInsights.date)-overall")
