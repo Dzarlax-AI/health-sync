@@ -101,7 +101,7 @@ final class SleepCandidateDelivery {
     private func storeCapture(_ capture: SleepCandidateCapture, ledger: inout SleepCandidateLedger,
                               configuration: SyncConfiguration, authorization: SleepCandidateAuthorization,
                               initial: Bool, notBefore requested: Date?, observedAt: Date = Date()) throws {
-        let notBefore = [requested, authorization.notBefore].compactMap { $0 }.max()
+        let notBefore = [requested, authorization.notBefore, ledger.historyFloor].compactMap { $0 }.max()
         try ledger.collect(capture, notBefore: notBefore, revisionBound: authorization.revisionBound,
                            boundedWithdrawals: authorization.revisionBound && authorization.observeConfirmedDeletions,
                            observedAt: observedAt, earlyObservations: authorization.earlyObservations,
@@ -185,10 +185,16 @@ final class SleepCandidateDelivery {
                         if let retryAfter, let retryAt = next.retryAt {
                             ledger.pending[index].retryAt = max(retryAt, retryAfter)
                         }
+                    } else if let parts = try? next.packet.candidates(), parts.count > 1,
+                              let singles = try? parts.map({ SleepCandidateLedger.Pending(packet: try SleepCandidatePacket(candidates: [$0]), early: next.early) }) {
+                        // One candidate can make the server refuse the whole
+                        // packet (for example a 409 on an accepted night). Retry
+                        // each candidate alone so the others are still delivered.
+                        ledger.pending.replaceSubrange(index...index, with: singles)
+                        log.notice("Sleep candidate packet split after HTTP \(status)")
                     } else {
-                        // The server refused this packet (for example a
-                        // conflict with an accepted revision). Skip it so later
-                        // nights are not blocked; never resend it.
+                        // A single refused candidate is skipped so later nights
+                        // are not blocked; it is never resent.
                         ledger.pending.remove(at: index)
                         log.error("Sleep candidate packet skipped after HTTP \(status)")
                     }

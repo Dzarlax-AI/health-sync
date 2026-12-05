@@ -12,7 +12,6 @@ struct WorkoutsPayload: Encodable, Sendable {
 final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {}
 enum KeychainStore {
     nonisolated static func confirmSleepCandidateEnrollment(_: String, _: UUID, _: Bool) throws -> Bool { false }
-    static func sleepCandidateEnrollment(partition _: String) throws -> UUID { UUID() }
 }
 
 @main

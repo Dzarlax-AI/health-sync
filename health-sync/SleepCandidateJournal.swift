@@ -27,15 +27,13 @@ struct SleepCandidateAuthorization: Equatable {
     var notBefore: Date? = nil
 
     /// The journal is partitioned by the endpoint and credential fingerprint,
-    /// so packets never move to another server account. The enrollment marker
-    /// lives in the device-only Keychain and survives a reinstall.
-    @MainActor
-    static func automatic(for config: SyncConfiguration, now: Date = Date(),
-                          enrollment lookup: ((String) throws -> UUID)? = nil) -> Self? {
+    /// so packets never move to another server account. The enrollment is
+    /// derived from the partition; the device-only Keychain marker written with
+    /// the first journal survives a reinstall and reveals a recreated journal.
+    static func automatic(for config: SyncConfiguration, now: Date = Date()) -> Self {
         let profile = uuid(SleepCandidateCapture.digest(["health-sleep-writer-v1", config.fingerprint]))
         let partition = SleepCandidateJournal.partition(config.endpoint, profile)
-        let marker = lookup ?? { try KeychainStore.sleepCandidateEnrollment(partition: $0) }
-        guard let enrollment = try? marker(partition) else { return nil }
+        let enrollment = uuid(SleepCandidateCapture.digest(["health-sleep-enrollment-v1", partition]))
         let period = Int64((now.timeIntervalSince1970 / confirmationPeriod).rounded(.down))
         let confirmation = uuid(SleepCandidateCapture.digest(["health-sleep-confirmation-v1",
                                                               enrollment.uuidString, String(period)]))
@@ -112,6 +110,11 @@ struct SleepCandidateLedger: Codable {
     static let maximumPending = 96
 
     let enrollment: UUID
+    /// Set on a recreated journal (reinstall, lost file, new credential for an
+    /// endpoint that already had a journal). Nights before it may already be on
+    /// the server under another candidate ID, so they are never sent again.
+    var historyFloor: Date?
+    var endpointDigest: String?
     var lastAcceptance: Acceptance?
     var initialReadComplete = false
     var initialReadAttemptedAt: Date?
@@ -405,10 +408,32 @@ final class SleepCandidateJournal {
                   try enroll(name, authorization.enrollment, false) else { throw Failure.requiresReconciliation }
             return ledger
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            guard authorization.allowNewJournal, try enroll(name, authorization.enrollment, true) else { throw Failure.requiresReconciliation }
-            let ledger = SleepCandidateLedger(enrollment: authorization.enrollment)
+            guard authorization.allowNewJournal else { throw Failure.requiresReconciliation }
+            let endpointKey = SleepCandidateCapture.digest(["health-sleep-endpoint-v1", endpoint.absoluteString])
+            var ledger = SleepCandidateLedger(enrollment: authorization.enrollment)
+            ledger.endpointDigest = endpointKey
+            if try enroll(name, authorization.enrollment, true) {
+                // First journal of this partition on this device. A journal of
+                // another credential for the same endpoint means a rotation.
+                if hasJournal(for: endpointKey, except: name) { ledger.historyFloor = Date() }
+            } else if try enroll(name, authorization.enrollment, false) {
+                // The marker outlived the journal: reinstall or lost file.
+                ledger.historyFloor = Date()
+            } else {
+                throw Failure.requiresReconciliation
+            }
             try save(ledger, endpoint: endpoint, authorization: authorization)
             return ledger
+        }
+    }
+
+    private func hasJournal(for endpointKey: String, except name: String) -> Bool {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.contains { url in
+            guard url.pathExtension == "json", url.deletingPathExtension().lastPathComponent != name,
+                  let data = try? Data(contentsOf: url),
+                  let other = try? JSONDecoder().decode(SleepCandidateLedger.self, from: data) else { return false }
+            return other.endpointDigest == endpointKey
         }
     }
 

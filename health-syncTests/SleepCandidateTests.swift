@@ -177,24 +177,22 @@ struct SleepCandidateTests {
     }
 
     @Test func automaticWriterNeedsNoManagedConfigurationAndRotatesConfirmationDaily() throws {
-        let enrollment = UUID()
         let day = Date(timeIntervalSince1970: 1_796_000_000)
         func writer(_ key: String, _ at: Date) -> SleepCandidateAuthorization? {
-            SleepCandidateAuthorization.automatic(for: config(key: key), now: at) { _ in enrollment }
+            SleepCandidateAuthorization.automatic(for: config(key: key), now: at)
         }
         let first = try #require(writer("a", day))
         #expect(writer("a", day.addingTimeInterval(3600)) == first)
         let tomorrow = try #require(writer("a", day.addingTimeInterval(86_400)))
         #expect(tomorrow.confirmation != first.confirmation)
         #expect(tomorrow.profileID == first.profileID)
-        #expect(tomorrow.enrollment == enrollment)
+        #expect(tomorrow.enrollment == first.enrollment)
+        #expect(try #require(writer("b", day)).enrollment != first.enrollment)
         #expect(try #require(writer("b", day)).profileID != first.profileID)
         #expect(first.revisionBound && first.observeConfirmedDeletions && first.allowNewJournal)
         #expect(!first.earlyObservations)
         #expect(first.verifiedBundleOnly.isEmpty)
         #expect(first.notBefore == SleepCandidateAuthorization.historyFloor)
-        let locked = SleepCandidateAuthorization.automatic(for: config(key: "a"), now: day) { _ in throw APIKeyError.locked }
-        #expect(locked == nil)
     }
 
     @Test func serverWithFeatureOffIsRetriedOncePerDayWithTheSamePacket() async throws {
@@ -208,7 +206,7 @@ struct SleepCandidateTests {
         let today = (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
         var clock = Date(timeIntervalSince1970: today + 3600)
         func writer() -> SleepCandidateAuthorization? {
-            SleepCandidateAuthorization.automatic(for: configuration, now: clock) { _ in enrollment }
+            SleepCandidateAuthorization.automatic(for: configuration, now: clock)
         }
         let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in writer() }
         let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
@@ -325,20 +323,59 @@ struct SleepCandidateTests {
         #expect(start(60, nil) == floor.addingTimeInterval(30 * day))
     }
 
-    @Test func lostJournalIsRecreatedForTheSameEnrollment() throws {
+    @Test func recreatedJournalOnlySendsNightsAfterItWasRecreated() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
         let configuration = config(key: "a")
         let token = authorization()
-        _ = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(try store.load(endpoint: configuration.endpoint, authorization: token).historyFloor == nil)
         try FileManager.default.removeItem(at: dir)
-        #expect(try store.load(endpoint: configuration.endpoint, authorization: token).nights.isEmpty)
+        let before = Date()
+        let recreated = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(recreated.nights.isEmpty)
+        #expect(try #require(recreated.historyFloor) >= before)
         let foreign = authorization(profile: token.profileID)
         try FileManager.default.removeItem(at: dir)
         #expect(throws: SleepCandidateJournal.Failure.requiresReconciliation) {
             try store.load(endpoint: configuration.endpoint, authorization: foreign)
         }
+    }
+
+    @Test func rotatedCredentialForTheSameEndpointStartsAtRotation() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let first = SleepCandidateAuthorization.automatic(for: config(key: "a"), now: now)
+        let rotated = SleepCandidateAuthorization.automatic(for: config(key: "b"), now: now)
+        #expect(try store.load(endpoint: config(key: "a").endpoint, authorization: first).historyFloor == nil)
+        #expect(try store.load(endpoint: config(key: "b").endpoint, authorization: rotated).historyFloor != nil)
+    }
+
+    @Test func refusedMultiNightPacketIsRetriedNightByNight() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let uploader = CandidateTransport()
+        let configuration = config(key: "a")
+        let token = authorization()
+        let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in token }
+        delivery.capture(capture([sample("first-night", .core, hours: 6),
+                                  sample("second-night", .core, offset: 24, hours: 6)]),
+                         configuration: configuration, authorization: token)
+        let packed = try store.load(endpoint: configuration.endpoint, authorization: token).pending
+        #expect(packed.count == 1)
+        #expect(try packed[0].packet.candidates().count == 2)
+        uploader.failures = [SyncTransportError.http(status: 409, retryAfter: nil),
+                             SyncTransportError.http(status: 409, retryAfter: nil)]
+        await delivery.deliver(configuration: configuration, clock: { now }, isCurrent: { true })
+        await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(86_400) }, isCurrent: { true })
+        await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(2 * 86_400) }, isCurrent: { true })
+        let singles = uploader.requests.dropFirst().map { try? $0.packet.candidates().count }
+        #expect(uploader.requests.count == 3)
+        #expect(singles == [1, 1])
+        #expect(uploader.requests[1].packet != uploader.requests[2].packet)
+        #expect(try store.load(endpoint: configuration.endpoint, authorization: token).pending.isEmpty)
     }
 
     @Test func emptyHistoryReadIsRepeatedAtMostDaily() throws {
@@ -651,9 +688,8 @@ private final class EnrollmentMarkers {
     var markers: [String: UUID] = [:]
 
     func check(_ partition: String, _ enrollment: UUID, _ create: Bool) -> Bool {
-        // Mirrors KeychainStore: a journal may be (re)created only for the
-        // enrollment in the device-only marker.
-        if create, markers[partition] == nil {
+        if create {
+            guard markers[partition] == nil else { return false }
             markers[partition] = enrollment
             return true
         }
