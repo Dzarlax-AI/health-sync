@@ -466,6 +466,7 @@ struct SyncStatusView: View {
 /// server response after a later refresh fails.
 struct SyncRefreshBanner: View {
     let message: String
+    var detail: String? = nil
     let lastLoadedAt: Date?
     let retry: () -> Void
 
@@ -481,6 +482,12 @@ struct SyncRefreshBanner: View {
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let lastLoadedAt {
                     Text("Last updated \(lastLoadedAt, style: .relative)")
                         .font(.dsCaption)

@@ -296,11 +296,11 @@ struct InboxView: View {
                 page.snapshotAt = nil
                 applyUnreadCount(0)
             } else {
-                loadError = error.localizedDescription
+                loadError = DashboardError.make(error)?.message
             }
         } catch {
             guard generation == feedGeneration else { return }
-            loadError = error.localizedDescription
+            loadError = DashboardError.make(error)?.message
         }
         if generation == feedGeneration {
             isLoading = false
@@ -562,7 +562,7 @@ struct InboxDetailView: View {
                 }
             }
         } catch {
-            loadError = error.localizedDescription
+            loadError = DashboardError.make(error)?.message
         }
         isLoading = false
     }
