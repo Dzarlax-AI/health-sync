@@ -343,10 +343,16 @@ final class ServerClient {
         if InsightFixtures.enabled {
             return InsightFixtures.sleepNights(days: 90).filter { $0.date >= from && $0.date <= to }
         }
-        return try await get(SleepNightsResponse.self,
-                             path: "/api/sleep/nights",
-                             query: [URLQueryItem(name: "from", value: from),
-                                     URLQueryItem(name: "to", value: to)]).nights
+        do {
+            return try await get(SleepNightsResponse.self,
+                                 path: "/api/sleep/nights",
+                                 query: [URLQueryItem(name: "from", value: from),
+                                         URLQueryItem(name: "to", value: to)]).nights
+        } catch ServerError.http(404, _) {
+            // An older server without the route: no nights, not an error.
+            // Other failures (auth, 5xx, decoding) stay visible.
+            return []
+        }
     }
 
     func dashboard() async throws -> DashboardResponse {
