@@ -110,7 +110,7 @@ struct TodayHeroBlock: View {
                             .font(.dsBodySm.weight(.semibold))
                             .foregroundStyle(Color.dsHorizonText)
                     }
-                    ExplanationWhyButton(key: key)
+                    ExplanationWhyButton(key: key, date: briefing.date)
                 }
                 .frame(width: contentWidth, alignment: .center)
             }
