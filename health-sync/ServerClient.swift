@@ -116,7 +116,7 @@ final class ServerClient {
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         switch path {
-        case "/api/metrics", "/api/metrics/latest", "/api/metrics/data", "/api/metrics/range":
+        case "/api/metrics", "/api/metrics/latest", "/api/metrics/data", "/api/metrics/range", "/api/sleep/nights":
             req.setValue("2", forHTTPHeaderField: healthMetricsContractHeader)
         default:
             break
@@ -323,13 +323,36 @@ final class ServerClient {
     }
 
     func readinessHistory(days: Int = 30) async throws -> [ReadinessPoint] {
+        try await readinessHistoryResponse(days: days).points
+    }
+
+    /// Full `/api/readiness-history` response, including the server-computed
+    /// `change` across the window when the server provides it.
+    func readinessHistoryResponse(days: Int = 30) async throws -> ReadinessHistoryResponse {
         if InsightFixtures.enabled {
-            return InsightFixtures.readinessHistory(days: days)
+            return InsightFixtures.readinessHistoryResponse(days: days)
         }
-        let w = try await get(ReadinessHistoryResponse.self,
-                              path: "/api/readiness-history",
-                              query: [URLQueryItem(name: "days", value: String(days))])
-        return w.points
+        return try await get(ReadinessHistoryResponse.self,
+                             path: "/api/readiness-history",
+                             query: [URLQueryItem(name: "days", value: String(days))])
+    }
+
+    /// Per-night sleep series with the server's stage hours and efficiency
+    /// verdict (`/api/sleep/nights`, health_dashboard #338).
+    func sleepNights(from: String, to: String) async throws -> [SleepNight] {
+        if InsightFixtures.enabled {
+            return InsightFixtures.sleepNights(days: 90).filter { $0.date >= from && $0.date <= to }
+        }
+        do {
+            return try await get(SleepNightsResponse.self,
+                                 path: "/api/sleep/nights",
+                                 query: [URLQueryItem(name: "from", value: from),
+                                         URLQueryItem(name: "to", value: to)]).nights
+        } catch ServerError.http(404, _) {
+            // An older server without the route: no nights, not an error.
+            // Other failures (auth, 5xx, decoding) stay visible.
+            return []
+        }
     }
 
     func dashboard() async throws -> DashboardResponse {

@@ -5,6 +5,7 @@ struct TrendsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 42
     @State private var history: [ReadinessPoint] = []
+    @State private var change: ReadinessChange?
     @State private var days: Int = 30
     @State private var loadError: DashboardError?
     @State private var isLoading = false
@@ -143,11 +144,13 @@ struct TrendsView: View {
                         .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                         .accessibilityIdentifier("readiness-summary-date")
                 }
-                Text(readinessChangeExplanation)
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("readiness-comparison")
+                if let readinessChangeExplanation {
+                    Text(readinessChangeExplanation)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("readiness-comparison")
+                }
             }
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if let readinessBadge {
@@ -166,8 +169,8 @@ struct TrendsView: View {
         .clipShape(RoundedRectangle(cornerRadius: .dsRadiusElevatedCard, style: .continuous))
     }
 
-    private var readinessChangeExplanation: String {
-        ReadinessPresentation.comparison(first: history.first?.score, last: history.last?.score)
+    private var readinessChangeExplanation: String? {
+        ReadinessPresentation.comparison(change: change, pointCount: history.count)
     }
 
     private var rangeStartLabel: String {
@@ -301,11 +304,12 @@ struct TrendsView: View {
         // 404s, and we just hide the list rather than blocking the
         // whole tab.
         do {
-            async let historyTask = ServerClient.shared.readinessHistory(days: days)
+            async let historyTask = ServerClient.shared.readinessHistoryResponse(days: days)
             async let briefingTask: BriefingResponse? = try? ServerClient.shared.healthBriefing()
             let (history, briefing) = try await (historyTask, briefingTask)
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.history = history
+            self.history = history.points
+            change = history.change
             currentBriefing = briefing
         } catch {
             // A superseded or cancelled load is not a failure.

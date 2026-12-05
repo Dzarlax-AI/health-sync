@@ -8,10 +8,12 @@ enum InsightFixtures {
         ProcessInfo.processInfo.arguments.contains("--insights-fixture")
     }
 
-    static func readinessHistory(days: Int) -> [ReadinessPoint] {
+    /// Stands in for the server, so it also supplies the server's `change`.
+    static func readinessHistoryResponse(days: Int) -> ReadinessHistoryResponse {
         let arguments = ProcessInfo.processInfo.arguments
         guard enabled, arguments.contains("--trends-date-fixture") else {
-            return sleepNights(days: days).enumerated().map { ReadinessPoint(date: $0.element.date, score: 55 + $0.offset % 35) }
+            let points = sleepNights(days: days).enumerated().map { ReadinessPoint(date: $0.element.date, score: 55 + $0.offset % 35) }
+            return ReadinessHistoryResponse(points: points, change: fixtureChange(points))
         }
         let today = MetricDateWindow.iso(Date(), timeZone: .current)
         let end = arguments.contains("--trends-yesterday")
@@ -19,7 +21,14 @@ enum InsightFixtures {
             : arguments.contains("--trends-historical") ? "2024-02-29" : today
         let first = MetricDateWindow.ending(at: end, days: days)!.from
         let lastScore = arguments.contains("--trends-flat") ? 55 : arguments.contains("--trends-falling") ? 45 : 65
-        return [ReadinessPoint(date: first, score: 55), ReadinessPoint(date: end, score: lastScore)]
+        let points = [ReadinessPoint(date: first, score: 55), ReadinessPoint(date: end, score: lastScore)]
+        return ReadinessHistoryResponse(points: points, change: fixtureChange(points))
+    }
+
+    private static func fixtureChange(_ points: [ReadinessPoint]) -> ReadinessChange? {
+        guard points.count >= 2, let first = points.first, let last = points.last else { return nil }
+        return ReadinessChange(fromDate: first.date, toDate: last.date, fromScore: first.score,
+                               toScore: last.score, delta: last.score - first.score)
     }
 
     static func sleepNights(days: Int) -> [SleepNight] {
@@ -33,8 +42,12 @@ enum InsightFixtures {
             let core = 3.5 + Double(index % 9) * 0.2
             let unspecified = index % 11 == 0 || index == days - 1 ? 0.4 : 0
             return SleepNight(date: date.formatted(.iso8601.year().month().day().dateSeparator(.dash)),
-                              total: deep + rem + core + unspecified, deep: deep, rem: rem,
-                              core: core, unspecified: unspecified, awake: 0.2 + Double(index % 4) * 0.15)
+                              asleepHours: deep + rem + core + unspecified,
+                              awakeHours: 0.2 + Double(index % 4) * 0.15,
+                              deepHours: deep, remHours: rem, coreHours: core,
+                              unspecifiedHours: unspecified,
+                              efficiency: index == days - 1 ? 95 : 86 + Double(index % 9),
+                              efficiencyEligible: true, efficiencyReason: "eligible")
         }
     }
 
@@ -42,12 +55,12 @@ enum InsightFixtures {
         let points = sleepNights(days: 90).filter { from == nil || $0.date >= from! }.enumerated().map { index, night in
             let value: Double
             switch name {
-            case "sleep_total": value = night.total
-            case "sleep_deep": value = night.deep
-            case "sleep_core": value = night.core
-            case "sleep_rem": value = night.rem
-            case "sleep_unspecified": value = night.unspecified
-            case "sleep_awake": value = night.awake
+            case "sleep_total": value = night.asleepHours ?? 0
+            case "sleep_deep": value = night.deepHours ?? 0
+            case "sleep_core": value = night.coreHours ?? 0
+            case "sleep_rem": value = night.remHours ?? 0
+            case "sleep_unspecified": value = night.unspecifiedHours ?? 0
+            case "sleep_awake": value = night.awakeHours ?? 0
             case "vo2_max": value = 36 + Double(index % 12) * 0.2
             default: value = 4_000 + Double(index % 17) * 400
             }

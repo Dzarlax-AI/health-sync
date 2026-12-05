@@ -53,6 +53,8 @@ struct MetricDateWindow: Hashable {
 final class MetricDetailController {
     private(set) var points: [DataPoint] = []
     private(set) var aggregation: String?
+    /// Server-computed stats for `points`; nil on servers without it.
+    private(set) var summary: MetricDataSummary?
     private(set) var displayedWindow: MetricDateWindow?
     private(set) var availableRange: MetricDateWindow?
     private(set) var isLoading = false
@@ -107,6 +109,7 @@ final class MetricDetailController {
             guard mayPublish() else { return }
             points = response.points ?? []
             aggregation = response.agg
+            summary = response.summary
             displayedWindow = window
             isLoading = false
             // Bounds enrich both the stats card and empty history navigation.
@@ -124,6 +127,7 @@ final class MetricDetailController {
     private func clearChart() {
         points = []
         aggregation = nil
+        summary = nil
         availableRange = nil
         displayedWindow = nil
         appliedIdentity = nil
@@ -132,5 +136,42 @@ final class MetricDetailController {
     private func readRange(_ metric: String) async -> MetricDateWindow? {
         guard let value = try? await range(metric) else { return nil }
         return MetricDateWindow(from: value.min, to: value.max)
+    }
+}
+
+/// Formats the server's `/api/metrics/data` summary for the stats card. A
+/// missing summary or field renders as "—"; nothing is derived from points.
+struct MetricStatsPresentation: Equatable {
+    let last: String
+    let avg: String
+    let min: String
+    let max: String
+
+    static let placeholder = "—"
+
+    init(summary: MetricDataSummary?, unit: String) {
+        func text(_ value: Double?) -> String {
+            guard let value, value.isFinite else { return Self.placeholder }
+            let number = Self.format(value)
+            return unit.isEmpty ? number : "\(number) \(unit)"
+        }
+        last = text(summary?.last)
+        avg = text(summary?.avg)
+        min = text(summary?.min)
+        max = text(summary?.max)
+    }
+
+    /// Compact value formatter:
+    /// - Integers (e.g. step counts) → no decimals.
+    /// - Sub-100 floats → 1 decimal place.
+    /// - Larger floats → 0 decimals.
+    static func format(_ v: Double) -> String {
+        if v == v.rounded() && abs(v) < 1_000_000 {
+            return String(format: "%.0f", v)
+        }
+        if abs(v) < 100 {
+            return String(format: "%.1f", v)
+        }
+        return String(format: "%.0f", v)
     }
 }

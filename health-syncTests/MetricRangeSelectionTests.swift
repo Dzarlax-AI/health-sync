@@ -199,7 +199,7 @@ struct MetricRangeSelectionTests {
     }
 
     @Test func sourceAttributionRequiresOneContributorOnDisplayedDay() {
-        let night = SleepNight(date: "2026-11-01", total: 6, deep: 0, rem: 0, core: 6, unspecified: 0, awake: 0)
+        let night = SleepNight(date: "2026-11-01", asleepHours: 6, awakeHours: 0, deepHours: 0, remHours: 0, coreHours: 6, unspecifiedHours: 0)
         let watch = SourceDataPoints(source: "Watch", points: [
             DataPoint(date: "2026-11-01", qty: 6, min: nil, max: nil)
         ])
@@ -213,6 +213,23 @@ struct MetricRangeSelectionTests {
         #expect(night.recordedSource(in: [yesterday, watch]) == "Watch")
         #expect(night.recordedSource(in: [ring]) == nil)
         #expect(night.recordedSource(in: [ring, watch]) == nil)
+        #expect(SleepNight(date: "2026-11-01").recordedSource(in: [watch]) == nil)
+    }
+
+    @Test func controllerPublishesServerSummaryAndClearsItWithTheChart() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
+        let summary = MetricDataSummary(last: 3, avg: 2, min: 1, max: 3, points: 3, aggregation: "AVG", rule: "unweighted_mean_of_bucket_values")
+        let state = MetricRangeTestState()
+        let controller = MetricDetailController(data: { metric, _ in
+            MetricDataResponse(metric: metric, bucket: "day", agg: "AVG",
+                points: [DataPoint(date: window.to, qty: 3, min: nil, max: nil)],
+                bySource: nil, pointsBySource: nil, summary: metric == "with" ? summary : nil)
+        }, range: { _ in state.bounds }, context: { "account" })
+        await controller.load(metric: "with", window: window)
+        #expect(controller.summary == summary)
+        await controller.load(metric: "without", window: window)
+        #expect(controller.summary == nil)
+        #expect(controller.points.count == 1)
     }
 
     private static func response(_ metric: String, date: String? = nil, qty: Double = 0) -> MetricDataResponse {

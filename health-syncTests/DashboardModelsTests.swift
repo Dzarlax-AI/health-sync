@@ -5,21 +5,6 @@ import Testing
 @MainActor
 struct DashboardModelsTests {
     @Test
-    func sleepEfficiencyUsesTheFullInBedWindow() {
-        let night = SleepNight(
-            date: "2026-09-11",
-            total: 7,
-            deep: 1.5,
-            rem: 1.5,
-            core: 4,
-            unspecified: 0,
-            awake: 1
-        )
-
-        #expect(night.efficiency == 87.5)
-    }
-
-    @Test
     func oxygenChartScalePreservesConventionalBandWithoutClippingLows() {
         let typical = DashboardChartScale.domain(
             for: "blood_oxygen_saturation",

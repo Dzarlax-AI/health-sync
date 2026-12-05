@@ -1,34 +1,31 @@
 import SwiftUI
 import Charts
 
-/// One night's sleep breakdown. Values are hours (server's SleepAnalysis
-/// convention — see internal/ui/handler.go::fmtMinutes calls with `* 60`).
-struct SleepNight: Identifiable, Hashable, Sendable {
-    let date: String
-    let total: Double
-    let deep: Double
-    let rem: Double
-    let core: Double
-    /// Coarse asleep time from sources without per-stage tracking
-    /// (RingConn, iPhone Sleep Schedule, older Apple Watch). Server v2.3+
-    /// surfaces this as a dedicated metric (not folded into core). Zero
-    /// on Apple-Watch-with-stages nights; non-zero on stage-less sources.
-    let unspecified: Double
-    let awake: Double
-
-    var id: String { date }
-
-    /// Asleep time divided by the full in-bed window, capped to 0–100.
-    var efficiency: Double? {
-        let inBed = total + awake
-        guard inBed > 0 else { return nil }
-        return min(100, max(0, total / inBed * 100))
-    }
-}
-
+/// Presentation of the server's `/api/sleep/nights` rows. Every number comes
+/// from the server; a missing value renders as "—" or is hidden.
 extension SleepNight {
+    /// Stage segments in stack order (Deep → Core → REM → Asleep → Awake),
+    /// skipping stages the server did not report for this night. The
+    /// unspecified band sits next to Awake so it reads as "still real sleep,
+    /// just not classified" rather than mixed in with the stage stack.
+    var stageSegments: [(stage: String, hours: Double)] {
+        let all: [(String, Double?)] = [
+            ("Deep", deepHours), ("Core", coreHours), ("REM", remHours),
+            ("Asleep", unspecifiedHours), ("Awake", awakeHours),
+        ]
+        return all.compactMap { stage, hours in hours.map { (stage, $0) } }
+    }
+
+    var hasUnspecified: Bool { (unspecifiedHours ?? 0) > 0 }
+
+    /// Coarse-only night: the source reported asleep time but no stages.
+    var stagesNotMeasured: Bool {
+        hasUnspecified && [deepHours, remHours, coreHours].allSatisfy { ($0 ?? 0) == 0 }
+    }
+
     /// A source breakdown lists contributors, without identifying a preferred device.
     func recordedSource(in groups: [SourceDataPoints]) -> String? {
+        guard let total = asleepHours else { return nil }
         let contributors = groups.compactMap { group -> (String, Double)? in
             guard let point = group.points.first(where: { $0.date == date && $0.qty > 0 }) else { return nil }
             return (group.source, point.qty)
@@ -37,42 +34,34 @@ extension SleepNight {
               !source.isEmpty, abs(hours - total) < 1.0 / 3600 else { return nil }
         return source
     }
+}
 
-    static func loadDaily(from: String, to: String) async throws -> [SleepNight] {
-        async let totalT        = ServerClient.shared.metricData(name: "sleep_total",        from: from, to: to, bucket: "day")
-        async let deepT         = ServerClient.shared.metricData(name: "sleep_deep",         from: from, to: to, bucket: "day")
-        async let remT          = ServerClient.shared.metricData(name: "sleep_rem",          from: from, to: to, bucket: "day")
-        async let coreT         = ServerClient.shared.metricData(name: "sleep_core",         from: from, to: to, bucket: "day")
-        async let unspecifiedT  = ServerClient.shared.metricData(name: "sleep_unspecified",  from: from, to: to, bucket: "day")
-        async let awakeT        = ServerClient.shared.metricData(name: "sleep_awake",        from: from, to: to, bucket: "day")
-        // sleep_unspecified is non-fatal on pre-v2.3 servers; `try?`
-        // swallows the 404 so older deployments still render the chart.
-        let (totalR, deepR, remR, coreR, awakeR) = try await (totalT, deepT, remT, coreT, awakeT)
-        let unspecifiedR = try? await unspecifiedT
+enum SleepPresentation {
+    static let placeholder = "—"
 
-        func index(_ pts: [DataPoint]?) -> [String: Double] {
-            var d: [String: Double] = [:]
-            for p in pts ?? [] { d[p.date] = p.qty }
-            return d
+    /// Server efficiency as "N%"; "—" when the night is not eligible.
+    static func efficiencyText(_ efficiency: Double?) -> String {
+        guard let efficiency, efficiency.isFinite else { return placeholder }
+        return "\(Int(efficiency.rounded()))%"
+    }
+
+    /// Gauge fill for the server's percent; nil hides the arc.
+    static func efficiencyFraction(_ efficiency: Double?) -> Double? {
+        guard let efficiency, efficiency.isFinite else { return nil }
+        return min(1, max(0, efficiency / 100))
+    }
+
+    /// Hours as "Xh Ym" / "Ym", localized via the "%lldh %lldm" / "%lldm"
+    /// catalog keys; "—" when the server sent no value.
+    static func hours(_ hours: Double?) -> String {
+        guard let hours, hours.isFinite else { return placeholder }
+        let totalMin = Int((hours * 60).rounded())
+        let h = totalMin / 60
+        let m = totalMin % 60
+        if h > 0 {
+            return String(localized: "\(h)h \(m)m")
         }
-        let t = index(totalR.points)
-        let dp = index(deepR.points)
-        let rm = index(remR.points)
-        let co = index(coreR.points)
-        let un = index(unspecifiedR?.points)
-        let aw = index(awakeR.points)
-        let dates = Set(t.keys).union(dp.keys).union(rm.keys).union(co.keys).union(un.keys).union(aw.keys)
-        return dates.sorted().map { date in
-            SleepNight(
-                date: date,
-                total:       t[date]  ?? 0,
-                deep:        dp[date] ?? 0,
-                rem:         rm[date] ?? 0,
-                core:        co[date] ?? 0,
-                unspecified: un[date] ?? 0,
-                awake:       aw[date] ?? 0
-            )
-        }
+        return String(localized: "\(m)m")
     }
 }
 
@@ -125,8 +114,8 @@ struct SleepView: View {
                             } else if let last = nights.last {
                                 VStack(spacing: .dsSpacingLg) {
                                     DomainPageHeader(title: String(localized: "Sleep"), date: last.date)
-                                    DomainGauge(value: last.efficiency.map { "\(Int($0.rounded()))%" } ?? "—",
-                                                label: "Sleep efficiency", fraction: last.efficiency.map { $0 / 100 }, appearance: .sleep)
+                                    DomainGauge(value: SleepPresentation.efficiencyText(last.efficiency),
+                                                label: "Sleep efficiency", fraction: SleepPresentation.efficiencyFraction(last.efficiency), appearance: .sleep)
                                         .accessibilityIdentifier("domain-hero-sleep")
                                 }.domainHero(.sleep)
                                 sleepHero(last)
@@ -167,8 +156,8 @@ struct SleepView: View {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(spacing: .dsSpacingSm))
             layout {
-                DomainValueCard(title: "Sleep time", value: formatHours(n.total), icon: "moon.stars.fill", appearance: .sleep)
-                DomainValueCard(title: "Awake", value: formatHours(n.awake), icon: "wake", appearance: .sleep)
+                DomainValueCard(title: "Sleep time", value: SleepPresentation.hours(n.asleepHours), icon: "moon.stars.fill", appearance: .sleep)
+                DomainValueCard(title: "Awake", value: SleepPresentation.hours(n.awakeHours), icon: "wake", appearance: .sleep)
             }
         }
     }
@@ -179,30 +168,35 @@ struct SleepView: View {
                 .font(.dsBody.weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
 
+            // Bands are drawn in proportion to each other: a layout scale over
+            // the server's stage hours, not a derived sleep value.
+            let bands: [(hours: Double, color: Color)] = [
+                (n.deepHours ?? 0, Color.dsSleep), (n.remHours ?? 0, Color.dsCardio),
+                (n.coreHours ?? 0, Color.dsSleepStageCore), (n.unspecifiedHours ?? 0, Color.dsSleepUnspecified),
+                (n.awakeHours ?? 0, Color.dsSleepStageAwake),
+            ].filter { $0.hours > 0 }
             GeometryReader { geometry in
                 let availableWidth = max(0, geometry.size.width)
+                let scale = bands.map(\.hours).reduce(0, +)
                 HStack(spacing: 0) {
-                    sleepBand(n.deep, duration: n.total + n.awake, availableWidth: availableWidth, color: .dsSleep)
-                    sleepBand(n.rem, duration: n.total + n.awake, availableWidth: availableWidth, color: .dsCardio)
-                    sleepBand(n.core, duration: n.total + n.awake, availableWidth: availableWidth, color: .dsSleepStageCore)
-                    if n.unspecified > 0 {
-                        sleepBand(n.unspecified, duration: n.total + n.awake, availableWidth: availableWidth, color: .dsSleepUnspecified)
+                    ForEach(Array(bands.enumerated()), id: \.offset) { _, band in
+                        sleepBand(band.hours, duration: scale, availableWidth: availableWidth, color: band.color)
                     }
-                    sleepBand(n.awake, duration: n.total + n.awake, availableWidth: availableWidth, color: .dsSleepStageAwake)
                 }
-                .frame(width: geometry.size.width, height: 24)
+                .frame(width: geometry.size.width, height: 24, alignment: .leading)
+                .background(Color.dsHorizonSurfaceTint)
                 .clipShape(Capsule())
             }
             .frame(height: 24)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .leading), count: dynamicTypeSize >= .xxxLarge ? 1 : 2), alignment: .leading, spacing: .dsSpacingSm) {
-                sleepStageLabel("Deep", value: n.deep, color: .dsSleep)
-                sleepStageLabel("REM", value: n.rem, color: .dsCardio)
-                sleepStageLabel("Core", value: n.core, color: .dsSleepStageCore)
-                if n.unspecified > 0 {
-                    sleepStageLabel("Asleep", value: n.unspecified, color: .dsSleepUnspecified)
+                sleepStageLabel("Deep", value: n.deepHours, color: .dsSleep)
+                sleepStageLabel("REM", value: n.remHours, color: .dsCardio)
+                sleepStageLabel("Core", value: n.coreHours, color: .dsSleepStageCore)
+                if n.hasUnspecified {
+                    sleepStageLabel("Asleep", value: n.unspecifiedHours, color: .dsSleepUnspecified)
                 }
-                sleepStageLabel("Awake", value: n.awake, color: .dsSleepStageAwake)
+                sleepStageLabel("Awake", value: n.awakeHours, color: .dsSleepStageAwake)
             }
         }
         .padding(.dsSpacing)
@@ -215,31 +209,18 @@ struct SleepView: View {
             .frame(width: availableWidth * value / max(duration, 0.01))
     }
 
-    private func sleepStageLabel(_ label: LocalizedStringKey, value: Double, color: Color) -> some View {
+    private func sleepStageLabel(_ label: LocalizedStringKey, value: Double?, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
                 Text(label).font(.dsCaption).fixedSize(horizontal: false, vertical: true)
             }
-            Text(formatHours(value))
+            Text(SleepPresentation.hours(value))
                 .font(.dsCaption)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
         }
         .foregroundStyle(Color.dsHorizonText)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func stageCell(label: LocalizedStringKey, value: Double, color: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(label)
-                .font(.dsCaption)
-                .foregroundStyle(color)
-            Text(formatHours(value))
-                .font(.dsBodySm.weight(.medium))
-                .foregroundStyle(Color.dsHorizonText)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, .dsSpacingSm)
     }
 
     // MARK: - Chart
@@ -304,7 +285,7 @@ struct SleepView: View {
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
 
-                SleepStageLegend(hasUnspecified: nights.contains { $0.unspecified > 0 }, nightStyle: false)
+                SleepStageLegend(hasUnspecified: nights.contains { $0.hasUnspecified }, nightStyle: false)
             }
         }
         .padding(.dsSpacing)
@@ -316,15 +297,9 @@ struct SleepView: View {
         out.reserveCapacity(nights.count * 5)
         for n in nights {
             guard let date = try? Date(n.date, strategy: .iso8601.year().month().day()) else { continue }
-            out.append(.init(date: date, stage: "Deep",   hours: n.deep))
-            out.append(.init(date: date, stage: "Core",   hours: n.core))
-            out.append(.init(date: date, stage: "REM",    hours: n.rem))
-            // Stack order: Deep → Core → REM → Asleep (unspecified) → Awake.
-            // The new band sits next to Awake so it visually reads as
-            // "still real sleep, just not classified" rather than mixed in
-            // with the stage stack.
-            out.append(.init(date: date, stage: "Asleep", hours: n.unspecified))
-            out.append(.init(date: date, stage: "Awake",  hours: n.awake))
+            for segment in n.stageSegments {
+                out.append(.init(date: date, stage: segment.stage, hours: segment.hours))
+            }
         }
         return out
     }
@@ -342,10 +317,7 @@ struct SleepView: View {
         // obvious to a two-device user *why* the night's chart row looks
         // different from their staged Watch nights. Stays hidden for
         // normal Apple-Watch-with-stages nights.
-        let noStages = (night?.unspecified ?? 0) > 0
-            && (night?.deep ?? 0) == 0
-            && (night?.rem ?? 0) == 0
-            && (night?.core ?? 0) == 0
+        let noStages = night?.stagesNotMeasured ?? false
         return HStack(spacing: 8) {
             Image(systemName: sourceIcon(for: source))
                 .foregroundStyle(Color.dsHorizonTextSecondary)
@@ -410,7 +382,7 @@ struct SleepView: View {
         let from = isoDate(cal.date(byAdding: .day, value: -(days - 1), to: now) ?? now)
 
         do {
-            let series = try await SleepNight.loadDaily(from: from, to: to)
+            let series = try await ServerClient.shared.sleepNights(from: from, to: to)
             guard !Task.isCancelled, generation == loadGeneration else { return }
             nights = series
             lastNightSource = nil
@@ -438,18 +410,6 @@ struct SleepView: View {
         cal.timeZone = .current
         let c = cal.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
-
-    /// "Xh Ym" / "Ym" — values in hours, localized via "%lldh %lldm" /
-    /// "%lldm" catalog keys.
-    private func formatHours(_ hours: Double) -> String {
-        let totalMin = Int((hours * 60).rounded())
-        let h = totalMin / 60
-        let m = totalMin % 60
-        if h > 0 {
-            return String(localized: "\(h)h \(m)m")
-        }
-        return String(localized: "\(m)m")
     }
 }
 

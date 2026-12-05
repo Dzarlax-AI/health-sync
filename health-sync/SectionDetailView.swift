@@ -308,14 +308,11 @@ struct SectionDetailView: View {
         var out: [SleepStageChartPoint] = []
         for n in sleepNights {
             guard let date = Self.chartDate(n.date) else { continue }
-            out.append(SleepStageChartPoint(id: "\(n.date)-deep", date: date, stage: "Deep", hours: n.deep))
-            out.append(SleepStageChartPoint(id: "\(n.date)-core", date: date, stage: "Core", hours: n.core))
-            out.append(SleepStageChartPoint(id: "\(n.date)-rem", date: date, stage: "REM", hours: n.rem))
-            // 5th band — mirrors SleepView. Server-driven sleep section
-            // chart was silently dropping coarse-only nights' hours
-            // before this row was added (Codex review on PR #11).
-            out.append(SleepStageChartPoint(id: "\(n.date)-unspecified", date: date, stage: "Asleep", hours: n.unspecified))
-            out.append(SleepStageChartPoint(id: "\(n.date)-awake", date: date, stage: "Awake", hours: n.awake))
+            // Same stack as SleepView, including the coarse "Asleep" band
+            // (Codex review on PR #11); stages the server omits are skipped.
+            for segment in n.stageSegments {
+                out.append(SleepStageChartPoint(id: "\(n.date)-\(segment.stage)", date: date, stage: segment.stage, hours: segment.hours))
+            }
         }
         return out
     }
@@ -428,7 +425,7 @@ struct SectionDetailView: View {
                     }
                 } else if chart.stacked == true {
                     group.addTask {
-                        do { return .sleepStages(try await SleepNight.loadDaily(from: from, to: to)) }
+                        do { return .sleepStages(try await ServerClient.shared.sleepNights(from: from, to: to)) }
                         catch { return .failed(DashboardError.make(error)) }
                     }
                 } else if let metric = chart.metric {
