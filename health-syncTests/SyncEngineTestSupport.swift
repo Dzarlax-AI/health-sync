@@ -63,7 +63,9 @@ final class SuccessTestTransport: SyncTransport, @unchecked Sendable {
     var onMetricUpload: (() -> Void)?
     var onMetricUploadAsync: (() async -> Void)?
     var sessions: [SyncUploadSession?] = []
-    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; return .init(id: 1) }
+    /// Errors for specific uploads, keyed by the 1-based upload number.
+    var metricErrorsByUpload: [Int: SyncTransportError] = [:]
+    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; return .init(id: 1) }
     func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { if let workoutError { throw workoutError }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
     func validate(configuration: SyncConfiguration) async throws {
         if let validationError { throw validationError }
