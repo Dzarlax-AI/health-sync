@@ -13,14 +13,15 @@ Use `core` with the server sleep projection branch. It checks the Swift-to-serve
 
 Every installation sends `sleep_candidates_v1` when sleep sync is on. There is no managed app configuration and no Debug pilot file. The server decides per profile: with the feature or the rollout mode off it takes the ordinary path and returns no candidate ACK; in `prepare` or `serve` it stores the packet and returns the ACK. Only the server decides whether candidates affect results.
 
-- **Writer identity.** The journal is partitioned by the endpoint and the credential fingerprint, so packets never move to another server account. A device-only Keychain marker (`health-sync.sleep-writer.<partition>`) holds the enrollment UUID. It survives a reinstall, so a lost journal is recreated for the same enrollment.
+- **Writer identity.** The journal is partitioned by the endpoint and the credential fingerprint, so packets never move to another server account. A device-only Keychain marker (`health-sync.sleep-writer.<partition>`) holds the enrollment UUID. It survives a reinstall, so a lost journal is recreated for the same enrollment. A recreated journal, and a new credential for an endpoint that already has a journal (key rotation; one phone has one account), start at a history floor and never resend older nights.
 - **Flags.** Revision-bound coverage and anchored deletion evidence are on. Early observations are off. Only device-bound sources (bundle and device) are eligible; bundle-only sources are not sent.
 - **Stable candidate IDs.** A new night's candidate ID is derived from its source and its HealthKit sample IDs. A recreated journal sends the same ID and revision again. The server answers a byte-identical repeat as a repeat and a changed copy with HTTP 409; it never stores a second candidate for the same night.
 - **History floor.** Nights whose noon-to-noon window starts before 2026-11-21T00:00Z are not sent. The managed pilot already delivered history through the night ending 2026-11-21. After an update the app sends every night since then in its one-time history read, which reaches back to the floor (at least 30, at most 90 days, including nights older than the 14-day deletion window), and later nights from ordinary syncs.
 - **No ACK, 401 or 403.** The packet stays at the head of the queue and is retried once per UTC day (the confirmation rotates daily).
-- **HTTP 408, 429, 5xx and network errors.** The packet is retried with exponential backoff (1 minute up to 6 hours), honoring `Retry-After`.
-- **Other 4xx (400, 409, 413, 422).** The packet is skipped and never resent. Later packets are not blocked.
-- **Queue bound.** The journal keeps the newest 96 packets.
+- **Explicit refusals (HTTP 400, 409, 413, 422).** A multi-night packet is split into single nights; a refused single night is skipped and never resent. Later packets are not blocked.
+- **Any other HTTP status (404, 408, 429, 5xx, ...) and network errors.** The packet is kept and retried with exponential backoff (1 minute up to 6 hours), honoring `Retry-After`.
+- **Queue bound.** Above 96 packets the oldest new-night packets and early observations are dropped; their nights leave the journal and the next history read derives them again with the same candidate ID. Revisions are dropped only above 384 packets. Withdrawals are never dropped.
+- **Deletion window.** The 14-day window bounds only revisions and withdrawals of known nights. A night the journal has never seen is sent whatever its age, so a resync after a long outage delivers every missed night.
 - Ordinary sync never waits for candidate delivery. It runs after the legacy checkpoint is saved.
 
 The file-protected journal contains opaque source IDs, local source names, sample identifiers, interval times and sleep stages, anchor and deletion evidence, and the pending packet bytes. Review counts and delivery holds are logged in the `sleep-candidates` log category.
