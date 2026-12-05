@@ -1,8 +1,21 @@
 import Foundation
 
-/// A trusted operator confirms the endpoint, server profile and eligible key
-/// on this installation before delivering managed app configuration.
+/// The writer identity of this installation for one server account.
+///
+/// Every installation sends `sleep_candidates_v1`. The server decides per
+/// profile (rollout mode off, prepare or serve) whether the candidates are
+/// stored and whether they affect results. The app does not gate the upload.
 struct SleepCandidateAuthorization: Equatable {
+    /// Nights whose noon-to-noon window starts before this instant are not
+    /// sent. The managed pilot already delivered history through the night
+    /// ending 2026-11-21. A fresh journal would give those nights new candidate
+    /// IDs and the server would hold two overlapping episodes for one night.
+    static let historyFloor = Date(timeIntervalSince1970: 1_795_219_200) // 2026-11-21T00:00:00Z
+
+    /// A packet the server did not acknowledge is retried at most once per
+    /// confirmation period. The server may have the feature off for a profile.
+    static let confirmationPeriod: TimeInterval = 24 * 3600
+
     let profileID: UUID
     let enrollment: UUID
     let confirmation: UUID
@@ -11,39 +24,41 @@ struct SleepCandidateAuthorization: Equatable {
     var revisionBound = false
     var observeConfirmedDeletions = false
     var earlyObservations = false
+    var notBefore: Date? = nil
 
-    static func managed(for config: SyncConfiguration, defaults: UserDefaults) -> Self? {
-        guard let managed = defaults.dictionary(forKey: "com.apple.configuration.managed"),
-              let entries = managed["healthSleepCandidatesV1"] as? [[String: Any]] else { return nil }
-        return matchingEntry(entries, for: config)
-    }
-
-#if DEBUG
-    static func development(for config: SyncConfiguration, defaults: UserDefaults,
-                            directory: URL = .applicationSupportDirectory) -> Self? {
-        guard defaults.dictionary(forKey: "com.apple.configuration.managed")?["healthSleepCandidatesV1"] == nil,
-              config.endpoint.scheme == "https" else { return nil }
-        let url = directory.appending(path: "health-sync/development-sleep-candidate-pilot.json")
-        guard let data = try? Data(contentsOf: url), data.count <= 16_384,
-              let entry = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return matchingEntry([entry], for: config)
-    }
-#endif
-
-    private static func matchingEntry(_ entries: [[String: Any]], for config: SyncConfiguration) -> Self? {
-        let matching = entries.filter { $0["credentialFingerprint"] as? String == config.fingerprint }
-        guard matching.count == 1, let entry = matching.first,
-              entry["enabled"] as? Bool == true,
-              entry["endpoint"] as? String == config.endpoint.absoluteString,
-              let profile = (entry["profileID"] as? String).flatMap(UUID.init(uuidString:)),
-              let enrollment = (entry["enrollment"] as? String).flatMap(UUID.init(uuidString:)),
-              let confirmation = (entry["confirmation"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+    /// The journal is partitioned by the endpoint and credential fingerprint,
+    /// so packets never move to another server account. The enrollment marker
+    /// lives in the device-only Keychain and survives a reinstall.
+    @MainActor
+    static func automatic(for config: SyncConfiguration, now: Date = Date(),
+                          enrollment lookup: ((String) throws -> UUID)? = nil) -> Self? {
+        let profile = uuid(SleepCandidateCapture.digest(["health-sleep-writer-v1", config.fingerprint]))
+        let partition = SleepCandidateJournal.partition(config.endpoint, profile)
+        let marker = lookup ?? { try KeychainStore.sleepCandidateEnrollment(partition: $0) }
+        guard let enrollment = try? marker(partition) else { return nil }
+        let period = Int64((now.timeIntervalSince1970 / confirmationPeriod).rounded(.down))
+        let confirmation = uuid(SleepCandidateCapture.digest(["health-sleep-confirmation-v1",
+                                                              enrollment.uuidString, String(period)]))
         return Self(profileID: profile, enrollment: enrollment, confirmation: confirmation,
-                    verifiedBundleOnly: Set(entry["verifiedBundleOnly"] as? [String] ?? []),
-                    allowNewJournal: entry["allowNewJournal"] as? Bool == true,
-                    revisionBound: entry["revisionBound"] as? Bool == true,
-                    observeConfirmedDeletions: entry["observeConfirmedDeletions"] as? Bool == true,
-                    earlyObservations: entry["earlyObservations"] as? Bool == true)
+                    verifiedBundleOnly: [], allowNewJournal: true, revisionBound: true,
+                    observeConfirmedDeletions: true, earlyObservations: false, notBefore: historyFloor)
+    }
+
+    /// The one-time history read reaches back to the history floor, so nights
+    /// that did not arrive before an update are still sent however late the
+    /// update lands. It reads at least 30 and at most 90 days.
+    static func historyReadStart(cutoff: Date, floor: Date?) -> Date {
+        let day: TimeInterval = 86_400
+        let usual = cutoff.addingTimeInterval(-30 * day)
+        guard let floor else { return usual }
+        return min(usual, max(floor, cutoff.addingTimeInterval(-90 * day)))
+    }
+
+    /// A stable UUID from a hex digest.
+    static func uuid(_ digest: String) -> UUID {
+        let hex = Array(digest.prefix(32))
+        let text = [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { String(hex[$0]) }.joined(separator: "-")
+        return UUID(uuidString: text) ?? UUID()
     }
 }
 
@@ -94,9 +109,12 @@ struct SleepCandidateLedger: Codable {
         let acceptedAt: Date
     }
 
+    static let maximumPending = 96
+
     let enrollment: UUID
     var lastAcceptance: Acceptance?
     var initialReadComplete = false
+    var initialReadAttemptedAt: Date?
     var nights: [Night] = []
     var pending: [Pending] = []
     var review = Review()
@@ -128,14 +146,15 @@ struct SleepCandidateLedger: Codable {
     // A successful read that omits samples does not establish deletion.
     mutating func collect(_ capture: SleepCandidateCapture, notBefore: Date? = nil,
                           revisionBound: Bool = false, boundedWithdrawals: Bool = false,
-                          observedAt: Date = Date(), earlyObservations: Bool = false) throws {
+                          observedAt: Date = Date(), earlyObservations: Bool = false,
+                          boundedHistory: Bool? = nil) throws {
         let floor = observedAt.addingTimeInterval(-SleepDeletionEvidence.retention)
         if boundedWithdrawals {
             recentWithdrawnProofs = recentWithdrawnProofs?.filter { $0.value >= floor }
         }
         func covered(_ window: DateInterval) -> Bool {
             capture.contains(window) && (notBefore.map { window.start >= $0 } ?? true) &&
-                (!boundedWithdrawals || window.start >= floor)
+                (!(boundedHistory ?? boundedWithdrawals) || window.start >= floor)
         }
         let previous = nights
         let episodes = capture.episodes.filter { episode in
@@ -197,7 +216,7 @@ struct SleepCandidateLedger: Codable {
                 if prior?.stages == episode.stages && prior?.wakeZone == zone { continue }
                 let proof = SleepCandidateObservation(start: readStart, end: readEnd, observedAt: observedAt)
                 let input = SourcedSleepCandidate(sourceID: episode.sourceID,
-                    candidate: .init(id: prior?.id ?? UUID().uuidString.lowercased(),
+                    candidate: .init(id: prior?.id ?? Self.stableID(episode),
                                      revision: (prior?.revision ?? 0) + 1, wakeZone: zone,
                                      stages: episode.stages, observation: proof))
                 let night = Night(input: input, sourceName: episode.sourceName, window: window)
@@ -245,7 +264,7 @@ struct SleepCandidateLedger: Codable {
                 continue
             }
             guard revisionBound || (prior?.coverage == nil && prior?.observation == nil) else { continue }
-            let id = prior?.id ?? UUID().uuidString.lowercased()
+            let id = prior?.id ?? Self.stableID(episode)
             issues.retainedNights.remove(id)
             let identical = prior?.stages == episode.stages && prior?.wakeZone == zone &&
                 (!revisionBound || prior?.coverage != nil)
@@ -321,6 +340,20 @@ struct SleepCandidateLedger: Codable {
         review = issues
         try enqueue(changed)
         try enqueue(observations, early: true)
+        // The server may keep the feature off for a long time. Keep the
+        // newest packets and bound the journal size.
+        if pending.count > Self.maximumPending {
+            pending.removeFirst(pending.count - Self.maximumPending)
+        }
+    }
+
+    /// A new night's candidate ID follows from its source and HealthKit
+    /// sample IDs. A recreated journal then repeats the same identity, and the
+    /// server rejects a changed copy of an accepted revision instead of
+    /// storing a second, overlapping candidate.
+    static func stableID(_ episode: SleepCandidateCapture.Episode) -> String {
+        let digest = SleepCandidateCapture.digest(["health-sleep-candidate-v1", episode.sourceID] + episode.stages.map(\.id).sorted())
+        return SleepCandidateAuthorization.uuid(digest).uuidString.lowercased()
     }
 
     private static func withdrawalProof(_ id: String) -> String {
@@ -364,7 +397,7 @@ final class SleepCandidateJournal {
     }
 
     func load(endpoint: URL, authorization: SleepCandidateAuthorization) throws -> SleepCandidateLedger {
-        let name = partition(endpoint, authorization.profileID)
+        let name = Self.partition(endpoint, authorization.profileID)
         let url = directory.appending(path: name + ".json")
         do {
             let ledger = try JSONDecoder().decode(SleepCandidateLedger.self, from: Data(contentsOf: url))
@@ -385,12 +418,12 @@ final class SleepCandidateJournal {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
-        let name = partition(endpoint, authorization.profileID)
+        let name = Self.partition(endpoint, authorization.profileID)
         try JSONEncoder().encode(ledger).write(to: directory.appending(path: name + ".json"),
                                                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    private func partition(_ endpoint: URL, _ profileID: UUID) -> String {
+    static func partition(_ endpoint: URL, _ profileID: UUID) -> String {
         SleepCandidateCapture.digest([endpoint.absoluteString, profileID.uuidString])
     }
 }

@@ -78,8 +78,37 @@ final class APIKeyStore {
 @MainActor
 enum KeychainStore {
     static let shared = APIKeyStore(access: SystemKeychainAccess())
-    /// The separate, device-only marker makes a lost journal fail closed.
-    /// A different enrollment requires explicit reconciliation.
+    /// The device-only writer marker for one journal partition. It survives
+    /// a reinstall, so a recreated journal keeps the same enrollment.
+    static func sleepCandidateEnrollment(partition: String) throws -> UUID {
+        let access = SystemKeychainAccess()
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrAccount: "health-sync.sleep-writer." + partition
+        ]
+        let (status, result) = access.copy(query.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 })
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data, let text = String(data: data, encoding: .utf8),
+                  let enrollment = UUID(uuidString: text) else { throw APIKeyError.failure(errSecDecode) }
+            return enrollment
+        case errSecItemNotFound:
+            let enrollment = UUID()
+            let added = access.add(query.merging([
+                kSecValueData: Data(enrollment.uuidString.utf8),
+                kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            ]) { $1 })
+            guard added == errSecSuccess else { throw APIKeyError.failure(added) }
+            return enrollment
+        case errSecInteractionNotAllowed: throw APIKeyError.locked
+        default: throw APIKeyError.failure(status)
+        }
+    }
+
+    /// The journal must belong to the enrollment in the device-only marker.
+    /// A lost journal may be recreated for the same enrollment: candidate IDs
+    /// are stable, so the server answers already accepted nights with a
+    /// conflict instead of storing a second copy.
     static func confirmSleepCandidateEnrollment(partition: String, enrollment: UUID, create: Bool) throws -> Bool {
         let access = SystemKeychainAccess()
         let query: [CFString: Any] = [
@@ -90,7 +119,7 @@ enum KeychainStore {
         let expected = Data(enrollment.uuidString.utf8)
         switch status {
         case errSecSuccess:
-            return !create && result as? Data == expected
+            return result as? Data == expected
         case errSecItemNotFound where create:
             let added = access.add(query.merging([
                 kSecValueData: expected,

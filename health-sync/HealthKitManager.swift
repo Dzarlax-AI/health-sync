@@ -1203,9 +1203,6 @@ actor HealthKitManager: HealthDataFetching {
     ) -> SleepCandidateCapture {
         var unverified = Set<String>()
         let grouped = Dictionary(grouping: samples, by: { $0.sourceRevision.source.bundleIdentifier })
-#if DEBUG
-        recordDevelopmentSleepSourceSummary(grouped)
-#endif
         let conflictingBundles = Set(grouped.compactMap { bundle, rows in
             let devices = Set(rows.compactMap { $0.device?.localIdentifier }.filter { !$0.isEmpty })
             return verifiedBundles.contains(bundle) && devices.count > 1 ? bundle : nil
@@ -1240,34 +1237,6 @@ actor HealthKitManager: HealthDataFetching {
         return .init(queryStart: start, queryEnd: end, samples: intervals,
                      ambiguousSourceCount: unverified.count)
     }
-
-#if DEBUG
-    private nonisolated static func recordDevelopmentSleepSourceSummary(_ grouped: [String: [HKCategorySample]]) {
-        let directory = URL.applicationSupportDirectory.appending(path: "health-sync")
-        guard FileManager.default.fileExists(atPath: directory.appending(path: "development-sleep-candidate-pilot.json").path) else { return }
-        let summary = grouped.mapValues { rows in
-            let names = Set(rows.map { $0.sourceRevision.source.name })
-            let productTypes = Set(rows.compactMap { $0.sourceRevision.productType })
-            let localDevices = Set(rows.compactMap { $0.device?.localIdentifier }.filter { !$0.isEmpty })
-            let models = Set(rows.compactMap { $0.device?.model })
-            let zoneCount = rows.filter { SleepCandidateCapture.historicalZone($0.metadata?[HKMetadataKeyTimeZone] as? String) != nil }.count
-            return [
-                "samples": rows.count,
-                "sourceNames": names.count,
-                "productTypes": productTypes.count,
-                "deviceModels": models.count,
-                "deviceIDs": localDevices.count,
-                "knownZoneSamples": zoneCount,
-                "watchSources": names.filter { $0.localizedCaseInsensitiveContains("Watch") ||
-                    $0.localizedCaseInsensitiveContains("Ultra") }.count,
-                "ringSources": names.filter { $0.localizedCaseInsensitiveContains("RingConn") }.count
-            ]
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: summary) else { return }
-        try? data.write(to: directory.appending(path: "development-sleep-source-summary.json"),
-                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    }
-#endif
 
     // These are static so coverage semantics remain independently testable
     // from HealthKit queries. The end is the actual query boundary, never a

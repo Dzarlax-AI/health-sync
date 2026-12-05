@@ -73,12 +73,9 @@ final class SyncEngine {
                                                    readChanges: { start, anchor in
             try await HealthKitManager.shared.sleepChangePage(start: start, savedAnchor: anchor)
         }) {
-            let managed = SleepCandidateAuthorization.managed(for: $0, defaults: .standard)
-#if DEBUG
-            return managed ?? SleepCandidateAuthorization.development(for: $0, defaults: .standard)
-#else
-            return managed
-#endif
+            // Always send candidates. The server decides per profile whether
+            // they are stored and whether they affect results.
+            SleepCandidateAuthorization.automatic(for: $0)
         }
         stateStore = SyncStateStore()
         defaults = .standard
@@ -318,21 +315,15 @@ final class SyncEngine {
     private func readInitialSleepCandidates(_ config: SyncConfiguration, _ cutoff: Date) async {
         guard let candidateDelivery, let authorization = candidateDelivery.authorized(for: config),
               candidateDelivery.needsInitialRead(config, authorization: authorization) else { return }
-        let calendar = Calendar.current
-        guard let start = calendar.date(byAdding: .day, value: -30, to: cutoff) else { return }
+        let start = SleepCandidateAuthorization.historyReadStart(cutoff: cutoff, floor: authorization.notBefore)
         do {
             let sampleReadStartedAt = Date()
             let payload = try await health.fetchMetrics(groups: [.sleep], since: start, until: cutoff,
                                                         candidateBundles: authorization.verifiedBundleOnly)
             guard isCurrent(config), !Task.isCancelled else { return }
-#if DEBUG
-            let initialLimit: Date? = start
-#else
-            let initialLimit: Date? = nil
-#endif
             await candidateDelivery.captureWithDeletionEvidence(payload.sleepCandidateCapture, configuration: config,
                 authorization: authorization, sampleReadStartedAt: sampleReadStartedAt,
-                initial: true, notBefore: initialLimit) { self.isCurrent(config) }
+                initial: true, notBefore: start) { self.isCurrent(config) }
         } catch {
             // Keep the candidate-only history scan pending independently of legacy sync.
         }
