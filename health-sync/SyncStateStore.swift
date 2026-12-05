@@ -37,6 +37,12 @@ struct SyncPersistedState: Codable, Equatable {
     var fullResyncStart: Date?
     var fullResyncEnd: Date?
     var fullResyncRevision: Int? = nil
+    /// Durable resume point of a chunked full resync, so a run that iOS
+    /// expires continues where the previous one stopped instead of
+    /// re-uploading the same prefix. Valid only for the `fullResyncStart`
+    /// it was recorded under.
+    var fullResyncProgress: FullResyncProgress? = nil
+    var oversizedMetrics: OversizedMetricChunks? = nil
     var enabledMetricGroups: Set<MetricGroup>?
     var workoutsEnabled: Bool?
     var workoutHRTimeline: Bool?
@@ -98,4 +104,30 @@ final class SyncStateStore: SyncStateStoring {
         let data = try JSONEncoder().encode(state)
         try data.write(to: fileURL, options: [.atomic])
     }
+}
+
+struct FullResyncProgress: Codable, Equatable {
+    /// The `fullResyncStart` this progress belongs to.
+    var start: Date
+    /// Every non-sleep day before this boundary was uploaded or recorded in
+    /// `SyncPersistedState.oversizedMetrics`.
+    var nextDay: Date
+    /// Sleep was uploaded (or recorded as oversized) up to this time.
+    var sleepUploadedThrough: Date?
+    /// The union of the resync requests already applied to this progress. A
+    /// repeated request it covers must not rewind the resume point.
+    var request: DateInterval?
+    /// The data cursor before the resync, when nothing else was pending.
+    /// Replaying an older interval must not move the cursor back past it.
+    var scannedBefore: Date?
+}
+
+/// Resync chunks the server rejected with HTTP 413. They are retried with
+/// backoff outside the regular cursor so they never block newer data.
+struct OversizedMetricChunks: Codable, Equatable {
+    var days: [DateInterval]
+    var sleep: [DateInterval]
+    var attempt: Int
+    var retryAt: Date
+    var isEmpty: Bool { days.isEmpty && sleep.isEmpty }
 }

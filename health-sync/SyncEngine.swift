@@ -1,6 +1,7 @@
 import Foundation
 import HealthKit
 import Observation
+import OSLog
 import UserNotifications
 
 @MainActor
@@ -39,6 +40,7 @@ final class SyncEngine {
     private let defaults: UserDefaults
     private let historyStore: SyncHistoryStore
     private let clock: () -> Date
+    private let log = Logger(subsystem: "health-sync", category: "sync")
     private let productionComposition: Bool
     private var state: SyncPersistedState?
     private var timer: Timer?
@@ -65,7 +67,7 @@ final class SyncEngine {
         guard let current = (state?.fingerprint == config.fingerprint ? state : nil)
                 ?? (try? stateStore.load(fingerprint: config.fingerprint)),
               current.fullResyncStart == nil,
-              current.metrics.failure == nil, current.metrics.pendingSince == nil,
+              current.metrics.failure == nil || isOnlyOversizedFailure(current), current.metrics.pendingSince == nil,
               current.workouts.failure == nil, current.workouts.pendingSince == nil,
               current.followUpMetricsSince == nil, current.followUpWorkoutsSince == nil,
               let last = later(current.metrics.acceptedAt, current.metrics.scannedThrough) else { return false }
@@ -254,10 +256,34 @@ final class SyncEngine {
             // the regular cursor so an older gap (server or background silent
             // longer than the window) is uploaded instead of being cleared.
             let start = min(interval.start, metricsSince(loaded, clock()))
+            let nothingPending = loaded.metrics.pendingSince == nil && loaded.followUpMetricsSince == nil &&
+                loaded.fullResyncStart == nil
+            let scannedBefore = nothingPending ? loaded.metrics.scannedThrough : nil
             loaded.metrics.pendingSince = earlier(loaded.metrics.pendingSince, start)
             loaded.fullResyncStart = earlier(loaded.fullResyncStart, start)
             loaded.fullResyncEnd = max(loaded.fullResyncEnd ?? interval.end, interval.end)
             loaded.fullResyncRevision = (loaded.fullResyncRevision ?? 0) + 1
+            let resyncStart = loaded.fullResyncStart ?? start
+            if var progress = loaded.fullResyncProgress, progress.start == resyncStart {
+                // Keep an interrupted resync's progress. A request that the
+                // applied ones already cover (unlock recovery resubmits the
+                // same interval) must not rewind it, or repeated interrupted
+                // recoveries would upload the same prefix forever. A new
+                // request re-uploads its own days even if they were sent.
+                let covered = progress.request.map { $0.start <= interval.start && interval.end <= $0.end } ?? false
+                if !covered {
+                    progress.nextDay = min(progress.nextDay, interval.start)
+                    progress.sleepUploadedThrough = progress.sleepUploadedThrough.map { min($0, interval.start) }
+                    progress.request = progress.request.map {
+                        DateInterval(start: min($0.start, interval.start), end: max($0.end, interval.end))
+                    } ?? interval
+                }
+                loaded.fullResyncProgress = progress
+            } else {
+                loaded.fullResyncProgress = .init(start: resyncStart, nextDay: resyncStart,
+                                                  sleepUploadedThrough: nil, request: interval,
+                                                  scannedBefore: scannedBefore)
+            }
             if config.workoutsEnabled { loaded.workouts.pendingSince = earlier(loaded.workouts.pendingSince, start) }
             try stateStore.save(loaded); state = loaded
         } catch { return stateFailureOutcome() }
@@ -433,6 +459,9 @@ final class SyncEngine {
            let failure = current.metrics.failure,
            failure.code == .configuration || failure.code == .authorization || failure.code == .partialAck { return .deferred(failure) }
         if let retry = current.metrics.retryAt, retry > clock(), !reason.bypassesRetryDelay { return .deferred(current.metrics.failure ?? retryFailure) }
+        await retryOversizedMetrics(config)
+        guard isCurrent(config), !Task.isCancelled, let refreshed = state else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
+        current = refreshed
         if let start = current.fullResyncStart, let end = current.fullResyncEnd {
             return await sendFullResyncMetrics(config, start, min(end, clock()), reason, current.fullResyncRevision)
         }
@@ -445,6 +474,7 @@ final class SyncEngine {
             var updated = state!
             if !payload.hasUploadableContent {
                 clear(&updated.metrics, scanned: cutoff, count: 0, accepted: false)
+                markOversized(&updated)
                 guard save(updated, config) else { return .deferred(stateFailureValue) }
                 return .noData
             }
@@ -452,40 +482,176 @@ final class SyncEngine {
             guard isCurrent(config), !Task.isCancelled else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
             updated = state!; let count = payload.pointCount
             clear(&updated.metrics, scanned: cutoff, count: count, accepted: true)
+            markOversized(&updated)
             guard save(updated, config) else { return .deferred(stateFailureValue) }
             return .accepted(count)
-        } catch { return await fail(.metrics, config, since, error) }
+        } catch {
+            guard Self.isPayloadTooLarge(error), isCurrent(config), !Task.isCancelled,
+                  var split = state else { return await fail(.metrics, config, since, error) }
+            // Retrying the same window would only grow the payload with the
+            // next cutoff. Upload it as per-day chunks instead.
+            log.error("Metrics upload since \(since, privacy: .public) was too large; splitting it by day")
+            split.fullResyncStart = earlier(split.fullResyncStart, since)
+            split.fullResyncEnd = max(split.fullResyncEnd ?? cutoff, cutoff)
+            split.fullResyncRevision = (split.fullResyncRevision ?? 0) + 1
+            guard save(split, config), let start = split.fullResyncStart, let end = split.fullResyncEnd else {
+                return .deferred(stateFailureValue)
+            }
+            return await sendFullResyncMetrics(config, start, min(end, clock()), reason, split.fullResyncRevision)
+        }
+    }
+
+    private static func isPayloadTooLarge(_ error: Error) -> Bool {
+        if case SyncTransportError.http(status: 413, _) = error { return true }
+        return false
+    }
+
+    /// Uploads one resync chunk. A chunk the server still rejects as too
+    /// large cannot shrink further. It returns nil so the caller records it
+    /// for a later retry instead of blocking every newer day behind it.
+    private func uploadResyncChunk(_ payload: HealthPayload, _ config: SyncConfiguration,
+                                   _ session: SyncUploadSession, _ label: String) async throws -> Int? {
+        do {
+            _ = try await transport.uploadMetrics(payload, configuration: config, session: session)
+            return payload.pointCount
+        } catch let error where Self.isPayloadTooLarge(error) {
+            log.error("Oversized metrics chunk \(label, privacy: .public) (HTTP 413); retrying it later")
+            return nil
+        }
+    }
+
+    private func recordOversized(_ config: SyncConfiguration, day: DateInterval? = nil, sleep: DateInterval? = nil) -> Bool {
+        guard var updated = state else { return false }
+        var chunks = updated.oversizedMetrics ?? .init(days: [], sleep: [], attempt: 0,
+                                                       retryAt: clock().addingTimeInterval(Self.rejectedRetryFloor))
+        if let day { chunks.days.append(day) }
+        if let sleep { chunks.sleep.append(sleep) }
+        updated.oversizedMetrics = chunks
+        return save(updated, config)
+    }
+
+    private func oversizedFailure(_ chunks: OversizedMetricChunks) -> SyncFailure {
+        .init(code: .rejectedAck,
+              message: "Server rejected \(chunks.days.count + chunks.sleep.count) oversized upload(s); retrying later")
+    }
+
+    /// Keeps skipped oversized chunks visible after a metrics receipt clears
+    /// the channel. It never sets retryAt, so newer metrics keep flowing.
+    private func markOversized(_ updated: inout SyncPersistedState) {
+        guard let chunks = updated.oversizedMetrics, !chunks.isEmpty else { return }
+        updated.metrics.failure = oversizedFailure(chunks)
+        updated.metrics.lastAttemptStatus = .error
+    }
+
+    private func isOnlyOversizedFailure(_ state: SyncPersistedState) -> Bool {
+        guard let chunks = state.oversizedMetrics, !chunks.isEmpty else { return false }
+        return state.metrics.failure == oversizedFailure(chunks) && state.metrics.retryAt == nil
+    }
+
+    /// Retries chunks the server rejected as too large, with exponential
+    /// backoff, outside the regular cursor.
+    private func retryOversizedMetrics(_ config: SyncConfiguration) async {
+        guard let chunks = state?.oversizedMetrics, chunks.retryAt <= clock() else { return }
+        func retry(_ groups: Set<MetricGroup>, _ interval: DateInterval) async -> Bool {
+            guard !groups.isEmpty else { return true } // The group was disabled since.
+            guard isCurrent(config), !Task.isCancelled else { return false }
+            do {
+                let payload = groups.contains(.sleep)
+                    ? try await fetchMetricsWithCandidates(groups, since: interval.start, until: interval.end, configuration: config)
+                    : try await health.fetchMetrics(groups: groups, since: interval.start, until: interval.end)
+                guard isCurrent(config), !Task.isCancelled else { return false }
+                if payload.hasUploadableContent {
+                    _ = try await transport.uploadMetrics(payload, configuration: config, session: nil)
+                }
+                return true
+            } catch {
+                if Self.isPayloadTooLarge(error) { log.error("Metrics chunk from \(interval.start, privacy: .public) is still too large") }
+                return false
+            }
+        }
+        var days: [DateInterval] = [], sleep: [DateInterval] = []
+        let other = config.metricGroups.subtracting([.sleep])
+        let sleepGroups = config.metricGroups.intersection([.sleep])
+        for day in chunks.days { if !(await retry(other, day)) { days.append(day) } }
+        for interval in chunks.sleep { if !(await retry(sleepGroups, interval)) { sleep.append(interval) } }
+        guard isCurrent(config), var updated = state else { return }
+        let wasMarked = isOnlyOversizedFailure(updated)
+        if days.isEmpty && sleep.isEmpty {
+            updated.oversizedMetrics = nil
+            if wasMarked { updated.metrics.failure = nil }
+        } else {
+            let attempt = chunks.attempt + 1
+            updated.oversizedMetrics = .init(days: days, sleep: sleep, attempt: attempt,
+                retryAt: clock().addingTimeInterval(min(24 * 3600, Self.rejectedRetryFloor * pow(2, Double(attempt)))))
+            if wasMarked || updated.metrics.failure == nil { markOversized(&updated) }
+        }
+        _ = save(updated, config)
+    }
+
+    private func saveResyncProgress(_ config: SyncConfiguration, _ start: Date, _ revision: Int?,
+                                    nextDay: Date, sleepUploadedThrough: Date?) -> Bool {
+        guard var updated = state else { return false }
+        // A newer request may have moved the resume point back; keep it.
+        guard updated.fullResyncStart == start, updated.fullResyncRevision == revision else { return true }
+        var progress = updated.fullResyncProgress.flatMap { $0.start == start ? $0 : nil }
+            ?? .init(start: start, nextDay: start, sleepUploadedThrough: nil, request: nil, scannedBefore: nil)
+        progress.nextDay = nextDay
+        progress.sleepUploadedThrough = sleepUploadedThrough
+        updated.fullResyncProgress = progress
+        return save(updated, config)
     }
 
     private func sendFullResyncMetrics(_ config: SyncConfiguration, _ start: Date, _ end: Date, _ reason: SyncReason, _ revision: Int?) async -> ChannelResult {
         let calendar = Calendar.current
+        let resume = state?.fullResyncProgress.flatMap { $0.start == start ? $0 : nil }
+        let resumeFrom = max(start, resume?.nextDay ?? start)
+        // Sleep is one chunk over the whole range. Record the time it was
+        // actually read through (not the requested midnight), so a resume
+        // days later uploads the nights after it.
+        var sleepThrough = resume?.sleepUploadedThrough
         var days: [(Date, Date)] = []
         var cursor = start
-        while cursor < end { let next = min(calendar.date(byAdding: .day, value: 1, to: cursor) ?? end, end); days.append((cursor, next)); cursor = next }
+        while cursor < end {
+            let next = min(calendar.date(byAdding: .day, value: 1, to: cursor) ?? end, end)
+            // Day boundaries stay anchored to `start`; skip days a previous
+            // (expired) run already uploaded.
+            if next > resumeFrom { days.append((cursor, next)) }
+            cursor = next
+        }
         let sleepSelected = config.metricGroups.contains(.sleep)
+        let sleepNeeded = sleepSelected && (sleepThrough.map { $0 < end } ?? true)
         let other = config.metricGroups.subtracting([.sleep])
-        let total = (other.isEmpty ? 0 : days.count) + (sleepSelected ? 1 : 0)
+        let total = (other.isEmpty ? 0 : days.count) + (sleepNeeded ? 1 : 0)
         let session = SyncUploadSession(id: UUID().uuidString, total: total)
         var count = 0
         do {
-            if sleepSelected {
-                let sleep = try await fetchMetricsWithCandidates([.sleep], since: start, until: end, configuration: config)
+            if sleepNeeded {
+                let sleepSince = sleepThrough.map { max(start, $0.addingTimeInterval(-metricsOverlap)) } ?? start
+                let sleep = try await fetchMetricsWithCandidates([.sleep], since: sleepSince, until: end, configuration: config)
                 guard isCurrent(config), !Task.isCancelled else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
-                _ = try await transport.uploadMetrics(sleep, configuration: config, session: session)
+                if let uploaded = try await uploadResyncChunk(sleep, config, session, "sleep") { count += uploaded }
+                else { guard recordOversized(config, sleep: DateInterval(start: sleepSince, end: end)) else { return .deferred(stateFailureValue) } }
+                sleepThrough = end
+                guard saveResyncProgress(config, start, revision, nextDay: resumeFrom, sleepUploadedThrough: end) else { return .deferred(stateFailureValue) }
                 guard isCurrent(config), !Task.isCancelled else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
-                count += sleep.pointCount
             }
             if !other.isEmpty { for (dayStart, dayEnd) in days {
                 let metrics = try await health.fetchMetrics(groups: other, since: dayStart, until: dayEnd)
                 guard isCurrent(config), !Task.isCancelled else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
-                _ = try await transport.uploadMetrics(metrics, configuration: config, session: session)
+                if let uploaded = try await uploadResyncChunk(metrics, config, session, "\(dayStart)") { count += uploaded }
+                else { guard recordOversized(config, day: DateInterval(start: dayStart, end: dayEnd)) else { return .deferred(stateFailureValue) } }
+                // Record the receipt before honouring an expiry, so the next
+                // run starts after this day.
+                guard saveResyncProgress(config, start, revision, nextDay: dayEnd, sleepUploadedThrough: sleepThrough) else { return .deferred(stateFailureValue) }
                 guard isCurrent(config), !Task.isCancelled else { return .deferred(Task.isCancelled ? cancelledFailure : configurationAccessFailure) }
-                count += metrics.pointCount
             } }
             guard isCurrent(config), var updated = state else { return .deferred(configurationFailureValue) }
+            // Replaying an interval older than the cursor must not move the
+            // cursor back over data that was already accepted.
+            let scannedBefore = updated.fullResyncProgress.flatMap { $0.start == start ? $0.scannedBefore : nil }
             // Even an empty full-resync payload is a strict server receipt: it
             // completes a session chunk and must be visible as accepted.
-            clear(&updated.metrics, scanned: end, count: count, accepted: total > 0)
+            clear(&updated.metrics, scanned: max(end, scannedBefore ?? end), count: count, accepted: total > 0)
             let firstRequiredHistoryDay = calendar.date(
                 byAdding: .day,
                 value: -(initialSleepHistoryDays - 1),
@@ -493,10 +659,14 @@ final class SyncEngine {
             ) ?? start
             if sleepSelected,
                start <= firstRequiredHistoryDay,
+               updated.oversizedMetrics?.sleep.isEmpty ?? true,
                updated.initialSleepHistoryState == .pending {
                 updated.initialSleepHistoryState = .completed
             }
-            if updated.fullResyncStart == start && updated.fullResyncRevision == revision { updated.fullResyncStart = nil; updated.fullResyncEnd = nil; updated.fullResyncRevision = nil }
+            if updated.fullResyncStart == start && updated.fullResyncRevision == revision {
+                updated.fullResyncStart = nil; updated.fullResyncEnd = nil; updated.fullResyncRevision = nil; updated.fullResyncProgress = nil
+            }
+            markOversized(&updated)
             guard save(updated, config) else { return .deferred(stateFailureValue) }
             return .accepted(count)
         } catch { return await fail(.metrics, config, start, error) }
@@ -627,7 +797,7 @@ final class SyncEngine {
             // enabled. Preserve this group's last known cursor even when no
             // resync/failure is pending, otherwise re-enabling it would only
             // fetch the generic three-day fallback and skip older samples.
-            let checkpoint = later(loaded.metrics.acceptedAt, loaded.metrics.scannedThrough)
+            let checkpoint = metricsCheckpoint(loaded)
             let heldSince = earlier(earlier(loaded.fullResyncStart, loaded.metrics.pendingSince), checkpoint)
             if let heldSince {
                 var deferred = loaded.deferredMetricGroupSince ?? [:]
@@ -646,8 +816,21 @@ final class SyncEngine {
                 loaded.fullResyncStart = earlier(earlier(loaded.fullResyncStart, restored), loaded.metrics.pendingSince)
                 loaded.fullResyncEnd = now
                 loaded.fullResyncRevision = (loaded.fullResyncRevision ?? 0) + 1
+                // The re-enabled group has not been uploaded for any day yet.
+                loaded.fullResyncProgress = nil
             } else {
-                loaded.metrics.pendingSince = earlier(loaded.metrics.pendingSince, now.addingTimeInterval(-3 * 86400))
+                let backfill = now.addingTimeInterval(-3 * 86400)
+                loaded.metrics.pendingSince = earlier(loaded.metrics.pendingSince, backfill)
+                // An interrupted resync would otherwise resume past the new
+                // group's backfill and then clear it. Redo those days.
+                if var progress = loaded.fullResyncProgress {
+                    progress.nextDay = min(progress.nextDay, backfill)
+                    if enabledGroups.contains(.sleep) {
+                        progress.sleepUploadedThrough = progress.sleepUploadedThrough.map { min($0, backfill) }
+                    }
+                    progress.scannedBefore = nil
+                    loaded.fullResyncProgress = progress
+                }
             }
             loaded.deferredMetricGroupSince = deferred.isEmpty ? nil : deferred
         }
@@ -673,8 +856,14 @@ final class SyncEngine {
     }
 
     private func isCurrent(_ config: SyncConfiguration) -> Bool { (try? configuration.snapshot()) == config }
+    /// acceptedAt is a receipt (wall-clock) time. After a delayed replay of an
+    /// old interval it is newer than the data actually scanned, so only
+    /// scannedThrough may advance the data cursor.
+    private func metricsCheckpoint(_ state: SyncPersistedState) -> Date? {
+        state.metrics.scannedThrough ?? state.metrics.acceptedAt
+    }
     private func metricsSince(_ state: SyncPersistedState, _ cutoff: Date) -> Date {
-        let checkpoint = later(state.metrics.acceptedAt, state.metrics.scannedThrough)
+        let checkpoint = metricsCheckpoint(state)
         let pending = earlier(state.followUpMetricsSince, state.metrics.pendingSince)
         return min(pending ?? checkpoint ?? cutoff.addingTimeInterval(-3 * 86400), cutoff.addingTimeInterval(-metricsOverlap))
     }
