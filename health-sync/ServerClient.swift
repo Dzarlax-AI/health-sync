@@ -643,4 +643,23 @@ final class ServerClient {
                              path: "/api/sections",
                              query: [URLQueryItem(name: "lang", value: lang)])
     }
+
+    // MARK: Explanations
+
+    /// Server-rendered explanation blocks for a value (`readiness`,
+    /// `sleep_duration`, …). The key is an open string announced by another
+    /// endpoint (`readiness_explanation_key`, `explanation_key`).
+    func explanation(key: String, date: String? = nil) async throws -> ExplanationResponse {
+        let lang = await serverLang()
+        var query = [URLQueryItem(name: "lang", value: lang)]
+        if let date { query.append(URLQueryItem(name: "date", value: date)) }
+        let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? key
+        return try await get(ExplanationResponse.self, path: "/api/explanations/\(encoded)", query: query)
+    }
+
+    /// Sleep duration comparison for a wake date; read for `explanation_key`.
+    func sleepComparison(date: String) async throws -> SleepComparisonResponse {
+        try await get(SleepComparisonResponse.self, path: "/api/sleep/comparison",
+                      query: [URLQueryItem(name: "date", value: date)])
+    }
 }

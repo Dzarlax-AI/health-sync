@@ -39,8 +39,13 @@ struct BriefingResponse: Decodable, Sendable {
     /// (server change required); decoded as nil until backend exposes it.
     let aiInsight: String?
 
+    /// Present when `GET /api/explanations/{key}` can explain today's
+    /// readiness. Absent on older servers; the "Why?" entry point then hides.
+    let readinessExplanationKey: String?
+
     enum CodingKeys: String, CodingKey {
         case date, greeting, overall, headline, sections, highlights
+        case readinessExplanationKey = "readiness_explanation_key"
         case readinessScore      = "readiness_score"
         case readinessLabel      = "readiness_label"
         case readinessBand       = "readiness_band"
