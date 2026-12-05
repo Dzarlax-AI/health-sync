@@ -313,6 +313,18 @@ struct SleepCandidateTests {
         #expect(history.activeDeletionIDs(now: later).isEmpty)
     }
 
+    @Test func historyReadReachesBackToTheFloorAfterALateUpdate() {
+        let floor = SleepCandidateAuthorization.historyFloor
+        let day: TimeInterval = 86_400
+        func start(_ days: Double, _ bound: Date? = floor) -> Date {
+            SleepCandidateAuthorization.historyReadStart(cutoff: floor.addingTimeInterval(days * day), floor: bound)
+        }
+        #expect(start(14) == floor.addingTimeInterval(-16 * day))
+        #expect(start(60) == floor)
+        #expect(start(200) == floor.addingTimeInterval(110 * day))
+        #expect(start(60, nil) == floor.addingTimeInterval(30 * day))
+    }
+
     @Test func lostJournalIsRecreatedForTheSameEnrollment() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

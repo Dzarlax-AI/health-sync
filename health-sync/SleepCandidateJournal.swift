@@ -44,6 +44,16 @@ struct SleepCandidateAuthorization: Equatable {
                     observeConfirmedDeletions: true, earlyObservations: false, notBefore: historyFloor)
     }
 
+    /// The one-time history read reaches back to the history floor, so nights
+    /// that did not arrive before an update are still sent however late the
+    /// update lands. It reads at least 30 and at most 90 days.
+    static func historyReadStart(cutoff: Date, floor: Date?) -> Date {
+        let day: TimeInterval = 86_400
+        let usual = cutoff.addingTimeInterval(-30 * day)
+        guard let floor else { return usual }
+        return min(usual, max(floor, cutoff.addingTimeInterval(-90 * day)))
+    }
+
     /// A stable UUID from a hex digest.
     static func uuid(_ digest: String) -> UUID {
         let hex = Array(digest.prefix(32))

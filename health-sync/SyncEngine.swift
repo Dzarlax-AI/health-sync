@@ -315,8 +315,7 @@ final class SyncEngine {
     private func readInitialSleepCandidates(_ config: SyncConfiguration, _ cutoff: Date) async {
         guard let candidateDelivery, let authorization = candidateDelivery.authorized(for: config),
               candidateDelivery.needsInitialRead(config, authorization: authorization) else { return }
-        let calendar = Calendar.current
-        guard let start = calendar.date(byAdding: .day, value: -30, to: cutoff) else { return }
+        let start = SleepCandidateAuthorization.historyReadStart(cutoff: cutoff, floor: authorization.notBefore)
         do {
             let sampleReadStartedAt = Date()
             let payload = try await health.fetchMetrics(groups: [.sleep], since: start, until: cutoff,
