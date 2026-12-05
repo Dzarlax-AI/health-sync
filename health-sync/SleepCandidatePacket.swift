@@ -139,4 +139,17 @@ nonisolated struct SleepCandidatePacket: Codable, Equatable, Sendable {
         self.id = id
         self.body = body
     }
+
+    /// The candidates encoded in `body`, decoded with the same date format.
+    func candidates() throws -> [SourcedSleepCandidate] {
+        struct Payload: Decodable { let data: Content }
+        struct Content: Decodable { let sleep_candidates_v1: Batch }
+        struct Batch: Decodable { let candidates: [SourcedSleepCandidate] }
+        let decoder = JSONDecoder()
+        let timestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        decoder.dateDecodingStrategy = .custom { decoder in
+            try timestamp.parse(decoder.singleValueContainer().decode(String.self))
+        }
+        return try decoder.decode(Payload.self, from: body).data.sleep_candidates_v1.candidates
+    }
 }

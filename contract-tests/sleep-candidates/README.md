@@ -9,32 +9,23 @@ READINESS_TEST_DSN='postgresql://postgres@/postgres?host=/path/to/disposable/soc
 
 Use `core` with the server sleep projection branch. It checks the Swift-to-server contract, XML provenance and snapshot time, revision ordering, confirmed withdrawals, and rollback. Use `early` with the stacked EnergyBank pilot branch to include early observation and shadow replay checks. Either mode fails if a required test did not run. The optional `legacy` mode rehearses the pre-revision contract on the clean release tree from server PR #280.
 
-## Managed pilot
+## Delivery from the app
 
-The release app uses an enabled managed app configuration under `healthSleepCandidatesV1` inside `com.apple.configuration.managed`. Supply an array of dictionaries containing:
+Every installation sends `sleep_candidates_v1` when sleep sync is on. There is no managed app configuration and no Debug pilot file. The server decides per profile: with the feature or the rollout mode off it takes the ordinary path and returns no candidate ACK; in `prepare` or `serve` it stores the packet and returns the ACK. Only the server decides whether candidates affect results.
 
-- `enabled` as a Boolean.
-- `endpoint` as the normalized ingest base URL.
-- `profileID` as the stable server profile UUID verified by the operator.
-- `credentialFingerprint` as the app's existing endpoint and credential fingerprint, provisioned privately.
-- `enrollment` as a UUID assigned to the single verified installation for this profile.
-- `confirmation` as a UUID changed after an operator verifies that the same installation and credential can write to the profile in `prepare`.
-- `allowNewJournal` as a Boolean for first enrollment only. Remove it after the new writer journal is verified.
-- `verifiedBundleOnly` as an optional array of bundle IDs with a single source stream verified on the device. Keep the chosen mapping stable throughout the pilot. Bundle-only identities are ineligible for revision-bound coverage proofs.
-- `revisionBound` as a Boolean to opt into device-bound coverage and revisions. Enable it on the core projection server or the EnergyBank pilot server.
-- `observeConfirmedDeletions` as a Boolean to opt into anchored HealthKit deletion evidence for revision-bound writes. A lost anchor or an unknown sample leaves coverage uncertain.
-- `earlyObservations` as a Boolean to opt into early observations. Enable it only with `revisionBound` and a pilot server that has `HEALTH_SLEEP_EARLY_OBSERVATIONS_ENABLED` enabled. Keep it off for the core projection server.
+- **Writer identity.** The journal is partitioned by the endpoint and the credential fingerprint, so packets never move to another server account. A device-only Keychain marker (`health-sync.sleep-writer.<partition>`) holds the enrollment UUID. It survives a reinstall, so a lost journal is recreated for the same enrollment.
+- **Flags.** Revision-bound coverage and anchored deletion evidence are on. Early observations are off. Only device-bound sources (bundle and device) are eligible; bundle-only sources are not sent.
+- **Stable candidate IDs.** A new night's candidate ID is derived from its source and its HealthKit sample IDs. A recreated journal sends the same ID and revision again. The server answers a byte-identical repeat as a repeat and a changed copy with HTTP 409; it never stores a second candidate for the same night.
+- **History floor.** Nights whose noon-to-noon window starts before 2026-11-21T00:00Z are not sent. The managed pilot already delivered history through the night ending 2026-11-21. After an update the app sends every night since then in its one-time history read, which reaches back to the floor (at least 30, at most 90 days, including nights older than the 14-day deletion window), and later nights from ordinary syncs.
+- **No ACK, 401 or 403.** The packet stays at the head of the queue and is retried once per UTC day (the confirmation rotates daily).
+- **HTTP 408, 429, 5xx and network errors.** The packet is retried with exponential backoff (1 minute up to 6 hours), honoring `Retry-After`.
+- **Other 4xx (400, 409, 413, 422).** The packet is skipped and never resent. Later packets are not blocked.
+- **Queue bound.** The journal keeps the newest 96 packets.
+- Ordinary sync never waits for candidate delivery. It runs after the legacy checkpoint is saved.
 
-A key rotation needs a managed entry for the new fingerprint, with the same endpoint, profile and enrollment. An absent ACK holds the packet until a fresh confirmation. A foreign ACK, HTTP 400 or HTTP 409 holds it for receipt and revision reconciliation. After verifying the same account, enrollment, and packet with the server operator, rotating the confirmation permits one retry of the original packet. An older hold written without its confirmation marker requires operator reconciliation. The journal keeps the original packet. A device-only Keychain marker and the journal must agree. Loss of either, a second iPhone, or an unresolved split or merge needs operator reconciliation before use. The file-protected journal contains opaque source IDs, local source names, sample identifiers, interval times and sleep stages, anchor and deletion evidence when enabled, and the pending packet bytes.
+The file-protected journal contains opaque source IDs, local source names, sample identifiers, interval times and sleep stages, anchor and deletion evidence, and the pending packet bytes. Review counts and delivery holds are logged in the `sleep-candidates` log category.
 
-Debug builds also accept a single JSON entry with the same fields at
-`Library/Application Support/health-sync/development-sleep-candidate-pilot.json`.
-It requires an HTTPS endpoint and an exact match to the current credential fingerprint.
-Managed candidate configuration takes precedence. The Debug file is absent by default.
-Remove it to disable the local pilot while preserving its queue.
-
-The initial candidate scan uses the existing query margin for coverage. The Debug pilot
-limits initial uploads to observation windows wholly within its 30-day range. A revision needs a completed local noon-to-noon window in the episode's recorded time zone, including both windows for a date correction. Loss of an interval requires evidence of a replacement. A complete read with no evidence for a previous night records it for review. Review counts and delivery holds are available in the `sleep-candidates` log category.
+A revision needs a completed local noon-to-noon window in the episode's recorded time zone, including both windows for a date correction. Loss of an interval requires evidence of a replacement. A complete read with no evidence for a previous night records it for review.
 
 ## Before a pilot or reader rollout
 

@@ -78,8 +78,9 @@ final class APIKeyStore {
 @MainActor
 enum KeychainStore {
     static let shared = APIKeyStore(access: SystemKeychainAccess())
-    /// The separate, device-only marker makes a lost journal fail closed.
-    /// A different enrollment requires explicit reconciliation.
+    /// The journal must belong to the enrollment in the device-only marker.
+    /// `create` succeeds only when no marker exists yet; an existing matching
+    /// marker without a journal means the journal was recreated.
     static func confirmSleepCandidateEnrollment(partition: String, enrollment: UUID, create: Bool) throws -> Bool {
         let access = SystemKeychainAccess()
         let query: [CFString: Any] = [
