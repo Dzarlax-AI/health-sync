@@ -108,6 +108,8 @@ struct SleepCandidateLedger: Codable {
     }
 
     static let maximumPending = 96
+    /// Revisions above this bound are dropped oldest first. Withdrawals are kept.
+    static let maximumRetainedPending = 4 * maximumPending
 
     let enrollment: UUID
     /// Set on a recreated journal (reinstall, lost file, new credential for an
@@ -155,9 +157,12 @@ struct SleepCandidateLedger: Codable {
         if boundedWithdrawals {
             recentWithdrawnProofs = recentWithdrawnProofs?.filter { $0.value >= floor }
         }
-        func covered(_ window: DateInterval) -> Bool {
+        // The deletion window bounds only revisions and withdrawals of known
+        // nights. A night the journal has never seen is sent whatever its age,
+        // so a resync after a long outage still delivers the oldest nights.
+        func covered(_ window: DateInterval, known: Bool = true) -> Bool {
             capture.contains(window) && (notBefore.map { window.start >= $0 } ?? true) &&
-                (!(boundedHistory ?? boundedWithdrawals) || window.start >= floor)
+                (!known || !(boundedHistory ?? boundedWithdrawals) || window.start >= floor)
         }
         let previous = nights
         let episodes = capture.episodes.filter { episode in
@@ -206,7 +211,7 @@ struct SleepCandidateLedger: Codable {
                 continue
             }
             let old = matched.first.map { previous[$0] }
-            let fullWindow = covered(window) && matched.allSatisfy({ covered(previous[$0].window) })
+            let fullWindow = covered(window, known: !matched.isEmpty) && matched.allSatisfy({ covered(previous[$0].window) })
             if !fullWindow, canObserveEarly, SleepCandidateCapture.isDeviceBound(episode.sourceID),
                capture.ambiguousSourceCount == 0, old?.input.candidate.coverage == nil,
                readStart < readEnd, episode.stages.count <= SleepCandidatePacket.maximumStages,
@@ -341,13 +346,66 @@ struct SleepCandidateLedger: Codable {
             nights.removeAll { withdrawnCandidates.contains($0.input.candidate.id) }
         }
         review = issues
-        try enqueue(changed)
+        // New nights go into their own packets so the queue bound can evict
+        // them without touching revisions or withdrawals.
+        try enqueue(changed.filter(Self.isNewNight))
+        try enqueue(changed.filter { !Self.isNewNight($0) })
         try enqueue(observations, early: true)
-        // The server may keep the feature off for a long time. Keep the
-        // newest packets and bound the journal size.
-        if pending.count > Self.maximumPending {
-            pending.removeFirst(pending.count - Self.maximumPending)
+        boundPending()
+    }
+
+    private static func isNewNight(_ input: SourcedSleepCandidate) -> Bool {
+        let candidate = input.candidate
+        return candidate.revision == 1 && candidate.withdrawal == nil && candidate.observation == nil
+    }
+
+    /// The server may keep the feature off for a long time. Above the bound
+    /// the oldest packets that can be derived again from HealthKit are
+    /// dropped: new nights (their nights leave the journal and the history
+    /// read runs again, producing the same candidate ID and revision) and
+    /// early observations. Revisions are dropped only above a hard bound.
+    /// Withdrawals are never dropped: their night has left the journal, so
+    /// nothing could regenerate them; they are bounded by the withdrawal proofs.
+    private mutating func boundPending() {
+        guard pending.count > Self.maximumPending else { return }
+        var excess = pending.count - Self.maximumPending
+        var forgotten: Set<String> = []
+        var index = pending.startIndex
+        while excess > 0, index < pending.endIndex {
+            if pending[index].early == true {
+                pending.remove(at: index)
+                excess -= 1
+            } else if let ids = rederivableNights(pending[index]) {
+                forgotten.formUnion(ids)
+                pending.remove(at: index)
+                excess -= 1
+            } else {
+                index += 1
+            }
         }
+        if !forgotten.isEmpty {
+            nights.removeAll { forgotten.contains($0.input.candidate.id) }
+            initialReadComplete = false
+        }
+        var over = pending.count - Self.maximumRetainedPending
+        guard over > 0 else { return }
+        pending.removeAll { item in
+            guard over > 0, let parts = try? item.packet.candidates(),
+                  parts.allSatisfy({ $0.candidate.withdrawal == nil }) else { return false }
+            over -= 1
+            return true
+        }
+    }
+
+    /// The candidate IDs of a packet that holds only first revisions of
+    /// nights the journal still keeps at that revision.
+    private func rederivableNights(_ item: Pending) -> Set<String>? {
+        guard item.early != true, let parts = try? item.packet.candidates(), !parts.isEmpty,
+              parts.allSatisfy(Self.isNewNight) else { return nil }
+        let ids = Set(parts.map(\.candidate.id))
+        let kept = nights.filter { ids.contains($0.input.candidate.id) }
+        guard kept.count == ids.count, kept.allSatisfy({ $0.input.candidate.revision == 1 }) else { return nil }
+        return ids
     }
 
     /// A new night's candidate ID follows from its source and HealthKit

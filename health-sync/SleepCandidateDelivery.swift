@@ -12,6 +12,10 @@ final class SleepCandidateDelivery {
     private var journalBusy = false
     private let log = Logger(subsystem: "health-sync", category: "sleep-candidates")
 
+    /// Statuses with which the server refuses the packet itself. Only these
+    /// split a packet or skip a single candidate.
+    static let refusals: Set<Int> = [400, 409, 413, 422]
+
     init(journal: SleepCandidateJournal, transport: any SleepCandidateUploading,
          readChanges: ReadChanges? = nil, authorization: @escaping (SyncConfiguration) -> SleepCandidateAuthorization?) {
         self.journal = journal
@@ -181,7 +185,11 @@ final class SleepCandidateDelivery {
                     ledger.pending[index].reconciliationConfirmation = authorization.confirmation
                     log.error("Sleep candidate delivery requires acknowledgement reconciliation")
                 } catch let SyncTransportError.http(status, retryAfter) {
-                    if status == 408 || status == 429 || (500...599).contains(status) {
+                    if !Self.refusals.contains(status) {
+                        // Anything but an explicit refusal (404 from a proxy or a
+                        // deploy, 408, 429, 5xx) may be temporary. The journal
+                        // already holds this revision, so a skipped packet could
+                        // never be derived again: keep it and back off.
                         if let retryAfter, let retryAt = next.retryAt {
                             ledger.pending[index].retryAt = max(retryAt, retryAfter)
                         }

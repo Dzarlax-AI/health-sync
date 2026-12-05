@@ -258,6 +258,32 @@ struct SleepCandidateTests {
         }
     }
 
+    @Test func temporaryClientErrorsKeepASingleNightPacketForRetry() async throws {
+        for status in [404, 408, 425, 429] {
+            let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+            let uploader = CandidateTransport()
+            let configuration = config(key: "a")
+            let token = authorization()
+            let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in token }
+            delivery.capture(capture([sample("only-night", .core, hours: 6)]), configuration: configuration, authorization: token)
+            let retryAfter = now.addingTimeInterval(2 * 3600)
+            uploader.failures = [SyncTransportError.http(status: status, retryAfter: retryAfter)]
+            await delivery.deliver(configuration: configuration, clock: { now }, isCurrent: { true })
+            let held = try store.load(endpoint: configuration.endpoint, authorization: token)
+            #expect(held.pending.count == 1)
+            #expect(held.pending.first?.retryAt == retryAfter)
+            // Retry-After is honored even though the backoff alone is shorter.
+            await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(3600) }, isCurrent: { true })
+            #expect(uploader.requests.count == 1)
+            await delivery.deliver(configuration: configuration, clock: { now.addingTimeInterval(3 * 3600) }, isCurrent: { true })
+            #expect(uploader.requests.count == 2)
+            #expect(uploader.requests[0].packet == uploader.requests[1].packet)
+            #expect(try store.load(endpoint: configuration.endpoint, authorization: token).pending.isEmpty)
+        }
+    }
+
     @Test func serverErrorsKeepThePacketForRetry() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -296,13 +322,35 @@ struct SleepCandidateTests {
         #expect(UUID(uuidString: try #require(first.nights.first?.input.candidate.id)) != nil)
     }
 
+    @Test func resyncAfterAnOutageSendsNewNightsOlderThanTheDeletionWindow() throws {
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        // Three weeks without a sync: the ordinary read covers all of them.
+        let later = now.addingTimeInterval(22 * 86_400)
+        let rows = (0..<21).map { sample("outage-\($0)", .core, offset: Double($0) * 24, hours: 6, source: source) }
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        try ledger.collect(capture(rows), revisionBound: true, boundedWithdrawals: true, observedAt: later)
+        let sent = try ledger.pending.flatMap { try $0.packet.candidates() }
+        #expect(sent.count == 21)
+        #expect(sent.allSatisfy { $0.candidate.revision == 1 })
+        #expect(ledger.review.incomplete == 0)
+        // The deletion window still bounds revisions of the old nights.
+        let amended = rows + [sample("outage-0-deep", .deep, offset: 6, hours: 1, source: source)]
+        try ledger.collect(capture(amended), revisionBound: true, boundedWithdrawals: true,
+                           observedAt: later.addingTimeInterval(60))
+        #expect(ledger.pending.count == 1)
+        #expect(ledger.nights.allSatisfy { $0.input.candidate.revision == 1 })
+        #expect(ledger.activeDeletionIDs(now: later).count < 21)
+    }
+
     @Test func historyReadSendsNightsOlderThanTheDeletionWindowOnce() throws {
         let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
         let input = capture([sample("old", .core, hours: 6, source: source)])
         let later = now.addingTimeInterval(20 * 86_400)
         var ordinary = SleepCandidateLedger(enrollment: UUID())
         try ordinary.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later)
-        #expect(ordinary.pending.isEmpty)
+        #expect(ordinary.pending.count == 1)
+        try ordinary.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later.addingTimeInterval(60))
+        #expect(ordinary.pending.count == 1)
         var history = SleepCandidateLedger(enrollment: UUID())
         try history.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later, boundedHistory: false)
         #expect(history.pending.count == 1)
@@ -401,6 +449,65 @@ struct SleepCandidateTests {
         }
         #expect(ledger.pending.count == SleepCandidateLedger.maximumPending)
         #expect(ledger.pending.last?.packet.body.range(of: Data("night-\(SleepCandidateLedger.maximumPending + 4)".utf8)) != nil)
+    }
+
+    @Test func queueBoundKeepsWithdrawalsAndForgetsEvictedNewNightsForReread() throws {
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        var observedAt = now.addingTimeInterval(200 * 86_400)
+        func tick() -> Date { observedAt.addTimeInterval(60); return observedAt }
+        func wide(_ rows: [SleepCandidateCapture.Sample]) -> SleepCandidateCapture {
+            .init(queryStart: now.addingTimeInterval(-40 * 86_400), queryEnd: now.addingTimeInterval(200 * 86_400), samples: rows)
+        }
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        ledger.initialReadComplete = true
+        let withdrawn = sample("withdrawn", .core, offset: -48, hours: 6, source: source)
+        try ledger.collect(capture([withdrawn]), revisionBound: true, observedAt: tick())
+        var deleted = capture([SleepCandidateCapture.Sample]())
+        deleted.confirmedDeletedIntervalIDs = ["withdrawn"]
+        try ledger.collect(deleted, revisionBound: true, observedAt: tick())
+        func withdrawals(_ ledger: SleepCandidateLedger) throws -> Int {
+            try ledger.pending.flatMap { try $0.packet.candidates() }.filter { $0.candidate.withdrawal != nil }.count
+        }
+        #expect(try withdrawals(ledger) == 1)
+        #expect(ledger.nights.isEmpty)
+
+        let rows = (0..<(SleepCandidateLedger.maximumPending + 5)).map {
+            sample("night-\($0)", .core, offset: Double($0) * 24, hours: 6, source: source)
+        }
+        var probe = SleepCandidateLedger(enrollment: UUID())
+        try probe.collect(wide([rows[0]]), revisionBound: true, observedAt: observedAt)
+        let evictedID = try #require(probe.nights.first?.input.candidate.id)
+        let withdrawnID = try #require(ledger.pending.first?.packet.candidates().first?.candidate.id)
+        for row in rows {
+            try ledger.collect(wide([row]), revisionBound: true, observedAt: tick())
+        }
+        #expect(ledger.pending.count == SleepCandidateLedger.maximumPending)
+        #expect(try withdrawals(ledger) == 1)
+        // The first revision of the withdrawn night stays: nothing could regenerate it.
+        #expect(try ledger.pending.flatMap { try $0.packet.candidates() }.filter { $0.candidate.id == withdrawnID }.count == 2)
+        #expect(!ledger.nights.contains { $0.input.candidate.id == evictedID })
+        #expect(!ledger.initialReadComplete)
+        #expect(ledger.pending.last?.packet.body.range(of: Data("night-\(SleepCandidateLedger.maximumPending + 4)".utf8)) != nil)
+
+        // The history read derives the evicted night again with the same identity.
+        try ledger.collect(wide([rows[0]]), revisionBound: true, observedAt: tick(), boundedHistory: false)
+        let reread = try #require(ledger.nights.first { $0.input.candidate.id == evictedID })
+        #expect(reread.input.candidate.revision == 1)
+    }
+
+    @Test func queueBoundDropsRevisionsOnlyAboveTheHardBound() throws {
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        var observedAt = now.addingTimeInterval(10 * 86_400)
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        let base = sample("base", .core, hours: 4, source: source)
+        let total = SleepCandidateLedger.maximumRetainedPending + 3
+        for revision in 0..<total {
+            observedAt.addTimeInterval(60)
+            let extra = sample("extra-\(revision)", .rem, offset: 4, hours: 1, source: source)
+            try ledger.collect(capture([base, extra]), revisionBound: true, observedAt: observedAt)
+        }
+        #expect(ledger.nights.first?.input.candidate.revision == total)
+        #expect(ledger.pending.count == SleepCandidateLedger.maximumRetainedPending)
     }
 
     @Test func missingWriterStateCannotBeRecreatedByAnExistingAuthorization() throws {
