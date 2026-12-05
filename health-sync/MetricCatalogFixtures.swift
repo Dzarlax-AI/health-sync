@@ -59,8 +59,15 @@ enum MetricCatalogFixtures {
             let base = name == "six_minute_walking_test_distance" ? 620.0 : 400.0
             return DataPoint(date: day, qty: base + Double(offset + 14), min: nil, max: nil)
         }
-        return MetricDataResponse(metric: name, bucket: "day", agg: ["active_energy", "step_count"].contains(name) ? "SUM" : "AVG",
-                                  points: points, bySource: nil, pointsBySource: nil)
+        let agg = ["active_energy", "step_count"].contains(name) ? "SUM" : "AVG"
+        // The fixture stands in for the server, so it also supplies the summary.
+        let values = points.map(\.qty)
+        let summary = values.isEmpty ? nil : MetricDataSummary(
+            last: values.last, avg: values.reduce(0, +) / Double(values.count),
+            min: values.min(), max: values.max(), points: values.count,
+            aggregation: agg, rule: "unweighted_mean_of_bucket_values")
+        return MetricDataResponse(metric: name, bucket: "day", agg: agg,
+                                  points: points, bySource: nil, pointsBySource: nil, summary: summary)
     }
 
     static func loadRange() async throws -> MetricDateRange {

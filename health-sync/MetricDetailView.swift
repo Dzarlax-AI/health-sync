@@ -181,7 +181,7 @@ struct MetricDetailView: View {
     // MARK: - Stats card
 
     private var statsCard: some View {
-        let stats = computeStats()
+        let stats = MetricStatsPresentation(summary: controller.summary, unit: displayUnit)
         return VStack(alignment: .leading, spacing: 0) {
             if let notice = unitMetadata.notice {
                 Text(verbatim: notice)
@@ -243,52 +243,6 @@ struct MetricDetailView: View {
     private func load() async {
         let window = selectedWindow
         await controller.load(metric: metric, window: window)
-    }
-
-    // MARK: - Stats
-
-    private struct Stats {
-        let last: String
-        let avg: String
-        let min: String
-        let max: String
-    }
-
-    private func computeStats() -> Stats {
-        guard !points.isEmpty else {
-            return Stats(last: "—", avg: "—", min: "—", max: "—")
-        }
-        let values = points.map(\.qty)
-        let sum = values.reduce(0, +)
-        let avg = sum / Double(values.count)
-        let mn = values.min() ?? 0
-        let mx = values.max() ?? 0
-        let last = points.last?.qty ?? 0
-        return Stats(
-            last: formatWithUnit(last),
-            avg:  formatWithUnit(avg),
-            min:  formatWithUnit(mn),
-            max:  formatWithUnit(mx)
-        )
-    }
-
-    /// Compact value formatter:
-    /// - Integers (e.g. step counts) → no decimals.
-    /// - Sub-100 floats → 1 decimal place.
-    /// - Larger floats → 0 decimals.
-    private func format(_ v: Double) -> String {
-        if v == v.rounded() && abs(v) < 1_000_000 {
-            return String(format: "%.0f", v)
-        }
-        if abs(v) < 100 {
-            return String(format: "%.1f", v)
-        }
-        return String(format: "%.0f", v)
-    }
-
-    private func formatWithUnit(_ value: Double) -> String {
-        let number = format(value)
-        return displayUnit.isEmpty ? number : "\(number) \(displayUnit)"
     }
 
     private var unitMetadata: MetricUnitMetadata {

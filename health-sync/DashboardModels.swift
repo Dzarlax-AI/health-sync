@@ -509,6 +509,63 @@ struct ReadinessPoint: Decodable, Sendable, Identifiable, Hashable {
     let score: Int
 }
 
+/// Score change across the returned readiness window (health_dashboard #338):
+/// last point minus first point, computed by the server.
+struct ReadinessChange: Decodable, Sendable, Hashable {
+    let fromDate: String?
+    let toDate: String?
+    let fromScore: Int?
+    let toScore: Int?
+    let delta: Int
+
+    enum CodingKeys: String, CodingKey {
+        case delta
+        case fromDate = "from_date"
+        case toDate = "to_date"
+        case fromScore = "from_score"
+        case toScore = "to_score"
+    }
+}
+
+// MARK: - Sleep nights (/api/sleep/nights)
+
+/// One wake date of the server's per-night sleep series. Hours follow the
+/// sleep_* metric convention; `efficiency` is the server's percent verdict and
+/// is absent when the night is not eligible. The app never derives it.
+struct SleepNight: Decodable, Sendable, Identifiable, Hashable {
+    var id: String { date }
+    let date: String
+    var asleepHours: Double? = nil
+    var awakeHours: Double? = nil
+    var deepHours: Double? = nil
+    var remHours: Double? = nil
+    var coreHours: Double? = nil
+    /// Coarse asleep time from sources without per-stage tracking (RingConn,
+    /// iPhone Sleep Schedule, older Apple Watch).
+    var unspecifiedHours: Double? = nil
+    var efficiency: Double? = nil
+    var efficiencyEligible: Bool? = nil
+    var efficiencyReason: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case date, efficiency
+        case asleepHours = "asleep_hours"
+        case awakeHours = "awake_hours"
+        case deepHours = "deep_hours"
+        case remHours = "rem_hours"
+        case coreHours = "core_hours"
+        case unspecifiedHours = "unspecified_hours"
+        case efficiencyEligible = "efficiency_eligible"
+        case efficiencyReason = "efficiency_reason"
+    }
+}
+
+struct SleepNightsResponse: Decodable, Sendable {
+    let from: String?
+    let to: String?
+    let nights: [SleepNight]
+}
+
 // MARK: - Lean dashboard (cards-only)
 
 struct DashboardResponse: Decodable, Sendable {
@@ -624,12 +681,27 @@ struct MetricDataResponse: Decodable, Sendable {
     let points: [DataPoint]?
     let bySource: Bool?
     let pointsBySource: [SourceDataPoints]?
+    /// Server-computed last/avg/min/max over `points` (health_dashboard #338).
+    /// Absent on older servers, for by-source responses and for empty ranges.
+    var summary: MetricDataSummary? = nil
 
     enum CodingKeys: String, CodingKey {
-        case metric, bucket, agg, points
+        case metric, bucket, agg, points, summary
         case bySource = "by_source"
         case pointsBySource = "points_by_source"
     }
+}
+
+/// `summary` of `/api/metrics/data`. Every value is the server's; the app only
+/// formats it. Fields stay optional so a partial object still decodes.
+struct MetricDataSummary: Decodable, Sendable, Hashable {
+    var last: Double?
+    var avg: Double?
+    var min: Double?
+    var max: Double?
+    var points: Int?
+    var aggregation: String?
+    var rule: String?
 }
 
 struct DataPoint: Decodable, Sendable, Hashable {
@@ -903,11 +975,76 @@ extension SectionResponse {
 /// `/api/readiness-history` wrapper; `points: null` decodes as an empty list.
 struct ReadinessHistoryResponse: Decodable, Sendable {
     let points: [ReadinessPoint]
+    /// Server-computed change across `points`; absent below two points and on
+    /// servers older than health_dashboard #338.
+    var change: ReadinessChange? = nil
 
-    enum CodingKeys: String, CodingKey { case points }
+    enum CodingKeys: String, CodingKey { case points, change }
+
+    init(points: [ReadinessPoint], change: ReadinessChange? = nil) {
+        self.points = points
+        self.change = change
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         points = try c.decodeLenientArray(ReadinessPoint.self, forKey: .points)
+        change = try? c.decodeIfPresent(ReadinessChange.self, forKey: .change)
+    }
+}
+
+extension MetricDataResponse {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        metric = try c.decode(String.self, forKey: .metric)
+        bucket = try c.decode(String.self, forKey: .bucket)
+        agg = try c.decode(String.self, forKey: .agg)
+        points = try c.decodeIfPresent([DataPoint].self, forKey: .points)
+        bySource = try c.decodeIfPresent(Bool.self, forKey: .bySource)
+        pointsBySource = try c.decodeIfPresent([SourceDataPoints].self, forKey: .pointsBySource)
+        // An additive field must never break the chart it describes.
+        summary = try? c.decodeIfPresent(MetricDataSummary.self, forKey: .summary)
+    }
+}
+
+extension MetricDataSummary {
+    enum CodingKeys: String, CodingKey { case last, avg, min, max, points, aggregation, rule }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        last = try? c.decodeIfPresent(Double.self, forKey: .last)
+        avg = try? c.decodeIfPresent(Double.self, forKey: .avg)
+        min = try? c.decodeIfPresent(Double.self, forKey: .min)
+        max = try? c.decodeIfPresent(Double.self, forKey: .max)
+        points = try? c.decodeIfPresent(Int.self, forKey: .points)
+        aggregation = try? c.decodeIfPresent(String.self, forKey: .aggregation)
+        rule = try? c.decodeIfPresent(String.self, forKey: .rule)
+    }
+}
+
+extension SleepNight {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(String.self, forKey: .date)
+        asleepHours = try? c.decodeIfPresent(Double.self, forKey: .asleepHours)
+        awakeHours = try? c.decodeIfPresent(Double.self, forKey: .awakeHours)
+        deepHours = try? c.decodeIfPresent(Double.self, forKey: .deepHours)
+        remHours = try? c.decodeIfPresent(Double.self, forKey: .remHours)
+        coreHours = try? c.decodeIfPresent(Double.self, forKey: .coreHours)
+        unspecifiedHours = try? c.decodeIfPresent(Double.self, forKey: .unspecifiedHours)
+        efficiency = try? c.decodeIfPresent(Double.self, forKey: .efficiency)
+        efficiencyEligible = try? c.decodeIfPresent(Bool.self, forKey: .efficiencyEligible)
+        efficiencyReason = try? c.decodeIfPresent(String.self, forKey: .efficiencyReason)
+    }
+}
+
+extension SleepNightsResponse {
+    enum CodingKeys: String, CodingKey { case from, to, nights }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        from = try? c.decodeIfPresent(String.self, forKey: .from)
+        to = try? c.decodeIfPresent(String.self, forKey: .to)
+        nights = try c.decodeLenientArray(SleepNight.self, forKey: .nights)
     }
 }
