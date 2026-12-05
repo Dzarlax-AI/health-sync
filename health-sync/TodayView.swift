@@ -9,7 +9,7 @@ struct TodayView: View {
     @State private var briefing: BriefingResponse?
     @State private var history: [ReadinessPoint] = []
     @State private var isLoading = false
-    @State private var loadError: String?
+    @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
     @State private var loadGeneration = UUID()
     @State private var aiBriefing = TodayAIBriefingController()
@@ -35,7 +35,7 @@ struct TodayView: View {
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
                             if let loadError, briefing != nil {
-                                SyncRefreshBanner(message: loadError, lastLoadedAt: lastLoadedAt) {
+                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                                 .frame(width: contentWidth)
@@ -226,7 +226,7 @@ struct TodayView: View {
             )
             .frame(width: width, alignment: .leading)
         } else if let loadError {
-            TodayEmptyState(message: LocalizedStringKey(loadError), isError: true)
+            DashboardErrorBlock(error: loadError) { Task { await load() } }
                 .frame(width: width)
         } else {
             TodayEmptyState(message: "No data yet. Pull to refresh.", isError: false)
@@ -260,6 +260,8 @@ struct TodayView: View {
         let requestGeneration = UUID()
         loadGeneration = requestGeneration
         isLoading = true
+        // Only the newest generation owns the spinner, including on early return.
+        defer { if requestGeneration == loadGeneration { isLoading = false } }
         loadError = nil
         async let briefingTask = ServerClient.shared.healthBriefing()
         async let historyTask = ServerClient.shared.readinessHistory(days: 30)
@@ -273,12 +275,9 @@ struct TodayView: View {
             self.history = loadedHistory
             self.lastLoadedAt = Date()
         } catch {
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.loadError = error.localizedDescription
-        }
-
-        if requestGeneration == loadGeneration {
-            isLoading = false
+            guard !Task.isCancelled, requestGeneration == loadGeneration,
+                  let mapped = DashboardError.make(error) else { return }
+            self.loadError = mapped
         }
     }
 

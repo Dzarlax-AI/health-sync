@@ -45,6 +45,8 @@ struct TodayPageHeader: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                     .accessibilityLabel(
                         inboxUnreadCount > 0
                             ? Text("Inbox, \(inboxUnreadCount) unread")
@@ -1383,23 +1385,6 @@ private func todayStressFlagStyle(_ key: String) -> TodayStressFlagStyle {
         return .init(foreground: .dsHorizonTextSecondary, background: Color.clear, isDashed: true)
     default:
         return .init(foreground: .dsHorizonTextSecondary, background: Color.dsHorizonSurfaceTint.opacity(0.6), isDashed: false)
-    }
-}
-
-private func todayReadinessDisplay(_ briefing: BriefingResponse, score: Int) -> Text {
-    if let label = briefing.readinessTodayLabel ?? briefing.readinessLabel, !label.isEmpty {
-        return Text(verbatim: label)
-    }
-    switch briefing.readinessTodayBand ?? briefing.readinessBand {
-    case "optimal":   return Text("Optimal")
-    case "good":      return Text("Good")
-    case "fair":      return Text("Fair")
-    case "low":       return Text("Low")
-    case nil, .some(_):
-        if score >= 70 { return Text("Good") }
-        if score >= 40 { return Text("Fair") }
-        if score > 0 { return Text("Low") }
-        return Text("")
     }
 }
 

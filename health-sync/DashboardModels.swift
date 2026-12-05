@@ -837,3 +837,77 @@ struct EnergyHistoryPoint: Decodable, Sendable, Identifiable {
         case currentEOD = "current_eod"
     }
 }
+
+// MARK: - Lenient array decoding
+
+extension KeyedDecodingContainer {
+    /// The server's OpenAPI marks several lists nullable (Go nil slices
+    /// encode as `null`). A missing key or `null` decodes as an empty list;
+    /// a present but malformed list still throws.
+    func decodeLenientArray<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> [T] {
+        try decodeIfPresent([T].self, forKey: key) ?? []
+    }
+}
+
+// Declared in extensions so the memberwise initialisers stay available.
+extension TodayInsight {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decode(String.self, forKey: .state)
+        title = try c.decode(String.self, forKey: .title)
+        observation = try c.decode(String.self, forKey: .observation)
+        meaning = try c.decode(String.self, forKey: .meaning)
+        nextStep = try c.decodeIfPresent(TodayInsightAction.self, forKey: .nextStep)
+        evidenceIDs = try c.decodeLenientArray(String.self, forKey: .evidenceIDs)
+        fallback = try c.decode(Bool.self, forKey: .fallback)
+    }
+}
+
+extension TodayInsightChange {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        domain = try c.decode(String.self, forKey: .domain)
+        severity = try c.decode(String.self, forKey: .severity)
+        title = try c.decode(String.self, forKey: .title)
+        detail = try c.decode(String.self, forKey: .detail)
+        evidenceIDs = try c.decodeLenientArray(String.self, forKey: .evidenceIDs)
+        destination = try c.decode(TodayInsightDestination.self, forKey: .destination)
+    }
+}
+
+extension SourceDataPoints {
+    enum CodingKeys: String, CodingKey { case source, points }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try c.decode(String.self, forKey: .source)
+        points = try c.decodeLenientArray(DataPoint.self, forKey: .points)
+    }
+}
+
+extension SectionResponse {
+    enum CodingKeys: String, CodingKey { case key, title, summary, details, charts, explains }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        title = try c.decode(String.self, forKey: .title)
+        summary = try c.decode(String.self, forKey: .summary)
+        details = try c.decodeLenientArray(SectionDetail.self, forKey: .details)
+        charts = try c.decodeLenientArray(SectionChart.self, forKey: .charts)
+        explains = try c.decodeLenientArray(SectionExplain.self, forKey: .explains)
+    }
+}
+
+/// `/api/readiness-history` wrapper; `points: null` decodes as an empty list.
+struct ReadinessHistoryResponse: Decodable, Sendable {
+    let points: [ReadinessPoint]
+
+    enum CodingKeys: String, CodingKey { case points }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        points = try c.decodeLenientArray(ReadinessPoint.self, forKey: .points)
+    }
+}

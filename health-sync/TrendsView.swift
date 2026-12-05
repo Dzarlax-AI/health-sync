@@ -6,7 +6,7 @@ struct TrendsView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 42
     @State private var history: [ReadinessPoint] = []
     @State private var days: Int = 30
-    @State private var loadError: String?
+    @State private var loadError: DashboardError?
     @State private var isLoading = false
     @State private var currentBriefing: BriefingResponse?
     @State private var loadGeneration = UUID()
@@ -55,10 +55,7 @@ struct TrendsView: View {
             if isLoading && history.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 160)
             } else if let err = loadError {
-                Text(LocalizedStringKey(err))
-                    .font(.dsBodySm)
-                    .foregroundStyle(Color.dsDanger)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+                DashboardErrorBlock(error: err, minHeight: 160) { Task { await load() } }
             } else if history.isEmpty {
                 Text("No readiness data yet.")
                     .font(.dsBodySm)
@@ -311,8 +308,12 @@ struct TrendsView: View {
             self.history = history
             currentBriefing = briefing
         } catch {
-            guard requestGeneration == loadGeneration else { return }
-            loadError = error.localizedDescription
+            // A superseded or cancelled load is not a failure.
+            // Fall through so `isLoading` is still reset for this generation.
+            if requestGeneration == loadGeneration, !Task.isCancelled,
+               let mapped = DashboardError.make(error) {
+                loadError = mapped
+            }
         }
         if let s = try? await ServerClient.shared.sections() {
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }

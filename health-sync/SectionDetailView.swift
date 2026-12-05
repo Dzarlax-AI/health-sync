@@ -28,7 +28,9 @@ struct SectionDetailView: View {
     @State private var sleepNights: [SleepNight] = []
     @State private var days: Int = 30
     @State private var isLoading = false
-    @State private var loadError: String?
+    @State private var loadError: DashboardError?
+    @State private var chartError: DashboardError?
+    @State private var lastLoadedAt: Date?
     @State private var chartLoadGeneration = UUID()
 
     var body: some View {
@@ -42,6 +44,10 @@ struct SectionDetailView: View {
                 } else if let err = loadError, section == nil {
                     errorBlock(err)
                 } else if let s = section {
+                    if let loadError {
+                        SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
+                                          lastLoadedAt: lastLoadedAt) { Task { await load() } }
+                    }
                     sectionHero(s)
                     let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
                     if !details.isEmpty { kpiBlock(Array(details.prefix(2))) }
@@ -53,8 +59,14 @@ struct SectionDetailView: View {
                     }
                     if details.count > 2 { kpiBlock(Array(details.dropFirst(2))) }
                     if !s.charts.isEmpty { sectionRangePicker }
-                    ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
-                        chartBlock(chart)
+                    if let chartError, !isLoading {
+                        DashboardErrorBlock(error: chartError, minHeight: 160) {
+                            Task { await loadChartsForSelectedRange() }
+                        }
+                    } else {
+                        ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
+                            chartBlock(chart)
+                        }
                     }
                 }
                 if let section, !section.explains.isEmpty { explainsBlock(section.explains) }
@@ -332,17 +344,8 @@ struct SectionDetailView: View {
         }
     }
 
-    private func errorBlock(_ err: String) -> some View {
-        VStack(spacing: .dsSpacingSm) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 40))
-                .foregroundStyle(Color.dsDanger)
-            Text(LocalizedStringKey(err))
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsDanger)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 240)
+    private func errorBlock(_ err: DashboardError) -> some View {
+        DashboardErrorBlock(error: err) { Task { await load() } }
     }
 
     // MARK: - Load
@@ -351,21 +354,25 @@ struct SectionDetailView: View {
         let requestGeneration = UUID()
         chartLoadGeneration = requestGeneration
         isLoading = true
+        // Only the newest generation owns the spinner, including on early return.
+        defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
         loadError = nil
+        chartError = nil
         async let overview: Void = loadRecoveryOverview(generation: requestGeneration)
         do {
             let s = try await ServerClient.shared.section(sectionKey)
             guard !Task.isCancelled, requestGeneration == chartLoadGeneration else { return }
             self.section = s
+            lastLoadedAt = Date()
             await loadCharts(for: s, days: days, generation: requestGeneration)
         } catch {
-            guard requestGeneration == chartLoadGeneration else { return }
-            loadError = error.localizedDescription
+            // Cancelled loads are ignored; the spinner is reset below.
+            if requestGeneration == chartLoadGeneration, !Task.isCancelled,
+               let mapped = DashboardError.make(error) {
+                loadError = mapped
+            }
         }
         await overview
-        if requestGeneration == chartLoadGeneration {
-            isLoading = false
-        }
     }
 
     private func loadRecoveryOverview(generation: UUID) async {
@@ -380,13 +387,12 @@ struct SectionDetailView: View {
         let requestGeneration = UUID()
         chartLoadGeneration = requestGeneration
         isLoading = true
+        defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
+        chartError = nil
         pointsByChart = [:]
         sleepNights = []
         readinessHistory = []
         await loadCharts(for: section, days: days, generation: requestGeneration)
-        if requestGeneration == chartLoadGeneration {
-            isLoading = false
-        }
     }
 
     /// Sum type for the chart-data fetcher results. Sendable so it travels
@@ -395,6 +401,8 @@ struct SectionDetailView: View {
         case readiness([ReadinessPoint])
         case sleepStages([SleepNight])
         case metric(SectionChart, [DataPoint])
+        /// A failed request; nil error means it was cancelled and is ignored.
+        case failed(DashboardError?)
     }
 
     private struct SleepStageChartPoint: Identifiable {
@@ -415,20 +423,24 @@ struct SectionDetailView: View {
             for chart in s.charts {
                 if chart.virtual == true {
                     group.addTask {
-                        let pts = (try? await ServerClient.shared.readinessHistory(days: days)) ?? []
-                        return .readiness(pts)
+                        do { return .readiness(try await ServerClient.shared.readinessHistory(days: days)) }
+                        catch { return .failed(DashboardError.make(error)) }
                     }
                 } else if chart.stacked == true {
                     group.addTask {
-                        let nights = (try? await SleepNight.loadDaily(from: from, to: to)) ?? []
-                        return .sleepStages(nights)
+                        do { return .sleepStages(try await SleepNight.loadDaily(from: from, to: to)) }
+                        catch { return .failed(DashboardError.make(error)) }
                     }
                 } else if let metric = chart.metric {
                     group.addTask {
-                        let resp = try? await ServerClient.shared.metricData(
-                            name: metric, from: from, to: to, bucket: "day", aggregation: chart.agg
-                        )
-                        return .metric(chart, resp?.points ?? [])
+                        do {
+                            let resp = try await ServerClient.shared.metricData(
+                                name: metric, from: from, to: to, bucket: "day", aggregation: chart.agg
+                            )
+                            return .metric(chart, resp.points ?? [])
+                        } catch {
+                            return .failed(DashboardError.make(error))
+                        }
                     }
                 } else {
                     group.addTask { nil }
@@ -443,6 +455,7 @@ struct SectionDetailView: View {
                 case .readiness(let pts):           readinessHistory = pts
                 case .sleepStages(let nights):      sleepNights = nights
                 case .metric(let chart, let pts):   pointsByChart[chart] = pts
+                case .failed(let error):            if let error { chartError = error }
                 case .none:                         break
                 }
             }
