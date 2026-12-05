@@ -53,6 +53,24 @@ final class SyncEngine {
     private let legacyDateKey = "health-sync.last-sync-date"
     private let migrationKey = "health-sync.sync-state.legacy-migrated.v1"
     private let metricsOverlap: TimeInterval = 24 * 60 * 60
+    /// Observer-driven syncs after a clean sync this recent are skipped. The
+    /// 24-hour overlap of the next pass picks up what arrived meanwhile.
+    static let observerThrottle: TimeInterval = 10 * 60
+    /// The shortest retry delay after the server rejected or did not confirm
+    /// an upload during automatic syncs.
+    static let rejectedRetryFloor: TimeInterval = 60 * 60
+
+    private func recentlySynced(_ config: SyncConfiguration) -> Bool {
+        guard let current = (state?.fingerprint == config.fingerprint ? state : nil)
+                ?? (try? stateStore.load(fingerprint: config.fingerprint)),
+              current.fullResyncStart == nil,
+              current.metrics.failure == nil, current.metrics.pendingSince == nil,
+              current.workouts.failure == nil, current.workouts.pendingSince == nil,
+              current.followUpMetricsSince == nil, current.followUpWorkoutsSince == nil,
+              let last = later(current.metrics.acceptedAt, current.metrics.scannedThrough) else { return false }
+        let age = clock().timeIntervalSince(last)
+        return age >= 0 && age < Self.observerThrottle
+    }
     private let initialSleepHistoryDays = 90
 
     var isBuildingInitialSleepHistory: Bool {
@@ -173,10 +191,14 @@ final class SyncEngine {
         }
         if let task {
             guard activeFingerprint == config.fingerprint else { return configurationFailure() }
+            // HealthKit observers fire in bursts (steps, heart rate, energy,
+            // sleep). Join the running pass instead of queueing another one.
+            if reason == .observer { return await waitForSyncTask(task) }
             do { try scheduleFollowUp(config) }
             catch { return stateFailureOutcome() }
             return await waitForSyncTask(task)
         }
+        if reason == .observer, recentlySynced(config) { return .acceptedNoData }
         do {
             var loaded = try loadState(config)
             loaded.requestedGeneration += 1
@@ -226,7 +248,10 @@ final class SyncEngine {
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
         do {
             var loaded = try loadState(config)
-            let start = interval.start
+            // A daily or unlock resync covers a fixed window. Extend it back to
+            // the regular cursor so an older gap (server or background silent
+            // longer than the window) is uploaded instead of being cleared.
+            let start = min(interval.start, metricsSince(loaded, clock()))
             loaded.metrics.pendingSince = earlier(loaded.metrics.pendingSince, start)
             loaded.fullResyncStart = earlier(loaded.fullResyncStart, start)
             loaded.fullResyncEnd = max(loaded.fullResyncEnd ?? interval.end, interval.end)
@@ -407,7 +432,7 @@ final class SyncEngine {
         guard var current = state, current.fingerprint == config.fingerprint else { return .deferred(configurationFailureValue) }
         if !reason.bypassesRetryDelay,
            let failure = current.metrics.failure,
-           failure.code == .configuration || failure.code == .authorization || failure.code == .rejectedAck || failure.code == .partialAck { return .deferred(failure) }
+           failure.code == .configuration || failure.code == .authorization || failure.code == .partialAck { return .deferred(failure) }
         if let retry = current.metrics.retryAt, retry > clock(), !reason.bypassesRetryDelay { return .deferred(current.metrics.failure ?? retryFailure) }
         if let start = current.fullResyncStart, let end = current.fullResyncEnd {
             return await sendFullResyncMetrics(config, start, min(end, clock()), reason, current.fullResyncRevision)
@@ -483,7 +508,7 @@ final class SyncEngine {
         guard var current = state, current.fingerprint == config.fingerprint else { return .deferred(configurationFailureValue) }
         if !reason.bypassesRetryDelay,
            let failure = current.workouts.failure,
-           failure.code == .configuration || failure.code == .authorization || failure.code == .rejectedAck || failure.code == .partialAck { return .deferred(failure) }
+           failure.code == .configuration || failure.code == .authorization || failure.code == .partialAck { return .deferred(failure) }
         if let retry = current.workouts.retryAt, retry > clock(), !reason.bypassesRetryDelay { return .deferred(current.workouts.failure ?? retryFailure) }
         let since = activeWorkoutsSince ?? workoutsSince(current, cutoff)
         current.workouts.pendingSince = earlier(current.workouts.pendingSince, since)
@@ -528,6 +553,11 @@ final class SyncEngine {
         value.pendingSince = earlier(value.pendingSince, since); value.failure = valueFailure
         if valueFailure.code == .transport {
             value.retryAttempt += 1; value.retryAt = retryDate(value.retryAttempt, error)
+        } else if valueFailure.code == .rejectedAck {
+            // A non-JSON 2xx (captive portal, CDN page) or a 4xx during a deploy
+            // must not stop background sync until a manual tap. Retry slowly.
+            value.retryAttempt += 1
+            value.retryAt = max(retryDate(value.retryAttempt, error), clock().addingTimeInterval(Self.rejectedRetryFloor))
         } else { value.retryAt = nil }
         value.lastAttemptStatus = value.retryAt == nil ? .error : .retryPending
         if channel == .metrics { updated.metrics = value } else { updated.workouts = value }
@@ -717,7 +747,16 @@ final class SyncEngine {
     private var stateFailureValue: SyncFailure { .init(code: .statePersistence, message: "Unable to save sync state") }
     private var cancelledFailure: SyncFailure { .init(code: .cancelled, message: "Sync was cancelled") }
     private var retryFailure: SyncFailure { .init(code: .transport, message: "Retry scheduled") }
-    private func cancelled(_ config: SyncConfiguration) async -> SyncOutcome { if var state, isCurrent(config) { state.metrics.failure = cancelledFailure; state.workouts.failure = cancelledFailure; _ = save(state, config) }; return .cancelled }
+    private func cancelled(_ config: SyncConfiguration) async -> SyncOutcome {
+        if var state, isCurrent(config) {
+            // Keep a more specific failure: an expiry must not lift a block or
+            // a retry delay that the server's answer established.
+            if state.metrics.failure == nil || state.metrics.failure?.code == .cancelled { state.metrics.failure = cancelledFailure }
+            if state.workouts.failure == nil || state.workouts.failure?.code == .cancelled { state.workouts.failure = cancelledFailure }
+            _ = save(state, config)
+        }
+        return .cancelled
+    }
 
     private func publish(_ config: SyncConfiguration, _ state: SyncPersistedState) {
         if let failure = transientPersistenceFailure {
