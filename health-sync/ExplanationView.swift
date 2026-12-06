@@ -392,7 +392,9 @@ struct SleepExplanationEntry: View {
     @State private var key: String?
 
     var body: some View {
-        Group {
+        // A stack, not a Group: an empty Group has no lifecycle of its own,
+        // so the `.task` below would never run and "Why?" never appeared.
+        VStack(spacing: 0) {
             if let key, !key.isEmpty {
                 HStack {
                     Spacer(minLength: 0)

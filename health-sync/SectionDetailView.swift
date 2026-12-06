@@ -40,7 +40,7 @@ struct SectionDetailView: View {
                     DomainPageHeader(title: pageTitle).domainHero(appearance)
                 }
                 if isLoading && section == nil {
-                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 200)
+                    DashboardLoadingBlock(minHeight: 200)
                 } else if let err = loadError, section == nil {
                     errorBlock(err)
                 } else if let s = section {
@@ -156,11 +156,11 @@ struct SectionDetailView: View {
 
             Group {
                 if c.virtual == true {
-                    readinessChartView(title: c.label, unit: c.unit, color: parseColor(c.color))
+                    readinessChartView(title: c.label, unit: c.unit, color: chartColor(c))
                 } else if c.stacked == true {
                     sleepStagesChartView(title: c.label, unit: c.unit)
                 } else if let metric = c.metric {
-                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], color: parseColor(c.color), isBar: c.type == "bar")
+                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], color: chartColor(c), isBar: c.type == "bar")
                 }
             }
             .accessibilityIdentifier("section-chart-\(c.metric ?? (c.stacked == true ? "sleep-stages" : "readiness"))")
@@ -222,7 +222,7 @@ struct SectionDetailView: View {
                 "Deep":   Color.dsSleep,
                 "Core":   Color.dsSleepStageCore,
                 "REM":    Color.dsCardio,
-                "Asleep": Color.dsSleepUnspecified,
+                SleepNight.unspecifiedStage: Color.dsSleepUnspecified,
                 "Awake":  Color.dsSleepStageAwake,
             ])
             .chartLegend(.hidden)
@@ -242,7 +242,7 @@ struct SectionDetailView: View {
                 isContinuous: false,
                 latestDescription: latestNightDescription(points)
             ))
-            SleepStageLegend(hasUnspecified: points.contains { $0.stage == "Asleep" && $0.hours > 0 })
+            SleepStageLegend(hasUnspecified: points.contains { $0.stage == SleepNight.unspecifiedStage && $0.hours > 0 })
         }
     }
 
@@ -334,7 +334,7 @@ struct SectionDetailView: View {
         var out: [SleepStageChartPoint] = []
         for n in sleepNights {
             guard let date = Self.chartDate(n.date) else { continue }
-            // Same stack as SleepView, including the coarse "Asleep" band
+            // Same stack as SleepView, including the coarse unspecified band
             // (Codex review on PR #11); stages the server omits are skipped.
             for segment in n.stageSegments {
                 out.append(SleepStageChartPoint(id: "\(n.date)-\(segment.stage)", date: date, stage: segment.stage, hours: segment.hours))
@@ -437,10 +437,8 @@ struct SectionDetailView: View {
 
     /// A slower chart must not delay its siblings or overwrite a newer period.
     private func loadCharts(for s: SectionResponse, days: Int, generation: UUID) async {
-        let cal = Calendar(identifier: .gregorian)
-        let now = Date.now
-        let to = isoDate(now)
-        let from = isoDate(cal.date(byAdding: .day, value: -(days - 1), to: now) ?? now)
+        let window = MetricDateWindow.endingToday(days: days)
+        let from = window.from, to = window.to
 
         await withTaskGroup(of: ChartChunk?.self) { group in
             for chart in s.charts {
@@ -496,36 +494,54 @@ struct SectionDetailView: View {
         try? Date(raw, strategy: .iso8601.year().month().day())
     }
 
-    private func trendColor(_ trend: String?) -> Color {
-        switch trend {
-        case "up", "positive": return .dsGood
-        case "down", "negative": return .dsDanger
-        case "stable": return .dsHorizonTextSecondary
-        default: return .dsHorizonTextSecondary
+    /// Chart colour as a dynamic DS token (CO-8): never raw server sRGB.
+    private func chartColor(_ chart: SectionChart) -> Color {
+        DashboardChartColor.resolve(token: chart.colorToken, hex: chart.color) ?? appearance.accent
+    }
+}
+
+/// Maps a section chart's colour to a `Color.ds*` token so charts follow the
+/// design system and switch with dark mode. A semantic `color_token` from the
+/// server wins; otherwise the hex values the server ships today map to their
+/// token. Anything else returns nil and the caller uses the domain accent.
+enum DashboardChartColor {
+    enum Token: String, CaseIterable {
+        case heart, cardio, activity, sleep, readiness, warn, good, danger
+    }
+
+    static func token(semantic: String?, hex: String?) -> Token? {
+        if let semantic = semantic?.lowercased(), let token = Token(rawValue: semantic) { return token }
+        guard let hex = hex?.lowercased() else { return nil }
+        return hexTokens[hex]
+    }
+
+    static func resolve(token semantic: String?, hex: String?) -> Color? {
+        token(semantic: semantic, hex: hex).map(color(for:))
+    }
+
+    static func color(for token: Token) -> Color {
+        switch token {
+        case .heart: return .dsHeart
+        case .cardio: return .dsCardio
+        case .activity: return .dsActivity
+        case .sleep: return .dsSleep
+        case .readiness: return .dsReadiness
+        case .warn: return .dsWarn
+        case .good: return .dsGood
+        case .danger: return .dsDanger
         }
     }
 
-    /// Parse "#rrggbb" hex from server. Falls back to the domain accent.
-    private func parseColor(_ hex: String?) -> Color {
-        guard let hex, hex.hasPrefix("#"), hex.count == 7 else { return appearance.accent }
-        let scanner = Scanner(string: String(hex.dropFirst()))
-        var rgb: UInt64 = 0
-        guard scanner.scanHexInt64(&rgb) else { return appearance.accent }
-        return Color(
-            .sRGB,
-            red:   Double((rgb >> 16) & 0xff) / 255,
-            green: Double((rgb >> 8)  & 0xff) / 255,
-            blue:  Double(rgb         & 0xff) / 255,
-            opacity: 1
-        )
-    }
-
-    private func isoDate(_ date: Date) -> String {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = .current
-        let c = cal.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
+    /// Light and dark hex values of `internal/ui/sections.go` and the web
+    /// palette, mapped to the nearest token by hue.
+    private static let hexTokens: [String: Token] = [
+        "#e11d48": .heart, "#fb7185": .heart,
+        "#f97316": .warn, "#fb923c": .warn, "#d97706": .warn, "#fbbf24": .warn,
+        "#0ea5e9": .cardio, "#38bdf8": .cardio, "#06b6d4": .cardio, "#22d3ee": .cardio,
+        "#2563eb": .cardio, "#60a5fa": .cardio, "#0284c7": .cardio,
+        "#059669": .activity, "#34d399": .activity, "#10b981": .activity,
+        "#7c3aed": .sleep, "#a78bfa": .sleep, "#8b5cf6": .sleep,
+    ]
 }
 
 private struct RecoveryInsightLifecycle: ViewModifier {

@@ -259,54 +259,6 @@ private struct TodayInsightDomainLink: View {
     }
 }
 
-private struct TodayReadinessRing: View {
-    let score: Int
-    let label: Text
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.dsHorizonGaugeCenter)
-                .shadow(color: Color.dsElevatedShadow.opacity(0.08), radius: 14, y: 7)
-            Circle()
-                .stroke(Color.dsHorizonGaugeTrack, lineWidth: 18)
-                .padding(9)
-            Circle()
-                .trim(from: 0, to: readinessProgress)
-                .stroke(
-                    AngularGradient(
-                        colors: [Color.dsHorizonAccent.opacity(0.62), Color.dsHorizonAccent],
-                        center: .center
-                    ),
-                    style: StrokeStyle(lineWidth: 18, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .padding(9)
-
-            VStack(spacing: .dsSpacingXs) {
-                Text(score > 0 ? "\(score)" : "--")
-                    .font(.system(size: 48, weight: .semibold, design: .rounded))
-                    .minimumScaleFactor(0.72)
-                    .lineLimit(1)
-                    .foregroundStyle(Color.dsHorizonAccent)
-                Text("Readiness")
-                    .font(.dsCaption.weight(.semibold))
-                    .foregroundStyle(Color.dsHorizonText)
-                label
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-            }
-        }
-        .frame(width: 164, height: 164)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Readiness today")
-        .accessibilityValue(score > 0 ? "\(score)" : "No score")
-    }
-    private var readinessProgress: CGFloat {
-        CGFloat(max(0, min(100, score))) / 100
-    }
-}
-
 private struct TodayHeaderSyncButton: View {
     let status: SyncStatus
     let action: () -> Void
@@ -338,8 +290,9 @@ private struct TodayHeaderSyncButton: View {
 
     private var icon: String {
         switch status {
-        case .accepted: return "checkmark"
-        case .error: return "arrow.trianglehead.2.clockwise"
+        case .accepted, .noData: return "checkmark"
+        case .notConfigured: return "server.rack"
+        case .disabled: return "pause.circle"
         default: return "arrow.trianglehead.2.clockwise"
         }
     }
@@ -361,139 +314,15 @@ private struct TodayHeaderSyncButton: View {
         case .partial: return "Partially accepted"
         case .retryPending: return "Waiting to retry"
         case .notConfigured: return "Connect server"
-        case .noData: return "No available data"
+        // The pill reports the HealthKit upload, not the dashboard data:
+        // "nothing new to send" must not read as "the dashboard is empty".
+        case .noData: return "No new Health data"
         case .disabled: return "Sync disabled"
         }
     }
 
     private var backgroundTint: Color {
         status == .error ? .dsDangerBg.opacity(0.92) : .dsHorizonSurface
-    }
-}
-
-private struct TodayEnergyPill: View {
-    let energyBank: EnergyBank
-
-    private var tint: Color { todayVerdictColor(energyBank.actionVerdict) }
-
-    private var batterySymbol: String {
-        let ratio = Double(energyBank.current) / Double(max(energyBank.capacity, 1))
-        switch ratio {
-        case ..<0.13: return "battery.0percent"
-        case ..<0.38: return "battery.25percent"
-        case ..<0.63: return "battery.50percent"
-        case ..<0.88: return "battery.75percent"
-        default: return "battery.100percent"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: .dsSpacingSm) {
-            Image(systemName: batterySymbol)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Energy")
-                    .font(.dsCaption.weight(.semibold))
-                    .foregroundStyle(Color.dsHorizonText)
-                Text("\(energyBank.current) / \(energyBank.capacity)")
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .monospacedDigit()
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.dsHorizonSurface.opacity(0.72), in: Capsule())
-        .overlay(Capsule().stroke(Color.dsHorizonBorder, lineWidth: 1))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Energy")
-        .accessibilityValue("\(energyBank.current) of \(energyBank.capacity)")
-    }
-}
-
-private struct TodayHeroSupportingValues: View {
-    let cards: [MetricCard]
-    @Binding var selection: TabSelection
-
-    var body: some View {
-        HStack(alignment: .top, spacing: .dsSpacingSm) {
-            ForEach(cards) { card in
-                metricDestination(for: card) {
-                    TodaySupportingMetricContent(card: card, symbol: symbol(for: card), color: iconColor(for: card))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func metricDestination<Label: View>(for card: MetricCard, @ViewBuilder label: () -> Label) -> some View {
-        // The server's primary duration card is `night_sleep_total`, while
-        // stages use `sleep_*`. Both are a single Sleep destination, never a
-        // generic metric-detail screen.
-        if card.metric.localizedCaseInsensitiveContains("sleep") {
-            Button { selection = .sleep } label: { label() }
-        } else {
-            NavigationLink(destination: MetricDetailView(metric: card.metric, displayName: card.name)) {
-                label()
-            }
-        }
-    }
-
-    private func symbol(for card: MetricCard) -> String {
-        let value = "\(card.metric) \(card.name)".lowercased()
-        if value.contains("sleep") { return "moon.stars.fill" }
-        if value.contains("heart") || value.contains("pulse") || value.contains("hrv") { return "heart.text.square.fill" }
-        return "waveform.path.ecg"
-    }
-
-    private func iconColor(for card: MetricCard) -> Color {
-        symbol(for: card) == "moon.stars.fill" ? .dsSleep : .dsGood
-    }
-}
-
-private struct TodaySupportingMetricContent: View {
-    let card: MetricCard
-    let symbol: String
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: .dsSpacingSm) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 30, height: 30)
-                    .background(color.opacity(0.12), in: Circle())
-                Text(card.name)
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .lineLimit(1)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(card.value)
-                    .font(.system(size: 25, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.dsHorizonText)
-                    .minimumScaleFactor(0.78)
-                    .lineLimit(1)
-                Text(card.unit)
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .lineLimit(1)
-            }
-            if let trend = card.trend7dLabel, !trend.isEmpty {
-                Text(trend)
-                    .font(.dsCaption.weight(.medium))
-                    .foregroundStyle(todayTrendColor(card.trend7dStatus))
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.dsSpacing)
-        .todayMetricSurface()
     }
 }
 
@@ -655,12 +484,6 @@ private struct TodayFocusSurface: ViewModifier {
     }
 }
 
-private struct TodayMetricSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        content.horizonSurface(cornerRadius: 22)
-    }
-}
-
 private struct TodayRecommendationSurface: ViewModifier {
     func body(content: Content) -> some View {
         content.horizonSurface(cornerRadius: 18)
@@ -669,7 +492,6 @@ private struct TodayRecommendationSurface: ViewModifier {
 
 private extension View {
     func todayFocusSurface() -> some View { modifier(TodayFocusSurface()) }
-    func todayMetricSurface() -> some View { modifier(TodayMetricSurface()) }
     func todayRecommendationSurface() -> some View { modifier(TodayRecommendationSurface()) }
 }
 
@@ -1017,7 +839,9 @@ private struct TodayAIInsightExpanded: View {
 
     private var hasDetails: Bool {
         let visibleSections = [recommendation, recovery, sleep, yesterday].filter { !$0.isEmpty }
-        return visibleSections.count > 1 || (!sections.fallback.isEmpty && sections.fallback != primaryText)
+        // The preview is cut at two lines; a legacy fallback may hold the
+        // whole joined insight, so it always opens the detail page.
+        return visibleSections.count > 1 || !sections.fallback.isEmpty
     }
 
     private var topicChips: [TodayAIChip] {
@@ -1193,7 +1017,12 @@ private struct TodayAIInsightReason: View {
     }
 }
 
-private struct TodayAISections {
+/// Blocks of the legacy AI briefing as the server sends them (structured
+/// `sleep` / `yesterday` / `recovery` / `recommendation` fields, health_dashboard
+/// #86). The client no longer splits the joined `insight` text by headings:
+/// when no structured field is present, `insight` is shown verbatim as one
+/// fallback block.
+struct TodayAISections {
     let sleep: String
     let yesterday: String
     let recovery: String
@@ -1209,54 +1038,16 @@ private struct TodayAISections {
             fallback = previous.text
             return
         }
-        let parsed = Self.parseLegacyInsight(response.insight)
-        sleep = Self.cleaned(response.sleep) ?? parsed["SLEEP"] ?? ""
-        yesterday = Self.cleaned(response.yesterday) ?? parsed["YESTERDAY"] ?? ""
-        recovery = Self.cleaned(response.recovery) ?? parsed["RECOVERY"] ?? ""
-        recommendation = Self.cleaned(response.recommendation) ?? parsed["RECOMMENDATION"] ?? ""
-
-        if parsed.isEmpty {
-            fallback = Self.stripKnownHeading(response.insight)
-        } else {
-            fallback = ""
-        }
+        sleep = Self.cleaned(response.sleep)
+        yesterday = Self.cleaned(response.yesterday)
+        recovery = Self.cleaned(response.recovery)
+        recommendation = Self.cleaned(response.recommendation)
+        let hasStructured = !(sleep.isEmpty && yesterday.isEmpty && recovery.isEmpty && recommendation.isEmpty)
+        fallback = hasStructured ? "" : Self.cleaned(response.insight)
     }
 
-    private static func cleaned(_ value: String?) -> String? {
-        guard let cleaned = value?.trimmingCharacters(in: .whitespacesAndNewlines), !cleaned.isEmpty else {
-            return nil
-        }
-        return stripKnownHeading(cleaned)
-    }
-
-    private static func parseLegacyInsight(_ insight: String) -> [String: String] {
-        let knownHeadings = Set(["SLEEP", "YESTERDAY", "RECOVERY", "RECOMMENDATION"])
-        var sections: [String: [String]] = [:]
-        var currentHeading: String?
-
-        for rawLine in insight.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            let upper = line.uppercased()
-            if knownHeadings.contains(upper) {
-                currentHeading = upper
-            } else if !line.isEmpty, let currentHeading {
-                sections[currentHeading, default: []].append(line)
-            }
-        }
-
-        return sections.mapValues { lines in
-            lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    private static func stripKnownHeading(_ text: String) -> String {
-        let knownHeadings = Set(["SLEEP", "YESTERDAY", "RECOVERY", "RECOMMENDATION"])
-        var lines = text.components(separatedBy: .newlines)
-        while let first = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines),
-              knownHeadings.contains(first.uppercased()) {
-            lines.removeFirst()
-        }
-        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func cleaned(_ value: String?) -> String {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 }
 
@@ -1366,25 +1157,6 @@ private struct TodayOverviewSectionRow: View {
     }
 }
 
-struct TodayEmptyState: View {
-    let message: LocalizedStringKey
-    let isError: Bool
-
-    var body: some View {
-        VStack(spacing: .dsSpacingSm) {
-            Image(systemName: isError ? "exclamationmark.triangle" : "tray")
-                .font(.system(size: 40))
-                .accessibilityHidden(true)
-                .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
-            Text(message)
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 240)
-    }
-}
-
 private struct TodayStressFlagStyle {
     let foreground: Color
     let background: Color
@@ -1404,35 +1176,6 @@ private func todayStressFlagStyle(_ key: String) -> TodayStressFlagStyle {
     default:
         return .init(foreground: .dsHorizonTextSecondary, background: Color.dsHorizonSurfaceTint.opacity(0.6), isDashed: false)
     }
-}
-
-/// Used for caption text, so it takes the text-safe status colours.
-private func todayTrendColor(_ status: String?) -> Color {
-    switch status {
-    case "good":    return .dsGoodText
-    case "warn":    return .dsWarnText
-    case "danger":  return .dsDangerText
-    default:        return .dsHorizonTextSecondary
-    }
-}
-
-private func todayMetricCardSort(_ lhs: MetricCard, _ rhs: MetricCard) -> Bool {
-    let left = todayMetricCardPriority(lhs)
-    let right = todayMetricCardPriority(rhs)
-    if left == right {
-        return lhs.metric.localizedStandardCompare(rhs.metric) == .orderedAscending
-    }
-    return left < right
-}
-
-private func todayMetricCardPriority(_ card: MetricCard) -> Int {
-    let key = "\(card.metric) \(card.name)".lowercased()
-    if key.contains("sleep") { return 0 }
-    if key.contains("hrv") || key.contains("variability") { return 1 }
-    if key.contains("resting") || key.contains("rhr") { return 2 }
-    if key.contains("stress") || key.contains("strain") || key.contains("load") { return 3 }
-    if key.contains("steps") || key.contains("activity") { return 4 }
-    return 10
 }
 
 @ViewBuilder

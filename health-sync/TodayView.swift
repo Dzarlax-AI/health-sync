@@ -198,22 +198,35 @@ struct TodayView: View {
                     .frame(width: width)
             }
         } else if let snapshot = todayInsights.response {
+            // The briefing (rings, readiness) is missing while the insights
+            // loaded: keep the header and put the briefing's state where the
+            // rings would be, so a failure is never silent.
+            if !showStandaloneInbox {
+                TodayPageHeader(
+                    date: snapshot.date,
+                    syncStatus: visibleSyncStatus,
+                    openSyncStatus: { selection = .settings }
+                )
+                .frame(width: width, alignment: .leading)
+            }
+            if let loadError {
+                DashboardErrorBlock(error: loadError, minHeight: 160) { Task { await load() } }
+                    .frame(width: width)
+                    .horizonSurface()
+            } else if isLoading {
+                DashboardLoadingBlock(minHeight: 160)
+                    .frame(width: width)
+            }
             InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
                 .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall")
             TodayInsightsDomainsBlock(snapshot: snapshot, selection: $selection)
         } else if isLoading {
             TodayLoadingState()
                 .frame(width: width)
-        } else if visibleSyncStatus == .notConfigured {
-            VStack(spacing: .dsSpacingSm) {
-                TodayEmptyState(message: "Connect a server to see your health data.", isError: false)
-                Button("Connect server", systemImage: "server.rack") {
-                    selection = .settings
-                }
-                .buttonStyle(DSPrimaryButtonStyle())
-                .accessibilityIdentifier("today-connect-server")
-            }
-            .frame(width: width)
+        } else if visibleSyncStatus == .notConfigured ||
+                    (loadError?.kind == .missingConfig && SyncUIFixtures.state == nil) {
+            DashboardNotConfiguredBlock(connectIdentifier: "today-connect-server")
+                .frame(width: width)
         } else if SyncUIFixtures.state != nil {
             // Dashboard requests are deliberately disabled in UI tests so a
             // fixture never reads real credentials or reaches the network.
@@ -229,7 +242,7 @@ struct TodayView: View {
             DashboardErrorBlock(error: loadError) { Task { await load() } }
                 .frame(width: width)
         } else {
-            TodayEmptyState(message: "No data yet. Pull to refresh.", isError: false)
+            DashboardEmptyBlock(message: "No data yet. Pull to refresh.")
                 .frame(width: width)
         }
     }

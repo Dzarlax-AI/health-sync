@@ -9,23 +9,45 @@ struct SleepStageLegend: View {
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .leading), count: dynamicTypeSize >= .xxxLarge ? 1 : 2),
                   alignment: .leading, spacing: .dsSpacingSm) {
-            item("Deep", color: .dsSleep)
-            item("Core", color: .dsSleepStageCore)
-            item("REM", color: .dsCardio)
-            if hasUnspecified { item("Asleep", color: .dsSleepUnspecified) }
-            item("Awake", color: .dsSleepStageAwake)
+            item("Deep")
+            item("Core")
+            item("REM")
+            if hasUnspecified { item(SleepNight.unspecifiedStage) }
+            item("Awake")
         }
     }
 
-    private func item(_ label: String, color: Color) -> some View {
+    /// Visible name of a stage series key. The unstaged band is "Unspecified
+    /// sleep", never "Asleep", which is the word of the Sleep tab itself.
+    static func label(for stage: String) -> LocalizedStringKey {
+        switch stage {
+        case "Deep": return "Deep"
+        case "Core": return "Core"
+        case "REM": return "REM"
+        case SleepNight.unspecifiedStage: return "Unspecified sleep"
+        default: return "Awake"
+        }
+    }
+
+    static func color(for stage: String) -> Color {
+        switch stage {
+        case "Deep": return .dsSleep
+        case "Core": return .dsSleepStageCore
+        case "REM": return .dsCardio
+        case SleepNight.unspecifiedStage: return .dsSleepUnspecified
+        default: return .dsSleepStageAwake
+        }
+    }
+
+    private func item(_ stage: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(LocalizedStringKey(label))
+            Circle().fill(Self.color(for: stage)).frame(width: 8, height: 8)
+            Text(Self.label(for: stage))
                 .font(.dsCaption)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(nightStyle ? Color.dsSleepNightTextSecondary : Color.dsHorizonTextSecondary)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("stage-legend-\(label)")
+        .accessibilityIdentifier("stage-legend-\(stage)")
     }
 }

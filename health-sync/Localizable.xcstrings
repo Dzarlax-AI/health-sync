@@ -1,6 +1,75 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Unspecified sleep": {
+      "comment": "Sleep stage legend / Last-night cell for sleep that the source did not split into stages (RingConn, iPhone Sleep Schedule, older Apple Watch). Must not reuse the word of the Sleep tab.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unspecified sleep"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сон без фазы"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "San bez faze"
+          }
+        }
+      }
+    },
+    "No new Health data": {
+      "comment": "Today header sync pill: the last upload found nothing new in Apple Health. Describes the upload, not the dashboard.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new Health data"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет новых данных «Здоровья»"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nema novih podataka iz Zdravlja"
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "comment": "Action on a dashboard error that only a Settings change can fix (invalid server URL, rejected API key).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otvori podešavanja"
+          }
+        }
+      }
+    },
     "Today sleep ring title": {
       "comment": "Compact visible caption on Today's sleep ring; accessibility keeps the full metric name.",
       "localizations": {

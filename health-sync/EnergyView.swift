@@ -15,8 +15,15 @@ final class EnergyDataController {
     private let loadHistory: @MainActor () async throws -> EnergyHistoryResponse
     private let context: @MainActor () throws -> String
 
+    /// Days of energy history requested from the server. The card title says
+    /// "14 days", so the app asks for exactly that window and draws every
+    /// point the server returns instead of slicing a longer series.
+    static let historyDays = 14
+
     init(loadBriefing: @escaping @MainActor () async throws -> BriefingResponse = { try await ServerClient.shared.healthBriefing() },
-         loadHistory: @escaping @MainActor () async throws -> EnergyHistoryResponse = { try await ServerClient.shared.energyHistory() },
+         loadHistory: @escaping @MainActor () async throws -> EnergyHistoryResponse = {
+             try await ServerClient.shared.energyHistory(days: EnergyDataController.historyDays)
+         },
          context: @escaping @MainActor () throws -> String = { try ServerClient.shared.dashboardContext() },
          sleep: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(60)) }) {
         self.loadBriefing = loadBriefing
@@ -174,7 +181,7 @@ struct EnergyView: View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             Text("Energy history · 14 days").font(.system(.title3, design: .rounded).weight(.semibold))
             if let history = data.history {
-                let points = Array(history.points.sorted { $0.date < $1.date }.suffix(14))
+                let points = history.points.sorted { $0.date < $1.date }
                 if points.isEmpty {
                     Text("Energy history is not available yet").font(.dsBodySm)
                 } else {

@@ -31,10 +31,7 @@ struct ContentView: View {
                     .id("trends-\(configRevision)")
             }
             Tab("Metrics", systemImage: "list.bullet", value: TabSelection.metrics) {
-                MetricsView(openConnection: {
-                    connectionRequest = UUID()
-                    selection = .settings
-                })
+                MetricsView()
                     .id("metrics-\(configRevision)")
             }
             Tab("Settings", systemImage: "gearshape", value: TabSelection.settings) {
@@ -43,6 +40,12 @@ struct ContentView: View {
             }
         }
         .tint(.dsHorizonAccent)
+        // Every tab's not-configured and settings-error blocks open the
+        // connection fields the same way.
+        .environment(\.openServerSettings, OpenServerSettingsAction {
+            connectionRequest = UUID()
+            selection = .settings
+        })
         .onChange(of: pushRouter.pendingDestination) { _, destination in
             if destination != nil {
                 selection = .today

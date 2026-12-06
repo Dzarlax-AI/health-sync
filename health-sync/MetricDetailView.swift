@@ -65,12 +65,13 @@ struct MetricDetailView: View {
                     .accessibilityIdentifier("metric-refresh-error")
                 }
                 if isLoading && points.isEmpty {
-                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 220)
+                    DashboardLoadingBlock(minHeight: 220)
                 } else if let err = loadError, points.isEmpty {
                     DashboardErrorBlock(error: err, minHeight: 200) { Task { await load() } }
                 } else if points.isEmpty {
                     VStack(spacing: .dsSpacingSm) {
-                        emptyState(historicalRange == nil ? "No data in this range." : "No records are available for these dates.", isError: false)
+                        DashboardEmptyBlock(message: historicalRange == nil ? "No data in this range." : "No records are available for these dates.",
+                                            symbol: "chart.xyaxis.line", minHeight: 200)
                         if let window = controller.displayedWindow {
                             Text(window.caption).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                         }
@@ -228,26 +229,6 @@ struct MetricDetailView: View {
         .padding(.vertical, 12)
     }
 
-    // MARK: - Empty / error
-
-    private func emptyState(_ message: LocalizedStringKey, isError: Bool) -> some View {
-        VStack(spacing: .dsSpacingSm) {
-            Image(systemName: isError ? "exclamationmark.triangle" : "chart.xyaxis.line")
-                .font(.system(size: 40))
-                .accessibilityHidden(true)
-                .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
-            Text(message)
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .multilineTextAlignment(.center)
-            if isError {
-                Button("Retry") { Task { await load() } }
-                    .buttonStyle(DSSecondaryButtonStyle())
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 200)
-    }
-
     // MARK: - Load
 
     private func load() async {
@@ -269,11 +250,5 @@ struct MetricDetailView: View {
 
     private func chartDate(_ raw: String) -> Date? {
         MetricDateWindow.date(raw)
-    }
-
-    /// Take the first 10 chars (`YYYY-MM-DD`) of a server timestamp.
-    private func shortDate(_ s: String) -> String {
-        guard s.count >= 10 else { return s }
-        return String(s.prefix(10))
     }
 }

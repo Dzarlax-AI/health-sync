@@ -404,6 +404,7 @@ final class ServerClient {
     }
 
     func inbox(limit: Int = 20, cursor: String? = nil, filter: String? = nil, kind: String? = nil) async throws -> InboxFeedResponse {
+        if InboxFixtures.enabled { return try InboxFixtures.feed(filter: filter) }
         let lang = await serverLang()
         var query = [
             URLQueryItem(name: "lang", value: lang),
@@ -422,6 +423,7 @@ final class ServerClient {
     }
 
     func pendingInboxPrompts() async throws -> InboxPendingResponse {
+        if InboxFixtures.enabled { return InboxFixtures.pending() }
         let lang = await serverLang()
         return try await get(
             InboxPendingResponse.self,
@@ -432,6 +434,7 @@ final class ServerClient {
     }
 
     func inboxItem(id: String) async throws -> InboxDetailResponse {
+        if InboxFixtures.enabled { return try InboxFixtures.detail(id: id) }
         let lang = await serverLang()
         return try await get(
             InboxDetailResponse.self,
@@ -442,7 +445,8 @@ final class ServerClient {
     }
 
     func answerInboxPrompt(promptID: String, answer: String) async throws -> PromptAnswerResponse {
-        try await post(
+        if InboxFixtures.enabled { return InboxFixtures.answer(answer) }
+        return try await post(
             PromptAnswerResponse.self,
             path: "/api/prompts/\(promptID)/answer",
             body: PromptAnswerRequest(answer: answer, channel: "ios_app"),
@@ -451,6 +455,7 @@ final class ServerClient {
     }
 
     func markInboxItemRead(id: String) async throws -> InboxReadResponse {
+        if InboxFixtures.enabled { return try InboxFixtures.read(id: id) }
         struct EmptyBody: Encodable {}
         return try await post(
             InboxReadResponse.self,
@@ -461,7 +466,8 @@ final class ServerClient {
     }
 
     func markAllInboxRead(before: String? = nil) async throws -> InboxReadAllResponse {
-        try await post(
+        if InboxFixtures.enabled { return try InboxFixtures.readAll() }
+        return try await post(
             InboxReadAllResponse.self,
             path: "/api/inbox/read-all",
             body: InboxReadAllRequest(before: before),
@@ -673,6 +679,7 @@ final class ServerClient {
     /// `sleep_duration`, …). The key is an open string announced by another
     /// endpoint (`readiness_explanation_key`, `explanation_key`).
     func explanation(key: String, date: String? = nil) async throws -> ExplanationResponse {
+        if ExplanationScreenFixtures.enabled { return try ExplanationScreenFixtures.explanation(key: key, date: date) }
         let lang = await serverLang()
         let query = Self.explanationQuery(lang: lang, date: date)
         let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? key
@@ -687,7 +694,8 @@ final class ServerClient {
 
     /// Sleep duration comparison for a wake date; read for `explanation_key`.
     func sleepComparison(date: String) async throws -> SleepComparisonResponse {
-        try await get(SleepComparisonResponse.self, path: "/api/sleep/comparison",
+        if ExplanationScreenFixtures.enabled { return ExplanationScreenFixtures.comparison() }
+        return try await get(SleepComparisonResponse.self, path: "/api/sleep/comparison",
                       query: [URLQueryItem(name: "date", value: date)])
     }
 }

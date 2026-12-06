@@ -41,6 +41,13 @@ struct MetricDateWindow: Hashable {
         return Self(from: max(iso(start), minimum ?? iso(start)), to: end)
     }
 
+    /// The window of `days` calendar days ending on the device's today. One
+    /// helper for every screen that asks the server for "the last N days".
+    static func endingToday(days: Int, now: Date = Date(), timeZone: TimeZone = .current) -> Self {
+        let today = iso(now, timeZone: timeZone)
+        return ending(at: today, days: max(1, days)) ?? Self(from: today, to: today)!
+    }
+
     var caption: String {
         guard let start = Self.date(from), let end = Self.date(to) else { return "" }
         return DisplayFormat.dayRange(from: start, to: end)

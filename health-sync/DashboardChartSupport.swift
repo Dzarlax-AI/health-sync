@@ -143,7 +143,7 @@ enum SleepStageName {
         case "Deep": String(localized: "Deep")
         case "Core": String(localized: "Core")
         case "REM": String(localized: "REM")
-        case "Asleep": String(localized: "Asleep")
+        case SleepNight.unspecifiedStage: String(localized: "Unspecified sleep")
         case "Awake": String(localized: "Awake")
         default: stage
         }
