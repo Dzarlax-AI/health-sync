@@ -30,15 +30,18 @@ extension XCTestCase {
             XCTFail("Missing scroll view for \(element)", file: file, line: line)
             return element
         }
+        // Full-bleed screens (Today hides its navigation bar) run the scroll
+        // view under the status bar. A drag that starts there belongs to the
+        // system, so upward scrolls must start below it.
+        let statusBar = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
+        let systemTop = statusBar.exists ? statusBar.frame.maxY : 0
         var unknownFrameSteps = 0
         for _ in 0..<30 {
             var viewport = scroll.frame.intersection(app.frame)
             let navigation = app.navigationBars.firstMatch
-            if navigation.exists {
-                let top = max(viewport.minY, navigation.frame.maxY)
-                viewport = CGRect(x: viewport.minX, y: top, width: viewport.width,
-                                  height: max(0, viewport.maxY - top))
-            }
+            let top = max(viewport.minY, systemTop, navigation.exists ? navigation.frame.maxY : 0)
+            viewport = CGRect(x: viewport.minX, y: top, width: viewport.width,
+                              height: max(0, viewport.maxY - top))
             let tabs = app.tabBars.firstMatch
             if tabs.exists {
                 viewport.size.height = max(0, min(viewport.maxY, tabs.frame.minY) - viewport.minY)
