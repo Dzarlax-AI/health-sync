@@ -172,7 +172,8 @@ struct SyncStatusView: View {
                 }
 
                 if let retryAt = channel.retryAt, channel.status != .disabled {
-                    LabeledContent("Next attempt") {
+                    // retryAt only gates the next run; it is not a schedule.
+                    LabeledContent("Not before") {
                         RelativeTimeText(date: retryAt)
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsWarnText)

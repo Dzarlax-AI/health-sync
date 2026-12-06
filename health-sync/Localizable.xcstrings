@@ -10369,52 +10369,6 @@
         }
       }
     },
-    "Retrying soon": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retrying soon"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скоро повторим"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uskoro novi pokušaj"
-          }
-        }
-      }
-    },
-    "In a moment": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In a moment"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скоро"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Za trenutak"
-          }
-        }
-      }
-    },
     "Everything is sent": {
       "extractionState": "manual",
       "localizations": {
@@ -11753,6 +11707,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da: dodirni „Pokušaj ponovo sada“ da pošalješ ostatak."
+          }
+        }
+      }
+    },
+    "At the next check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At the next check"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При следующей проверке"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pri sledećoj proveri"
+          }
+        }
+      }
+    },
+    "Not before": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not before"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не раньше"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne pre"
+          }
+        }
+      }
+    },
+    "Yes: tap Sync now to send the rest.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes: tap Sync now to send the rest."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Да: нажми «Синхронизировать», чтобы отправить остальное."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da: dodirni „Sinhronizuj“ da pošalješ ostatak."
           }
         }
       }

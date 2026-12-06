@@ -103,6 +103,26 @@ struct SyncStatusSummaryTests {
         #expect(partial.needsUserAction)
         #expect(partial.whatToDo == String(localized: "Yes: tap Try again now to send the rest."))
 
+        // The engine offers Sync now (not Retry) when no retry is scheduled.
+        let engineShape = SyncStatusSummary(state: state(.partial,
+            metrics: channel(.accepted, acceptedAgo: 60),
+            workouts: channel(.error, failure: SyncFailure(.partialAck, .partialWorkoutUpload)), action: .sync))
+        #expect(engineShape.whatToDo == String(localized: "Yes: tap Sync now to send the rest."))
+
+        // A pending metrics retry must not hide workouts that wait for a manual sync.
+        let mixed = SyncStatusSummary(state: state(.retryPending,
+            metrics: channel(.retryPending, retryIn: 600, failure: SyncFailure(.transport, .network)),
+            workouts: channel(.error, failure: SyncFailure(.partialAck, .partialWorkoutUpload)), action: .retry))
+        #expect(mixed.cause == .partlyAccepted)
+        #expect(mixed.needsUserAction)
+        #expect(mixed.whatToDo == String(localized: "Yes: tap Try again now to send the rest."))
+
+        // Past eligibility the pill does not promise an imminent attempt.
+        let due = SyncStatusSummary(state: state(.retryPending,
+            metrics: channel(.retryPending, retryIn: -30, failure: SyncFailure(.transport, .network))))
+        #expect(due.pillText(now: now) == String(localized: "Will retry"))
+        #expect(SyncStatusSummary.nextAttemptText(now, now: now) == String(localized: "At the next check"))
+
         #expect(SyncStatusSummary.headline(for: .serverRejected) == String(localized: "The upload wasn't confirmed"))
         #expect(!SyncStatusSummary.explanation(for: .serverRejected).contains("didn't keep"))
     }

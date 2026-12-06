@@ -45,14 +45,26 @@ struct SyncStatusSummary: Equatable {
         let channels = [state.metrics, state.workouts].filter { $0.status != .disabled }
         retryAt = channels.compactMap(\.retryAt).min()
         lastAcceptedAt = channels.compactMap(\.lastAcceptedAt).max()
-        // Prefer the failure that owns the pending retry, then any failure.
-        let failure = channels.first(where: { $0.retryAt != nil && $0.failure != nil })?.failure
-            ?? channels.compactMap(\.failure).first
+        // A failure the engine will not retry by itself comes first, so a
+        // pending retry elsewhere never hides a needed action; then the
+        // failure that owns the pending retry; then any failure.
+        let failures = channels.compactMap(\.failure)
+        let failure = failures.first(where: Self.blocksAutomaticRetry)
+            ?? channels.first(where: { $0.retryAt != nil && $0.failure != nil })?.failure
+            ?? failures.first
         switch state.status {
         case .partial, .retryPending, .error:
             cause = failure.map { Self.cause(for: $0) }
         default:
             cause = nil
+        }
+    }
+
+    /// The engine defers these until a manual sync (`SyncEngine.sendWorkouts`).
+    static func blocksAutomaticRetry(_ failure: SyncFailure) -> Bool {
+        switch failure.code {
+        case .partialAck, .configuration, .authorization: return true
+        default: return false
         }
     }
 
@@ -129,7 +141,7 @@ struct SyncStatusSummary: Equatable {
     /// text therefore says "after", never "at".
     static func retryText(_ timing: RetryTiming, retryAt: Date) -> String {
         switch timing {
-        case .soon: return String(localized: "Retrying soon")
+        case .soon: return String(localized: "Will retry")
         case .inMinutes, .today: return String(localized: "Retry after \(time(retryAt))")
         case .tomorrow(let date): return String(localized: "Retry tomorrow after \(time(date))")
         case .later(let date): return String(localized: "Retry after \(dayAndTime(date))")
@@ -139,7 +151,7 @@ struct SyncStatusSummary: Equatable {
     /// "Not before 14:20 (in 10 min)" style value for the next-attempt row.
     static func nextAttemptText(_ retryAt: Date, now: Date = .now) -> String {
         switch retryTiming(retryAt, now: now) {
-        case .soon: return String(localized: "In a moment")
+        case .soon: return String(localized: "At the next check")
         case .inMinutes(let minutes): return String(localized: "Not before \(time(retryAt)) (in \(minutes) min)")
         case .today(let date): return String(localized: "Not before \(time(date))")
         case .tomorrow(let date): return String(localized: "Not before tomorrow, \(time(date))")
@@ -238,7 +250,10 @@ struct SyncStatusSummary: Equatable {
         case .healthUnavailable:
             return String(localized: "Usually not. If it keeps happening, check this app's access in the Health app.")
         case .partlyAccepted:
-            return String(localized: "Yes: tap Try again now to send the rest.")
+            // Name the button the sheet actually shows for this state.
+            return primaryAction == .retry
+                ? String(localized: "Yes: tap Try again now to send the rest.")
+                : String(localized: "Yes: tap Sync now to send the rest.")
         case .noConnection, .serverBusy, .serverDown, .serverRejected:
             return String(localized: "No. Your data is safe on this iPhone and will be sent automatically.")
         case .serverSettings, .progressNotSaved, .interrupted:
