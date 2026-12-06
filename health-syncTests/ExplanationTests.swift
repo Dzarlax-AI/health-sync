@@ -191,3 +191,97 @@ struct ExplanationTests {
         _ = ExplanationSheet(key: "readiness").body
     }
 }
+
+// MARK: - Explanations v2 (summary, level) and catalog names
+
+@Suite("Explanations v2 and catalog names")
+struct ExplanationV2Tests {
+    /// Shaped like internal/explain/testdata/v2/readiness_scored.golden.json.
+    static let v2 = #"""
+    {"key":"readiness","date":"2026-11-20","rule_version":"readiness_score:3","lang":"en",
+     "title":"Why this score: 80","value":{"text":"80","band":"fair"},"status":"calculated",
+     "blocks":[
+      {"type":"summary","level":1,"action":"Keep your usual pace today.","tone":"positive","text":"Your body is ready for effort today."},
+      {"type":"equation","level":3,"terms":[{"label":"Base","text":"70"},{"label":"Result","text":"80","result":true}]},
+      {"type":"contributions","title":"Components","level":2,"scale":25,"items":[{"label":"HRV","text":"+6.4","value":6.4,"tone":"positive"}]},
+      {"type":"hologram","level":2}
+     ]}
+    """#
+
+    @Test func summaryDecodesFirstWithActionToneAndLevel() throws {
+        let r = try JSONDecoder().decode(ExplanationResponse.self, from: Data(Self.v2.utf8))
+        #expect(r.blocks.map(\.kind) == [.summary, .equation, .contributions])
+        let s = r.blocks[0]
+        #expect(s.text == "Your body is ready for effort today.")
+        #expect(s.action == "Keep your usual pace today.")
+        #expect(s.tone == .positive)
+        #expect(s.level == 1)
+        #expect(!s.isTechnical)
+    }
+
+    @Test func levelThreeIsTechnicalOthersVisible() throws {
+        let r = try JSONDecoder().decode(ExplanationResponse.self, from: Data(Self.v2.utf8))
+        #expect(r.blocks.filter(\.isTechnical).map(\.kind) == [.equation])
+        #expect(r.blocks.filter { !$0.isTechnical }.map(\.kind) == [.summary, .contributions])
+    }
+
+    @Test func missingLevelMeansVisible() throws {
+        let json = #"{"title":"T","blocks":[{"type":"equation","terms":[]},{"type":"text","text":"x"}]}"#
+        let r = try JSONDecoder().decode(ExplanationResponse.self, from: Data(json.utf8))
+        #expect(r.blocks.allSatisfy { $0.level == nil && !$0.isTechnical })
+    }
+
+    @Test func unknownTypeStaysUnknownAndIsDropped() throws {
+        let b = try JSONDecoder().decode(ExplanationBlock.self, from: Data(#"{"type":"hologram","level":1}"#.utf8))
+        #expect(!b.kind.isKnown)
+        #expect(b.level == 1)
+    }
+
+    @Test func badLevelTypeDoesNotFailDecode() throws {
+        let b = try JSONDecoder().decode(ExplanationBlock.self, from: Data(#"{"type":"summary","level":"high","text":"a"}"#.utf8))
+        #expect(b.kind == .summary)
+        #expect(b.level == nil)
+    }
+
+    private func metric(_ extra: String) throws -> MetricSummary {
+        let json = #"{"name":"sleep_deep","units":"h","count":3,"min":"2026-01-01","max":"2026-01-02"\#(extra)}"#
+        return try JSONDecoder().decode(MetricSummary.self, from: Data(json.utf8))
+    }
+
+    @Test func catalogFieldsDecodeAndStayOptional() throws {
+        let full = try metric(#","display_name":"Deep sleep","short_name":"Deep","plain":"p","good_when":"g","good_direction":"higher_better","unit_label":"hours""#)
+        #expect(full.title == "Deep sleep")
+        #expect(full.shortName == "Deep")
+        #expect(full.goodDirection == "higher_better")
+        #expect(full.unitLabel == "hours")
+        let bare = try metric("")
+        #expect(bare.title == "sleep_deep")
+        #expect(bare.shortName == nil && bare.plain == nil)
+    }
+
+    @Test @MainActor func stageNamesComeFromCatalogWithFallback() throws {
+        let store = MetricNameStore()
+        #expect(SleepStageName.localized("Deep", store: store) == SleepStageName.fallback("Deep"))
+        store.update([try metric(#","display_name":"Deep sleep","short_name":"Deep (server)""#)])
+        #expect(SleepStageName.localized("Deep", store: store) == "Deep (server)")
+        #expect(store.name(for: "sleep_deep") == "Deep sleep")
+        // No catalog entry for this stage: the local string is the fallback.
+        #expect(SleepStageName.localized("Core", store: store) == SleepStageName.fallback("Core"))
+        #expect(store.name(for: "unknown_id", fallback: "unknown_id") == "unknown_id")
+    }
+
+    @Test @MainActor func emptyCatalogReplacesEntriesAndContext() throws {
+        let store = MetricNameStore()
+        store.update([try metric(#","display_name":"Deep sleep""#)], context: "server-a|en")
+        #expect(store.name(for: "sleep_deep") == "Deep sleep")
+        #expect(store.context == "server-a|en")
+        store.update([], context: "server-b|ru")
+        #expect(store.name(for: "sleep_deep") == nil)
+        #expect(store.context == "server-b|ru")
+    }
+
+    @Test @MainActor func blankNamesAreIgnored() throws {
+        let store = MetricNameStore(metrics: [try metric(#","display_name":"  ","short_name":"""#)])
+        #expect(store.name(for: "sleep_deep") == nil)
+    }
+}

@@ -2172,29 +2172,6 @@
         }
       }
     },
-    "Asleep": {
-      "comment": "Sleep chart band / Last-night cell label for coarse asleep time from sources without per-stage tracking (RingConn, iPhone Sleep Schedule, older Apple Watch). Server v2.3+ surfaces this as sleep_unspecified.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Asleep"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сон"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "San"
-          }
-        }
-      }
-    },
     "Attempt": {
       "localizations": {
         "en": {
@@ -11776,6 +11753,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da: dodirni „Sinhronizuj“ da pošalješ ostatak."
+          }
+        }
+      }
+    },
+    "More details": {
+      "comment": "Disclosure that reveals the technical part of a Why? explanation (equation, z-scores).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More details"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробнее"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Više detalja"
           }
         }
       }

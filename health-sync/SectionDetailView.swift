@@ -88,6 +88,7 @@ struct SectionDetailView: View {
             if sectionKey == "recovery" { await todayInsights.refresh() }
             await charts
         }
+        .task { await MetricNameStore.shared.ensureLoaded() }
         .task { await load() }
         .modifier(RecoveryInsightLifecycle(controller: todayInsights, enabled: sectionKey == "recovery"))
     }

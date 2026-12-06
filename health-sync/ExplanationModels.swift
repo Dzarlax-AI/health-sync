@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Explanations v1 (GET /api/explanations/{key})
+// MARK: - Explanations v1/v2 (GET /api/explanations/{key})
 //
 // The server renders a typed list of display blocks; the client only draws
 // them. Decoding is deliberately lenient: every field is optional, `null` is
@@ -104,11 +104,12 @@ struct ExplanationItem: Decodable, Sendable, Equatable {
 
 struct ExplanationBlock: Decodable, Sendable, Equatable {
     enum Kind: Sendable, Equatable {
-        case equation, contributions, changes, facts, notes, text
+        case summary, equation, contributions, changes, facts, notes, text
         case unknown(String)
 
         init(raw: String?) {
             switch raw {
+            case "summary":       self = .summary
             case "equation":      self = .equation
             case "contributions": self = .contributions
             case "changes":       self = .changes
@@ -132,11 +133,20 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
     let terms: [ExplanationTerm]
     let items: [ExplanationItem]
     let text: String?
+    /// Summary only: the one thing worth doing about it.
+    let action: String?
+    /// 1 = summary, 2 = main details, 3 = technical details. Missing on an
+    /// older server, which means main details.
+    let level: Int?
 
-    enum CodingKeys: String, CodingKey { case type, title, tone, scale, terms, items, text }
+    /// Technical blocks (equation, z-scores) sit behind "More details".
+    var isTechnical: Bool { (level ?? 2) >= 3 }
+
+    enum CodingKeys: String, CodingKey { case type, title, tone, scale, terms, items, text, action, level }
 
     init(kind: Kind, title: String? = nil, tone: ExplanationTone = .neutral, scale: Double? = nil,
-         terms: [ExplanationTerm] = [], items: [ExplanationItem] = [], text: String? = nil) {
+         terms: [ExplanationTerm] = [], items: [ExplanationItem] = [], text: String? = nil,
+         action: String? = nil, level: Int? = nil) {
         self.kind = kind
         self.title = title
         self.tone = tone
@@ -144,6 +154,8 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
         self.terms = terms
         self.items = items
         self.text = text
+        self.action = action
+        self.level = level
     }
 
     /// Never throws, so one malformed block cannot drop its neighbours.
@@ -158,7 +170,9 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
                   scale: try? c.decodeIfPresent(Double.self, forKey: .scale),
                   terms: (try? c.decodeIfPresent([ExplanationTerm].self, forKey: .terms)) ?? [],
                   items: (try? c.decodeIfPresent([ExplanationItem].self, forKey: .items)) ?? [],
-                  text: try? c.decodeIfPresent(String.self, forKey: .text))
+                  text: try? c.decodeIfPresent(String.self, forKey: .text),
+                  action: try? c.decodeIfPresent(String.self, forKey: .action),
+                  level: try? c.decodeIfPresent(Int.self, forKey: .level))
     }
 }
 

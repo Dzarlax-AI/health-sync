@@ -136,9 +136,17 @@ extension View {
     }
 }
 
-/// Sleep stage keys used by the chart data, with their localized names.
+/// Sleep stage keys used by the chart data. Names come from the server
+/// catalog; the app's own strings are only a fallback.
 enum SleepStageName {
-    static func localized(_ stage: String) -> String {
+    static func localized(_ stage: String, store: MetricNameStore = .shared) -> String {
+        if let id = SleepStageMetric.id(for: stage), let name = store.name(for: id, preferShort: true) {
+            return name
+        }
+        return fallback(stage)
+    }
+
+    static func fallback(_ stage: String) -> String {
         switch stage {
         case "Deep": String(localized: "Deep")
         case "Core": String(localized: "Core")

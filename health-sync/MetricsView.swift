@@ -156,9 +156,11 @@ struct MetricsView: View {
         defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
         do {
+            let context = await ServerClient.shared.metricCatalogContext()
             let loaded = try await ServerClient.shared.listMetrics()
             guard generation == loadGeneration, !Task.isCancelled else { return }
             metrics = loaded
+            MetricNameStore.shared.update(loaded, context: context)
             lastLoadedAt = Date()
         } catch {
             guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }

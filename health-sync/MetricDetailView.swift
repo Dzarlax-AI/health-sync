@@ -24,6 +24,10 @@ struct MetricDetailView: View {
     @State private var controller = MetricDetailController()
     @State private var historicalRange: MetricDateWindow?
     @State private var days: Int = 30
+    /// Catalog name first (passed in, or looked up by id), the machine id last.
+    private var resolvedName: String {
+        displayName.flatMap { $0.isEmpty ? nil : $0 } ?? MetricNameStore.shared.name(for: metric) ?? metric
+    }
     private var points: [DataPoint] { controller.points }
     private var isLoading: Bool { controller.isLoading }
     private var loadError: DashboardError? { controller.loadError }
@@ -97,7 +101,7 @@ struct MetricDetailView: View {
         }
         .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Color.dsHorizonBackground)
-        .navigationTitle(Text(verbatim: displayName ?? metric))
+        .navigationTitle(Text(verbatim: resolvedName))
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("metric-detail-\(metric)")
         .refreshable { await load() }
@@ -183,8 +187,8 @@ struct MetricDetailView: View {
             .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)
             .dashboardChartAccessibility(DashboardChartAccessibility(
-                title: displayName ?? metric, unit: displayUnit,
-                series: [.init(name: displayName ?? metric, points: chartPoints.map { ($0.date, $0.qty) })],
+                title: resolvedName, unit: displayUnit,
+                series: [.init(name: resolvedName, points: chartPoints.map { ($0.date, $0.qty) })],
                 isContinuous: !isSum
             ))
             .accessibilityIdentifier("metric-detail-chart")

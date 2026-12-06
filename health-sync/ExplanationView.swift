@@ -37,12 +37,68 @@ enum ExplanationBarGeometry {
 struct ExplanationBlocksView: View {
     let blocks: [ExplanationBlock]
 
+    @State private var showTechnical = false
+
+    private var known: [ExplanationBlock] { blocks.filter { $0.kind.isKnown } }
+
     var body: some View {
+        let visible = known.filter { !$0.isTechnical }
+        let technical = known.filter(\.isTechnical)
         VStack(alignment: .leading, spacing: .dsSpacingLg) {
-            ForEach(Array(blocks.filter { $0.kind.isKnown }.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(visible.enumerated()), id: \.offset) { _, block in
                 ExplanationBlockView(block: block)
             }
+            if !technical.isEmpty {
+                DisclosureGroup(isExpanded: $showTechnical) {
+                    VStack(alignment: .leading, spacing: .dsSpacingLg) {
+                        ForEach(Array(technical.enumerated()), id: \.offset) { _, block in
+                            ExplanationBlockView(block: block)
+                        }
+                    }
+                    .padding(.top, .dsSpacingSm)
+                } label: {
+                    Text("More details")
+                        .font(.dsBodySm.weight(.semibold))
+                        .foregroundStyle(Color.dsAccent)
+                        // On the label only: an identifier on the group would
+                        // override the identifiers of the content inside it.
+                        .accessibilityIdentifier("explanation-more-details")
+                }
+            }
         }
+    }
+}
+
+private struct ExplanationSummaryView: View {
+    let text: String?
+    let action: String?
+    let tone: ExplanationTone
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingXs) {
+            if let text, !text.isEmpty {
+                Text(verbatim: text)
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
+                    .foregroundStyle(Color.dsText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let action, !action.isEmpty {
+                Text(verbatim: action)
+                    .font(.dsBodySm.weight(.semibold))
+                    .foregroundStyle(tone.textColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, .dsSpacing)
+        .padding(.leading, .dsSpacing + 8)
+        .padding(.trailing, .dsSpacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(tone.color.opacity(0.10)))
+        .overlay(alignment: .leading) {
+            Capsule().fill(tone.color).frame(width: 4).padding(.vertical, 10)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("explanation-summary")
     }
 }
 
@@ -64,6 +120,7 @@ struct ExplanationBlockView: View {
     @ViewBuilder
     private var content: some View {
         switch block.kind {
+        case .summary:       ExplanationSummaryView(text: block.text, action: block.action, tone: block.tone)
         case .equation:      ExplanationEquationView(terms: block.terms)
         case .contributions: ExplanationContributionsView(items: block.items, scale: block.scale)
         case .changes:       ExplanationChangesView(items: block.items)
@@ -109,6 +166,7 @@ private struct ExplanationEquationView: View {
                             .fill(term.isResult ? Color.dsSurface2 : Color.dsSurface)
                     )
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("explanation-equation-term")
                 }
             }
         }

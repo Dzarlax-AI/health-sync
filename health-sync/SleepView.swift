@@ -180,6 +180,7 @@ struct SleepView: View {
                 async let insights: Void = todayInsights.refresh()
                 _ = await (charts, insights)
             }
+            .task { await MetricNameStore.shared.ensureLoaded() }
             .task { await load() }
         }
         .insightLifecycle(todayInsights)
@@ -243,11 +244,11 @@ struct SleepView: View {
             .frame(width: availableWidth * value / max(duration, 0.01))
     }
 
-    private func sleepStageLabel(_ label: LocalizedStringKey, value: Double?, color: Color) -> some View {
+    private func sleepStageLabel(_ label: String, value: Double?, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(label).font(.dsCaption).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: label).font(.dsCaption).fixedSize(horizontal: false, vertical: true)
             }
             Text(SleepPresentation.hours(value))
                 .font(.dsCaption)

@@ -81,7 +81,9 @@ enum ExplanationScreenFixtures {
         {"key":"KEY","date":"2026-09-25","rule_version":"fixture-v1","lang":"en",
          "title":"Fixture sleep duration","value":{"text":"7 h 05 min"},"status":"available",
          "blocks":[
-          {"type":"changes","items":[{"label":"Compared with usual","text":"+25 min","value":25,"tone":"positive"}]},
+          {"type":"summary","level":1,"tone":"positive","text":"You slept a bit longer than usual.","action":"Keep your usual bedtime tonight."},
+          {"type":"equation","level":3,"terms":[{"label":"Usual","text":"6 h 40 min"},{"label":"Tonight's gap","text":"+25 min","tone":"positive"},{"label":"Result","text":"7 h 05 min","result":true}]},
+          {"type":"changes","level":2,"items":[{"label":"Compared with usual","text":"+25 min","value":25,"tone":"positive"}]},
           {"type":"facts","items":[
             {"label":"Sleep","text":"7 h 05 min"},
             {"label":"Usual","text":"6 h 40 min"},
