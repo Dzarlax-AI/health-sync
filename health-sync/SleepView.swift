@@ -415,13 +415,21 @@ struct SleepView: View {
         do {
             async let rangeTask = ServerClient.shared.sleepNights(from: range.from, to: range.to)
             let sameWindow = range == lookback
-            async let latestTask: [SleepNight] = sameWindow
-                ? [] : ServerClient.shared.sleepNights(from: lookback.from, to: lookback.to)
+            // The lookback only feeds the last-night cards: its failure must
+            // not hide a range that loaded.
+            async let latestTask: [SleepNight]? = sameWindow
+                ? nil : (try? await ServerClient.shared.sleepNights(from: lookback.from, to: lookback.to))
             let series = try await rangeTask
-            let latest = sameWindow ? series : try await latestTask
+            let latest = sameWindow ? series : await latestTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
             nights = series
-            lastNight = SleepNight.latest(in: latest)
+            if let latest {
+                lastNight = SleepNight.latest(in: latest)
+            } else if let newest = SleepNight.latest(in: series) {
+                // Lookback failed: the newest night in the range is still the
+                // newest night, as long as the range holds one.
+                lastNight = newest
+            }
             isLoading = false
             lastLoadedAt = Date()
         } catch {

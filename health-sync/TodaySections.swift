@@ -839,7 +839,9 @@ private struct TodayAIInsightExpanded: View {
 
     private var hasDetails: Bool {
         let visibleSections = [recommendation, recovery, sleep, yesterday].filter { !$0.isEmpty }
-        return visibleSections.count > 1 || (!sections.fallback.isEmpty && sections.fallback != primaryText)
+        // The preview is cut at two lines; a legacy fallback may hold the
+        // whole joined insight, so it always opens the detail page.
+        return visibleSections.count > 1 || !sections.fallback.isEmpty
     }
 
     private var topicChips: [TodayAIChip] {
