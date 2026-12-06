@@ -139,14 +139,12 @@ struct SectionDetailView: View {
     }
 
     private func kpiBlock(_ details: [SectionDetail]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .top),
-                                 count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: .dsSpacingSm) {
-            ForEach(details, id: \.self) { detail in
+        EqualHeightGrid(items: details, id: \.self, columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2) { detail in
                 DomainValueCard(title: Text(verbatim: detail.label), value: detail.value,
                                 icon: detail.trend == "up" ? "arrow.up.right" : detail.trend == "down" ? "arrow.down.right" : appearance.icon,
                                 appearance: appearance, note: detail.note)
-            }
         }
+        .equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
     }
 
     @ViewBuilder

@@ -48,8 +48,7 @@ struct TodayPendingCheckinCard: View {
                 .font(.headline)
                 .foregroundStyle(Color.dsHorizonText)
 
-            LazyVGrid(columns: columns, spacing: .dsSpacingSm) {
-                ForEach(prompt.options) { option in
+            EqualHeightGrid(items: prompt.options, id: \.id, columns: 2) { option in
                     Button {
                         Task {
                             await controller.submit(
@@ -62,7 +61,8 @@ struct TodayPendingCheckinCard: View {
                         Text(verbatim: option.label)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Color.dsHorizonText)
-                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.vertical, 12)
                             .padding(.horizontal, 10)
                             .background(Color.dsHorizonSurfaceTint, in: RoundedRectangle(cornerRadius: 12))
@@ -71,7 +71,6 @@ struct TodayPendingCheckinCard: View {
                     .disabled(isSubmitting)
                     .opacity(isSubmitting ? 0.6 : 1)
                     .accessibilityIdentifier("checkin-option-\(option.id)")
-                }
             }
 
             if let errorMessage {
@@ -529,15 +528,15 @@ struct InboxDetailView: View {
            let promptID = detail.promptID,
            let options = detail.options,
            !options.isEmpty {
-            LazyVGrid(columns: columns, spacing: .dsSpacingSm) {
-                ForEach(options) { option in
+            EqualHeightGrid(items: options, id: \.id, columns: 2) { option in
                     Button {
                         Task { await answerFromDetail(promptID: promptID, option: option, options: options) }
                     } label: {
                         Text(verbatim: option.label)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Color.dsHorizonText)
-                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.vertical, 12)
                             .padding(.horizontal, 10)
                             .background(Color.dsHorizonSurfaceTint, in: RoundedRectangle(cornerRadius: 12))
@@ -545,7 +544,6 @@ struct InboxDetailView: View {
                     .buttonStyle(.plain)
                     .disabled(submitting)
                     .opacity(submitting ? 0.6 : 1)
-                }
             }
         }
 

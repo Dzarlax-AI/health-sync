@@ -91,8 +91,8 @@ struct TodayHeroBlock: View {
                               title: "Energy", fraction: briefing.energyBank.map { Double($0.current) / 100 }, appearance: .energy)
                     }.accessibilityIdentifier("today-ring-energy")
                     caption(title: "Energy", appearance: .energy, key: briefing.energyExplanationKey)
-                    if let capacity = briefing.energyBank?.capacity {
-                        Text("Morning: \(capacity)")
+                    if let morning = briefing.energyBank?.morningLevel {
+                        Text("Morning: \(morning)")
                             .font(.caption2).foregroundStyle(Color.dsHorizonTextSecondary)
                             .accessibilityIdentifier("today-energy-morning")
                     }
@@ -605,7 +605,7 @@ private struct TodayEnergyBankDetailView: View {
                         .fill(Color.dsHorizonTextSecondary.opacity(0.15))
                     RoundedRectangle(cornerRadius: 4)
                         .fill(todayVerdictColor(energyBank.actionVerdict))
-                        .frame(width: geo.size.width * CGFloat(max(0, min(energyBank.capacity, energyBank.current))) / CGFloat(max(energyBank.capacity, 1)))
+                        .frame(width: geo.size.width * CGFloat(max(0, min(100, energyBank.current))) / 100)
                 }
             }
             .frame(height: 8)
