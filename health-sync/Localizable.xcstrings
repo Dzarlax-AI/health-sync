@@ -1,6 +1,259 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Energy now": {
+      "comment": "Today ring caption: Energy right now",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energy now"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Энергия сейчас"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energija sada"
+          }
+        }
+      }
+    },
+    "Recovery this morning": {
+      "comment": "Today ring caption: morning recovery score",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery this morning"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление утром"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oporavak ujutru"
+          }
+        }
+      }
+    },
+    "Sleep last night": {
+      "comment": "Today ring caption: last night's sleep score",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sleep last night"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сон за ночь"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "San tokom noći"
+          }
+        }
+      }
+    },
+    "What to look at": {
+      "comment": "Today v2 section header for findings",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What to look at"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На что обратить внимание"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na šta obratiti pažnju"
+          }
+        }
+      }
+    },
+    "Health monitor": {
+      "comment": "Today v2 section header for the monitor tiles",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health monitor"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Монитор здоровья"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitor zdravlja"
+          }
+        }
+      }
+    },
+    "The monitor fills in once your watch sends today’s measurements.": {
+      "comment": "Today v2 monitor without tiles",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The monitor fills in once your watch sends today’s measurements."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Монитор заполнится, когда часы пришлют сегодняшние измерения."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitor će se popuniti kada sat pošalje današnja merenja."
+          }
+        }
+      }
+    },
+    "Waiting for sleep data from your watch": {
+      "comment": "Today v2 verdict status when the server sent no title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for sleep data from your watch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жду данные сна с часов"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čekam podatke o snu sa sata"
+          }
+        }
+      }
+    },
+    "Your watch has not sent data lately": {
+      "comment": "Today v2 verdict status when the server sent no title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your watch has not sent data lately"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Часы давно не присылали данные"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sat odavno nije slao podatke"
+          }
+        }
+      }
+    },
+    "No measurements from your watch yet": {
+      "comment": "Today v2 verdict status when the server sent no title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No measurements from your watch yet"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока нет измерений с часов"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Još nema merenja sa sata"
+          }
+        }
+      }
+    },
+    "Today’s assessment is updating": {
+      "comment": "Today v2 verdict status when the server sent no title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today’s assessment is updating"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка дня обновляется"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procena dana se ažurira"
+          }
+        }
+      }
+    },
+    "Today’s assessment is not ready yet": {
+      "comment": "Today v2 verdict status for an unknown state without a title",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today’s assessment is not ready yet"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка дня пока не готова"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procena dana još nije spremna"
+          }
+        }
+      }
+    },
     "Morning level": {
       "localizations": {
         "en": {

@@ -107,13 +107,143 @@ enum InsightFixtures {
              "insight": insight(titles[index + 1]), "ai_insight": ai,
              "destination": ["kind": key == "sleep" ? "sleep" : "section", "id": key == "energy" ? "activity" : key]]
         }
-        let object: [String: Any] = ["date": "2026-09-26", "decision_id": "synthetic", "snapshot_version": "synthetic-v1",
+        var object: [String: Any] = ["date": "2026-09-26", "decision_id": "synthetic", "snapshot_version": "synthetic-v1",
             "generation": ["state": state, "narrative_mode": mode, "fresh_for_snapshot": true, "slots": slots],
             "primary": insight(titles[0]), "ai_insight": ai, "domains": domains, "evidence": [],
             "changes": [["id": "synthetic", "domain": "energy", "severity": "info", "title": titles[3],
                          "detail": ru ? "Добавлены новые записи." : sr ? "Dodati su novi zapisi." : "New records were added.",
                          "evidence_ids": [], "destination": ["kind": "section", "id": "activity"]]]]
+        if arguments.contains("--insights-v2") {
+            object.merge(todayV2(ru: ru, sr: sr, arguments: arguments)) { _, new in new }
+        }
         return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// Synthetic Today v2 fields (`--insights-v2`): a morning with one
+    /// multi-day finding, or `--insights-v2-evening` with the bedtime line,
+    /// or `--insights-v2-waiting` before the night's data arrives. Texts,
+    /// units and number formats copy what the server renders
+    /// (`internal/insight/present.go` and the presentation catalog).
+    private static func todayV2(ru: Bool, sr: Bool, arguments: [String]) -> [String: Any] {
+        func t(_ en: String, _ ruText: String, _ srText: String) -> String { ru ? ruText : sr ? srText : en }
+        // Server `Number`: fixed decimals, comma for ru/sr.
+        func number(_ v: Double, _ decimals: Int) -> String {
+            let text = String(format: "%.\(decimals)f", v)
+            return ru || sr ? text.replacingOccurrences(of: ".", with: ",") : text
+        }
+        // Server `Duration`: "7 h 30 min" ("ч"/"мин" in ru).
+        func duration(_ hours: Double) -> String {
+            let minutes = Int((abs(hours) * 60).rounded())
+            let (h, m) = (minutes / 60, minutes % 60)
+            let (hu, mu) = ru ? ("ч", "мин") : ("h", "min")
+            if h == 0 { return "\(m) \(mu)" }
+            if m == 0 { return "\(h) \(hu)" }
+            return "\(h) \(hu) \(m) \(mu)"
+        }
+        let units: [String: String] = ["resting_hr": t("bpm", "уд/мин", "ud/min"), "hrv": t("ms", "мс", "ms"),
+                                       "respiratory_rate": t("breaths/min", "вдохов/мин", "udisaja/min"),
+                                       "wrist_temp": "°", "spo2": "%", "sleep_duration": ""]
+        // Server `valueText`.
+        func valueText(_ key: String, _ v: Double) -> String {
+            switch key {
+            case "sleep_duration": return duration(v)
+            case "wrist_temp":
+                var text = number(v, 1)
+                if v > 0 { text = "+" + text }
+                return text.replacingOccurrences(of: "-", with: "−") + "°"
+            case "spo2": return number(v, 0) + " %"
+            case "respiratory_rate": return number(v, 1) + " " + units[key]!
+            default: return number(v, 0) + " " + units[key]!
+            }
+        }
+        func stateLabel(_ state: String) -> String {
+            switch state {
+            case "above": return t("above usual", "выше обычного", "iznad uobičajenog")
+            case "below": return t("below usual", "ниже обычного", "ispod uobičajenog")
+            case "insufficient": return t("not enough data", "мало данных", "malo podataka")
+            default: return t("as usual", "как обычно", "kao obično")
+            }
+        }
+        let labels: [String: String] = ["resting_hr": t("Resting HR", "Пульс покоя", "Puls u miru"), "hrv": t("HRV", "ВСР", "HRV"),
+                                        "respiratory_rate": t("Breathing", "Дыхание", "Disanje"),
+                                        "wrist_temp": t("Wrist temperature", "Температура запястья", "Temperatura zgloba"),
+                                        "spo2": "SpO₂", "sleep_duration": t("Sleep", "Сон", "San")]
+        // Server `monitor()`: value_text, range_text from the same
+        // formatter, the overnight note for breathing and SpO2.
+        func tile(_ key: String, _ value: Double?, _ low: Double?, _ high: Double?, _ state: String,
+                  adverse: Bool = false) -> [String: Any] {
+            var tile: [String: Any] = ["key": key, "label": labels[key]!, "unit": units[key]!, "state": state,
+                                       "state_label": stateLabel(state), "as_of": "2026-09-26"]
+            if adverse { tile["adverse"] = true }
+            if let value { tile["value"] = value; tile["value_text"] = valueText(key, value) }
+            if let low, let high {
+                tile["usual_low"] = low
+                tile["usual_high"] = high
+                let range = "\(valueText(key, low))–\(valueText(key, high))"
+                tile["range_text"] = t("Usually \(range)", "Обычно \(range)", "Obično \(range)")
+            }
+            if key == "respiratory_rate" || key == "spo2" { tile["note"] = t("overnight", "за ночь", "preko noći") }
+            if ["resting_hr", "hrv", "sleep_duration"].contains(key) { tile["explanation_key"] = key }
+            return tile
+        }
+        let evening = arguments.contains("--insights-v2-evening")
+        let waiting = arguments.contains("--insights-v2-waiting")
+        let signal = !evening && !waiting
+        var verdict: [String: Any] = [
+            "state": waiting ? "waiting_sleep" : "ready", "mode": signal ? "active_recovery" : "moderate",
+            "day_part": evening ? "evening" : "morning",
+            "title": waiting ? t("Waiting for sleep data from your watch", "Жду данные сна с часов", "Čekam podatke o snu sa sata")
+                : evening ? t("🌙 Keep the evening calm", "🌙 Оставь вечер спокойным", "🌙 Ostavi veče mirnim")
+                : t("A light day today", "Сегодня — лёгкий день", "Danas je lak dan"),
+            "assessed_at": "2026-09-26T06:10:00Z",
+            "assessed_label": t("Morning assessment · 08:10", "Утренняя оценка · 08:10", "Jutarnja procena · 08:10"),
+        ]
+        if !waiting {
+            verdict["readiness"] = 52
+            verdict["reason"] = evening
+                ? t("Sleep and your morning measures are as usual.", "Сон и утренние показатели как обычно.", "San i jutarnji pokazatelji su kao obično.")
+                : t("The last few nights were shorter than usual.", "Последние ночи были короче обычного.", "Poslednjih noći san je bio kraći nego obično.")
+            verdict["action"] = ["id": evening ? "calm_evening" : "light_activity", "text": evening
+                ? t("Wind down an hour before bed.", "За час до сна убери экраны.", "Sat vremena pre spavanja skloni ekrane.")
+                : t("Choose light activity and go to bed half an hour earlier.", "Выбери лёгкую активность и ляг на полчаса раньше.", "Izaberi laganu aktivnost i lezi pola sata ranije.")]
+        }
+        if evening {
+            verdict["updated_at"] = "2026-09-26T11:40:00Z"
+            verdict["update_reason"] = "sleep_corrected"
+            verdict["update_label"] = t("Updated at 13:40: your sleep was fully counted", "Обновлено в 13:40: досчитался сон",
+                                        "Ažurirano u 13:40: san je do kraja izračunat")
+        }
+        var fields: [String: Any] = [
+            "verdict": verdict,
+            "monitor": [
+                tile("resting_hr", signal ? 64 : 56, 52, 58, signal ? "above" : "usual", adverse: signal),
+                tile("hrv", signal ? 31 : 41, 36, 48, signal ? "below" : "usual", adverse: signal),
+                tile("respiratory_rate", 16.8, 15.9, 17.4, "usual"),
+                tile("wrist_temp", 0.1, -0.3, 0.3, "usual"),
+                tile("spo2", nil, nil, nil, "insufficient"),
+                tile("sleep_duration", signal ? 6.2 : 8.05, 6.9, 8.2, signal ? "below" : "usual", adverse: signal),
+            ],
+        ]
+        if signal {
+            fields["findings"] = [[
+                "key": "sleep_debt_3n", "kind": "multiday", "direction": "below", "novelty": "new", "rank": 1,
+                "text": t("Over 3 nights you slept \(duration(2 + 40.0 / 60)) less than usual.", "За 3 ночи на \(duration(2 + 40.0 / 60)) меньше обычного.",
+                          "Za 3 noći ukupno je \(duration(2 + 40.0 / 60)) manje sna nego obično."),
+                "detail": t("Usually \(duration(7 + 35.0 / 60))", "Обычно \(duration(7 + 35.0 / 60))", "Obično \(duration(7 + 35.0 / 60))"),
+                "explanation_key": "sleep_duration", "destination": ["kind": "sleep", "id": "sleep"],
+            ]]
+            fields["lines"] = [[
+                "key": "hrv_low", "kind": "signal", "direction": "below", "novelty": "chronic",
+                "text": t("HRV below usual for 9 days now.", "ВСР ниже обычного уже 9 дн.", "HRV ispod uobičajenog već 9 dana."),
+                "destination": ["kind": "section", "id": "recovery"],
+            ]]
+        }
+        if evening {
+            fields["evening"] = ["wake": "07:30", "bedtime": "23:15",
+                                 "text": t("To wake up at 07:30, aim for bedtime at 23:15.", "Если хочешь встать в 07:30, ориентир для сна — 23:15.",
+                                           "Ako želiš da ustaneš u 07:30, cilj za spavanje je 23:15.")]
+        }
+        return fields
     }
 
     static func briefing() throws -> BriefingResponse {
@@ -122,6 +252,9 @@ enum InsightFixtures {
         }
         if ProcessInfo.processInfo.arguments.contains("--insights-server-unavailable") {
             throw URLError(.notConnectedToInternet)
+        }
+        if ProcessInfo.processInfo.arguments.contains("--insights-v2") {
+            return try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"2026-09-26","sleep":{"nights":1,"total_avg":6.2,"deep_avg":0.8,"rem_avg":1.4,"awake_avg":0.38,"efficiency":92},"sleep_quality":{"score_pct":61,"explanation_key":"sleep_score"},"readiness_today":52,"recovery_pct":52,"readiness_today_label":"Steady","readiness_explanation_key":"readiness","energy_bank":{"explanation_key":"energy","capacity":85,"current":48,"morning_level":60,"drain_so_far":12,"strain":8,"stress":4,"action_verdict":"moderate","verdict_label":"Moderate","verdict_reason":"Synthetic data"}}"#.utf8))
         }
         return try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"2026-09-26","sleep":{"nights":1,"total_avg":7.3,"deep_avg":0.8,"rem_avg":1.8,"awake_avg":0.38,"efficiency":95},"readiness_today":72,"recovery_pct":84,"readiness_today_label":"Steady","energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,"action_verdict":"moderate","verdict_label":"Moderate","verdict_reason":"Synthetic data"}}"#.utf8))
     }
