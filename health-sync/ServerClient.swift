@@ -276,6 +276,13 @@ final class ServerClient {
         _ = await serverLang(force: true)
     }
 
+    /// Identifies the server, account and content language that catalog names
+    /// belong to. Stays local and is never logged or displayed.
+    func metricCatalogContext() async -> String {
+        guard let fingerprint = try? config().fingerprint else { return "unconfigured" }
+        return fingerprint + "|" + (await serverLang())
+    }
+
     /// Account identity stays local and is never logged or displayed.
     func dashboardContext() throws -> String {
         if InsightFixtures.enabled || MetricCatalogFixtures.enabled { return "fixture" }

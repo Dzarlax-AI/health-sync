@@ -261,13 +261,23 @@ struct ExplanationV2Tests {
 
     @Test @MainActor func stageNamesComeFromCatalogWithFallback() throws {
         let store = MetricNameStore()
-        #expect(SleepStageName.localized("Deep", store: store) == "Deep")
+        #expect(SleepStageName.localized("Deep", store: store) == SleepStageName.fallback("Deep"))
         store.update([try metric(#","display_name":"Deep sleep","short_name":"Deep (server)""#)])
         #expect(SleepStageName.localized("Deep", store: store) == "Deep (server)")
         #expect(store.name(for: "sleep_deep") == "Deep sleep")
         // No catalog entry for this stage: the local string is the fallback.
         #expect(SleepStageName.localized("Core", store: store) == SleepStageName.fallback("Core"))
         #expect(store.name(for: "unknown_id", fallback: "unknown_id") == "unknown_id")
+    }
+
+    @Test @MainActor func emptyCatalogReplacesEntriesAndContext() throws {
+        let store = MetricNameStore()
+        store.update([try metric(#","display_name":"Deep sleep""#)], context: "server-a|en")
+        #expect(store.name(for: "sleep_deep") == "Deep sleep")
+        #expect(store.context == "server-a|en")
+        store.update([], context: "server-b|ru")
+        #expect(store.name(for: "sleep_deep") == nil)
+        #expect(store.context == "server-b|ru")
     }
 
     @Test @MainActor func blankNamesAreIgnored() throws {

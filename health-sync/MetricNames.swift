@@ -13,12 +13,16 @@ final class MetricNameStore {
     }
 
     private(set) var entries: [String: Entry] = [:]
+    /// Server URL + account + content language the entries belong to.
+    private(set) var context: String?
     private var loading = false
 
     init(metrics: [MetricSummary] = []) { update(metrics) }
 
-    func update(_ metrics: [MetricSummary]) {
-        guard !metrics.isEmpty else { return }
+    /// Replaces the catalog, including with an empty one, so names the new
+    /// catalog no longer has fall back locally.
+    func update(_ metrics: [MetricSummary], context: String? = nil) {
+        self.context = context
         var next: [String: Entry] = [:]
         for metric in metrics {
             next[metric.name] = Entry(displayName: metric.displayName?.nonBlank,
@@ -37,12 +41,20 @@ final class MetricNameStore {
         name(for: id, preferShort: preferShort) ?? fallback
     }
 
-    /// Loads the catalog once when a screen needs names but none are known.
+    /// Loads the catalog when none is known for the active server, account
+    /// and content language; reuses it while that context is unchanged.
     func ensureLoaded() async {
-        guard entries.isEmpty, !loading else { return }
+        guard !loading else { return }
+        let key = await ServerClient.shared.metricCatalogContext()
+        if context == key { return }
+        // Names from another server or language must not be shown.
+        if context != nil || !entries.isEmpty { update([], context: nil) }
         loading = true
         defer { loading = false }
-        if let metrics = try? await ServerClient.shared.listMetrics() { update(metrics) }
+        guard let metrics = try? await ServerClient.shared.listMetrics() else { return }
+        // Configuration changed while the request was in flight.
+        guard await ServerClient.shared.metricCatalogContext() == key else { return }
+        update(metrics, context: key)
     }
 }
 

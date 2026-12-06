@@ -60,8 +60,10 @@ struct ExplanationBlocksView: View {
                     Text("More details")
                         .font(.dsBodySm.weight(.semibold))
                         .foregroundStyle(Color.dsAccent)
+                        // On the label only: an identifier on the group would
+                        // override the identifiers of the content inside it.
+                        .accessibilityIdentifier("explanation-more-details")
                 }
-                .accessibilityIdentifier("explanation-more-details")
             }
         }
     }
@@ -164,6 +166,7 @@ private struct ExplanationEquationView: View {
                             .fill(term.isResult ? Color.dsSurface2 : Color.dsSurface)
                     )
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("explanation-equation-term")
                 }
             }
         }

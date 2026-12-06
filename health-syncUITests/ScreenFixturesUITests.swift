@@ -34,12 +34,14 @@ final class ScreenFixturesUITests: XCTestCase {
         // Summary leads; the technical equation stays behind "More details".
         XCTAssertTrue(app.staticTexts["You slept a bit longer than usual. Keep your usual bedtime tonight."].exists
                       || app.descendants(matching: .any)["explanation-summary"].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["Tonight's gap"].exists)
+        let equationTerms = app.descendants(matching: .any).matching(identifier: "explanation-equation-term")
+        XCTAssertEqual(equationTerms.count, 0)
         capture("Explanation sheet collapsed", app)
         let more = app.descendants(matching: .any)["explanation-more-details"].firstMatch
         XCTAssertTrue(more.exists)
         more.tap()
-        XCTAssertTrue(app.staticTexts["Tonight's gap"].waitForExistence(timeout: 5))
+        XCTAssertTrue(equationTerms.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(equationTerms.containing(NSPredicate(format: "label CONTAINS %@", "Tonight's gap")).firstMatch.exists)
         capture("Explanation sheet expanded", app)
     }
 
