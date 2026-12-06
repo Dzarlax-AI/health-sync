@@ -537,7 +537,7 @@ struct SleepExplanationEntry: View {
             let (cmp, brief) = await (comparison, briefing)
             guard !Task.isCancelled else { return }
             key = cmp?.explanationKey
-            scoreKey = brief?.sleepScoreExplanationKey
+            scoreKey = brief?.sleepScoreExplanationKey(forNight: date)
         }
     }
 }

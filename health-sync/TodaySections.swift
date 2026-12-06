@@ -128,9 +128,15 @@ struct TodayHeroBlock: View {
 
             if let key = briefing.sleepScoreExplanationKey {
                 HStack(spacing: .dsSpacingSm) {
-                    Text("Sleep score")
-                        .font(.dsBodySm.weight(.semibold))
-                        .foregroundStyle(Color.dsHorizonText)
+                    Group {
+                        if let pct = briefing.sleepQuality?.scorePct {
+                            Text("Sleep score \(pct)")
+                        } else {
+                            Text("Sleep score")
+                        }
+                    }
+                    .font(.dsBodySm.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonText)
                     ExplanationWhyButton(key: key, date: briefing.date, subject: String(localized: "Sleep score"))
                 }
                 .frame(width: contentWidth, alignment: .center)

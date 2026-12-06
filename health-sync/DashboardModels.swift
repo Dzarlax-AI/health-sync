@@ -109,14 +109,23 @@ struct HeadlineMetricDelta: Decodable, Sendable {
 /// a malformed object decodes to nil key rather than failing the briefing.
 struct SleepQuality: Decodable, Sendable {
     let explanationKey: String?
+    /// Server-computed score, 0-100; nil when absent.
+    let scorePct: Int?
 
-    enum CodingKeys: String, CodingKey { case explanationKey = "explanation_key" }
+    enum CodingKeys: String, CodingKey {
+        case explanationKey = "explanation_key"
+        case scorePct = "score_pct"
+    }
 
-    init(explanationKey: String? = nil) { self.explanationKey = explanationKey }
+    init(explanationKey: String? = nil, scorePct: Int? = nil) {
+        self.explanationKey = explanationKey
+        self.scorePct = scorePct
+    }
 
     init(from decoder: Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
-        self.init(explanationKey: ExplanationKey.normalized(try? c?.decodeIfPresent(String.self, forKey: .explanationKey)))
+        self.init(explanationKey: ExplanationKey.normalized(try? c?.decodeIfPresent(String.self, forKey: .explanationKey)),
+                  scorePct: try? c?.decodeIfPresent(Int.self, forKey: .scorePct))
     }
 }
 
@@ -124,6 +133,12 @@ extension BriefingResponse {
     /// "Why?" keys; nil hides the entry point (older servers).
     var energyExplanationKey: String? { ExplanationKey.normalized(energyBank?.explanationKey) }
     var sleepScoreExplanationKey: String? { ExplanationKey.normalized(sleepQuality?.explanationKey) }
+
+    /// The server explains `sleep_score` only for the briefing's own date, so
+    /// the Sleep screen shows the entry for that night only.
+    func sleepScoreExplanationKey(forNight date: String) -> String? {
+        self.date == date ? sleepScoreExplanationKey : nil
+    }
 }
 
 struct EnergyBank: Decodable, Sendable {

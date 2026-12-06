@@ -168,12 +168,16 @@ struct ExplanationTests {
         {"date":"2026-12-05",
          "energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,
                         "action_verdict":"moderate","verdict_reason":"x","explanation_key":"energy"},
-         "sleep_quality":{"explanation_key":"sleep_score","score":81}}
+         "sleep_quality":{"explanation_key":"sleep_score","score_pct":81}}
         """#.utf8))
         #expect(with.energyBank?.explanationKey == "energy")
         #expect(with.energyExplanationKey == "energy")
         #expect(with.sleepQuality?.explanationKey == "sleep_score")
         #expect(with.sleepScoreExplanationKey == "sleep_score")
+        #expect(with.sleepQuality?.scorePct == 81)
+        // Only the briefing's own night is explainable.
+        #expect(with.sleepScoreExplanationKey(forNight: "2026-12-05") == "sleep_score")
+        #expect(with.sleepScoreExplanationKey(forNight: "2026-12-04") == nil)
 
         // Older server: the fields are absent and the entry points hide.
         let without = try JSONDecoder().decode(BriefingResponse.self, from: Data(#"""
@@ -185,6 +189,7 @@ struct ExplanationTests {
         #expect(without.energyExplanationKey == nil)
         #expect(without.sleepQuality == nil)
         #expect(without.sleepScoreExplanationKey == nil)
+        #expect(without.sleepScoreExplanationKey(forNight: "2026-12-05") == nil)
 
         // Null, blank and a malformed object never fail the briefing.
         let odd = try JSONDecoder().decode(BriefingResponse.self, from: Data(#"""
@@ -198,6 +203,7 @@ struct ExplanationTests {
         let nulled = try JSONDecoder().decode(BriefingResponse.self,
             from: Data(#"{"date":"2026-12-05","sleep_quality":{"explanation_key":null}}"#.utf8))
         #expect(nulled.sleepScoreExplanationKey == nil)
+        #expect(nulled.sleepQuality?.scorePct == nil)
     }
 
     @Test
