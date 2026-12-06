@@ -168,10 +168,14 @@ struct EnergyBank: Decodable, Sendable {
     let flagDetails: [FlagDetail]?
     /// Optional "Why?" key (`energy`); absent on older servers.
     let explanationKey: String?
+    /// Morning level as the server recorded it; absent when the server
+    /// could not record it (e.g. the bank went below zero) or is older.
+    let morningLevel: Int?
 
     enum CodingKeys: String, CodingKey {
         case capacity, current, strain, stress, components
         case explanationKey = "explanation_key"
+        case morningLevel  = "morning_level"
         case drainSoFar    = "drain_so_far"
         case actionVerdict = "action_verdict"
         case verdictLabel  = "verdict_label"

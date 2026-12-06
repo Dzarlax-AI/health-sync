@@ -105,11 +105,12 @@ struct EnergyView: View {
                     }
                 }.domainHero(appearance)
                 if let bank = data.briefing?.energyBank {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0)),
-                                             count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: .dsSpacingSm) {
-                        DomainValueCard(title: "Capacity", value: bank.capacity.formatted(), icon: "battery.100percent", appearance: appearance)
+                    (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(alignment: .top, spacing: .dsSpacingSm))) {
+                        if let morning = bank.morningLevel {
+                            DomainValueCard(title: "Morning level", value: morning.formatted(), icon: "battery.100percent", appearance: appearance)
+                        }
                         DomainValueCard(title: "Drain so far", value: bank.drainSoFar.formatted(), icon: "arrow.down.right", appearance: appearance)
-                    }
+                    }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
                     DomainInsightSection(controller: insights, slot: "energy", appearance: appearance)
                     if bank.verdictLabel != nil || !bank.verdictReason.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -119,11 +120,10 @@ struct EnergyView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16).domainSurface(appearance)
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0)),
-                                             count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
+                    (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))) {
                         DomainValueCard(title: "Strain", value: bank.strain.formatted(), icon: "figure.run", appearance: appearance)
                         DomainValueCard(title: "Stress", value: bank.stress.formatted(), icon: "waveform.path.ecg", appearance: appearance)
-                    }
+                    }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
                 } else if data.briefingFailed || data.briefing != nil {
                     Text("Current energy is unavailable").foregroundStyle(Color.dsHorizonTextSecondary)
                 } else {

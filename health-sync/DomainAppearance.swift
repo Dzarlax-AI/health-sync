@@ -236,12 +236,19 @@ struct DomainValueCard: View {
     let icon: String
     let appearance: DomainAppearance
     var note: String?
+    @Environment(\.cardHeaderHeight) private var headerHeight
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Label { title } icon: { Image(systemName: icon) }
                 .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+                // Report the title's own height so cards side by side can
+                // give their header bands the height of the tallest title.
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: CardHeaderHeightKey.self, value: proxy.size.height)
+                })
+                .frame(minHeight: headerHeight, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(appearance.accent.opacity(0.07))
@@ -255,7 +262,11 @@ struct DomainValueCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
+            // Header bands share one height, so values line up right under
+            // them; the spare row height goes below the value and note.
+            Spacer(minLength: 0)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .horizonSurface(cornerRadius: 18)
     }
 }
@@ -273,5 +284,67 @@ extension DomainValueCard {
     /// App chrome title from the string catalog.
     init(title: LocalizedStringKey, value: String, icon: String, appearance: DomainAppearance, note: String? = nil) {
         self.init(title: Text(title), value: value, icon: icon, appearance: appearance, note: note)
+    }
+}
+
+/// A grid whose cells in one row share the row's height, so cards and
+/// buttons line up even when one label wraps. `LazyVGrid` sizes each cell
+/// on its own; `Grid` stretches cells that accept a flexible height.
+struct EqualHeightGrid<Item, ID: Hashable, Cell: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    let columns: Int
+    var spacing: CGFloat = .dsSpacingSm
+    @ViewBuilder let cell: (Item) -> Cell
+
+    var body: some View {
+        let count = max(columns, 1)
+        let rows = stride(from: 0, to: items.count, by: count).map { Array(items[$0..<min($0 + count, items.count)]) }
+        Grid(alignment: .topLeading, horizontalSpacing: spacing, verticalSpacing: spacing) {
+            ForEach(rows.indices, id: \.self) { index in
+                GridRow {
+                    ForEach(rows[index], id: id) { item in
+                        cell(item).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    // Keep the last row's cells at full-row column widths.
+                    ForEach(0..<(count - rows[index].count), id: \.self) { _ in
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The tallest card title among cards laid out side by side.
+struct CardHeaderHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension EnvironmentValues {
+    /// Minimum height of a `DomainValueCard` header band; nil when cards
+    /// stand alone or one per row.
+    @Entry var cardHeaderHeight: CGFloat?
+}
+
+private struct EqualCardHeaders: ViewModifier {
+    let enabled: Bool
+    @State private var tallest: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cardHeaderHeight, enabled && tallest > 0 ? tallest : nil)
+            .onPreferenceChange(CardHeaderHeightKey.self) { [binding = $tallest] height in
+                binding.wrappedValue = height
+            }
+    }
+}
+
+extension View {
+    /// Gives every `DomainValueCard` inside the same header-band height, so
+    /// titles, values and notes line up across a row.
+    func equalCardHeaders(_ enabled: Bool = true) -> some View {
+        modifier(EqualCardHeaders(enabled: enabled))
     }
 }

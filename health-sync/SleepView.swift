@@ -196,7 +196,7 @@ struct SleepView: View {
             layout {
                 DomainValueCard(title: "Sleep time", value: SleepPresentation.hours(n.asleepHours), icon: "moon.stars.fill", appearance: .sleep)
                 DomainValueCard(title: "Awake", value: SleepPresentation.hours(n.awakeHours), icon: "wake", appearance: .sleep)
-            }
+            }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
         }
     }
 

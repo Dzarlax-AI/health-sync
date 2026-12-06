@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Morning level": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morning level"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Утром было"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ujutru je bilo"
+          }
+        }
+      }
+    },
     "Unspecified sleep": {
       "comment": "Sleep stage legend / Last-night cell for sleep that the source did not split into stages (RingConn, iPhone Sleep Schedule, older Apple Watch). Must not reuse the word of the Sleep tab.",
       "localizations": {
