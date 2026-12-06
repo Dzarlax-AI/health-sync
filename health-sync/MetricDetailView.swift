@@ -90,7 +90,7 @@ struct MetricDetailView: View {
             .padding(.bottom, .dsTabBarClearance)
         }
         .background(Color.dsHorizonBackground)
-        .navigationTitle(LocalizedStringKey(displayName ?? metric))
+        .navigationTitle(Text(verbatim: displayName ?? metric))
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("metric-detail-\(metric)")
         .refreshable { await load() }
@@ -159,10 +159,10 @@ struct MetricDetailView: View {
             }
             }
             .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                     .foregroundStyle(Color.dsHorizonBorder)
-                AxisValueLabel(format: Date.FormatStyle(date: .omitted, time: .omitted, timeZone: .gmt).day().month(.abbreviated))
+                AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: .short)) } }
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
             }
@@ -199,7 +199,7 @@ struct MetricDetailView: View {
             statsRow(label: "Max",     value: stats.max)
             if let range = controller.availableRange {
                 Divider().padding(.leading, .dsSpacing)
-                statsRow(label: "Recorded since", value: range.from)
+                statsRow(label: "Recorded since", value: DisplayFormat.day(range.from))
             }
         }
         .dsDetailCard()

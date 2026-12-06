@@ -49,7 +49,7 @@ struct InsightPairView: View {
                         if ai.stale == true || stale {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Previous AI insight")
-                                if let date = ai.sourceDate { Text(date).font(.dsCaption) }
+                                if let date = ai.sourceDate { Text(verbatim: DisplayFormat.day(date)).font(.dsCaption) }
                                 if let generatedAt = ai.generatedAt,
                                    let date = generationDate(generatedAt) {
                                     Text(date, style: .time).font(.dsCaption)
@@ -166,7 +166,7 @@ struct DomainInsightSection: View {
                 HStack {
                     Text("Today's insight").font(.dsCaption.weight(.semibold))
                     Spacer()
-                    Text(snapshot.date).font(.dsCaption)
+                    Text(verbatim: DisplayFormat.day(snapshot.date)).font(.dsCaption)
                 }.foregroundStyle(headerColor)
                 InsightPairView(snapshot: snapshot, slot: slot, stale: controller.isStale, appearance: appearance)
                     .id("\(controller.contentIdentity)-\(snapshot.date)-\(slot)")

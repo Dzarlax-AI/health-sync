@@ -219,10 +219,7 @@ struct EnergyView: View {
     }
 
     private func displayDate(_ raw: String) -> String {
-        guard let date = try? Date(raw, strategy: .iso8601.year().month().day()) else { return raw }
-        var style = Date.FormatStyle().day().month(.abbreviated)
         // The API returns calendar dates, not instants in the device zone.
-        style.timeZone = TimeZone(secondsFromGMT: 0)!
-        return date.formatted(style)
+        DisplayFormat.day(raw, style: .short)
     }
 }

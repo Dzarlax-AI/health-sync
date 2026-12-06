@@ -297,7 +297,7 @@ final class SyncEngine {
 
     func testConnection() async -> ConnectionTestResult {
         if productionComposition && SyncRuntime.isTestMode {
-            return .failed(.init(code: .configuration, message: "Connection testing is disabled in test mode"))
+            return .failed(.init(.configuration, .testModeDisabled))
         }
         guard let config = try? configuration.snapshot() else { return .failed(configurationAccessFailure) }
         do {
@@ -531,8 +531,7 @@ final class SyncEngine {
     }
 
     private func oversizedFailure(_ chunks: OversizedMetricChunks) -> SyncFailure {
-        .init(code: .rejectedAck,
-              message: "Server rejected \(chunks.days.count + chunks.sleep.count) oversized upload(s); retrying later")
+        .init(.rejectedAck, .oversized(chunks.days.count + chunks.sleep.count))
     }
 
     /// Keeps skipped oversized chunks visible after a metrics receipt clears
@@ -879,23 +878,23 @@ final class SyncEngine {
     private func failure(_ error: Error) -> SyncFailure {
         if let keyError = error as? APIKeyError {
             return keyError == .locked
-                ? .init(code: .locked, message: String(localized: "API key temporarily unavailable"))
-                : .init(code: .credentialsUnavailable, message: String(localized: "API key temporarily unavailable"))
+                ? .init(.locked, .apiKeyUnavailable)
+                : .init(.credentialsUnavailable, .apiKeyUnavailable)
         }
         if let error = error as? SyncTransportError { switch error {
         case .configuration, .unauthorized: return configurationFailureValue
-        case .invalidAcknowledgement: return .init(code: .rejectedAck, message: "Server did not confirm the upload")
-        case .partialAcknowledgement: return .init(code: .partialAck, message: "Server reported a partial workout upload")
+        case .invalidAcknowledgement: return .init(.rejectedAck, .noAcknowledgement)
+        case .partialAcknowledgement: return .init(.partialAck, .partialWorkoutUpload)
         case .cancelled: return cancelledFailure
-        case .redirected: return .init(code: .authorization, message: "Server rejected authentication")
+        case .redirected: return .init(.authorization, .authenticationRejected)
         case .http(let code, _):
             let transient = code == 408 || code == 429 || code >= 500
-            return .init(code: transient ? .transport : .rejectedAck, message: "Server returned HTTP \(code)")
-        case .network: return .init(code: .transport, message: "Network request failed")
+            return .init(transient ? .transport : .rejectedAck, .httpStatus(code))
+        case .network: return .init(.transport, .network)
         } }
-        if let error = error as? HKError { return error.code == .errorDatabaseInaccessible ? .init(code: .locked, message: "Device is locked") : .init(code: .healthData, message: "Health data is unavailable") }
+        if let error = error as? HKError { return error.code == .errorDatabaseInaccessible ? .init(.locked, .deviceLocked) : .init(.healthData, .healthUnavailable) }
         if error is CancellationError { return cancelledFailure }
-        return .init(code: .healthData, message: "Health data sync failed")
+        return .init(.healthData, .healthSyncFailed)
     }
 
     private var configurationAccessFailure: SyncFailure {
@@ -931,10 +930,10 @@ final class SyncEngine {
                                            failure: stateFailureValue)
         uiState = Self.ui(metrics: metrics, workouts: workouts, configured: true, syncing: false)
     }
-    private var configurationFailureValue: SyncFailure { .init(code: .configuration, message: "Configure the server URL and API key") }
-    private var stateFailureValue: SyncFailure { .init(code: .statePersistence, message: "Unable to save sync state") }
-    private var cancelledFailure: SyncFailure { .init(code: .cancelled, message: "Sync was cancelled") }
-    private var retryFailure: SyncFailure { .init(code: .transport, message: "Retry scheduled") }
+    private var configurationFailureValue: SyncFailure { .init(.configuration, .configurationMissing) }
+    private var stateFailureValue: SyncFailure { .init(.statePersistence, .stateNotSaved) }
+    private var cancelledFailure: SyncFailure { .init(.cancelled, .cancelled) }
+    private var retryFailure: SyncFailure { .init(.transport, .retryScheduled) }
     private func cancelled(_ config: SyncConfiguration) async -> SyncOutcome {
         if var state, isCurrent(config) {
             // Keep a more specific failure: an expiry must not lift a block or
@@ -974,7 +973,7 @@ final class SyncEngine {
         let acceptedAt = Date().addingTimeInterval(-600)
         let pendingSince = Date().addingTimeInterval(-300)
         let retryAt = Date().addingTimeInterval(120)
-        let retryFailure = SyncFailure(code: .transport, message: "Retry scheduled")
+        let retryFailure = SyncFailure(.transport, .retryScheduled)
 
         switch status {
         case .notConfigured:

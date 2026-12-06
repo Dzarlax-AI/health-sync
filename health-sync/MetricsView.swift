@@ -143,7 +143,7 @@ struct MetricsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let date = MetricDateWindow.date(metric.max) {
-                        Text("Last record: \(date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt)))")
+                        Text("Last record: \(DisplayFormat.day(date))")
                             .font(.dsCaption)
                             .foregroundStyle(Color.dsHorizonTextSecondary)
                     }

@@ -99,7 +99,7 @@ struct SectionDetailView: View {
                 DomainGauge(value: recoveryBriefing?.recoveryPct.map { "\($0)%" } ?? "—", label: "Recovery", fraction: recoveryBriefing?.recoveryPct.map { Double($0) / 100 }, appearance: appearance)
                     .accessibilityIdentifier("domain-hero-recovery")
             } else if let first = section.details.first {
-                DomainGauge(value: first.value, label: LocalizedStringKey(first.label), fraction: nil, appearance: appearance)
+                DomainGauge(value: first.value, label: Text(verbatim: first.label), fraction: nil, appearance: appearance)
                     .accessibilityIdentifier("domain-hero-\(sectionKey)")
             }
         }
@@ -139,7 +139,7 @@ struct SectionDetailView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .top),
                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: .dsSpacingSm) {
             ForEach(details, id: \.self) { detail in
-                DomainValueCard(title: LocalizedStringKey(detail.label), value: detail.value,
+                DomainValueCard(title: Text(verbatim: detail.label), value: detail.value,
                                 icon: detail.trend == "up" ? "arrow.up.right" : detail.trend == "down" ? "arrow.down.right" : appearance.icon,
                                 appearance: appearance, note: detail.note)
             }
@@ -193,10 +193,10 @@ struct SectionDetailView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { _ in
+                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                         .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel(format: dynamicTypeSize.isAccessibilitySize ? .dateTime.day().month(.twoDigits) : .dateTime.day().month(.abbreviated))
+                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
@@ -230,10 +230,10 @@ struct SectionDetailView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { _ in
+                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                         .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel(format: dynamicTypeSize.isAccessibilitySize ? .dateTime.day().month(.twoDigits) : .dateTime.day().month(.abbreviated))
+                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
@@ -274,10 +274,10 @@ struct SectionDetailView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { _ in
+                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                         .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel(format: dynamicTypeSize.isAccessibilitySize ? .dateTime.day().month(.twoDigits) : .dateTime.day().month(.abbreviated))
+                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }

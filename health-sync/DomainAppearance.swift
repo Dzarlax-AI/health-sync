@@ -126,8 +126,8 @@ struct DomainPageHeader: View {
         VStack(spacing: 4) {
             Text(title).font(.system(.title, design: .rounded).weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
-            if let date, let parsed = try? Date(date, strategy: .iso8601.year().month().day()) {
-                Text(parsed, format: .dateTime.weekday(.wide).day().month(.wide))
+            if let date, DisplayFormat.isoDay(date) != nil {
+                Text(verbatim: DisplayFormat.day(date, style: .header))
                     .font(.dsBodySm).foregroundStyle(Color.dsHorizonText)
             }
         }
@@ -139,7 +139,8 @@ struct DomainPageHeader: View {
 /// The raw value is never clamped; only the arc is bounded to its track.
 struct DomainGauge: View {
     let value: String
-    let label: LocalizedStringKey
+    /// `Text` so server labels can be passed verbatim.
+    let label: Text
     let fraction: Double?
     let appearance: DomainAppearance
     var size: CGFloat = 178
@@ -152,12 +153,12 @@ struct DomainGauge: View {
             if dynamicTypeSize.isAccessibilitySize {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        Text(label).font(.callout).fixedSize()
+                        label.font(.callout).fixedSize()
                         Spacer(minLength: 0)
                         accessibleValue.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(label).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        label.font(.callout).fixedSize(horizontal: false, vertical: true)
                         accessibleValue
                     }
                 }
@@ -196,7 +197,7 @@ struct DomainGauge: View {
                         .monospacedDigit().foregroundStyle(Color.dsHorizonText)
                         .lineLimit(1).minimumScaleFactor(0.5)
                     if showsCaption && compact {
-                        Text(label).font(.caption2.weight(.medium))
+                        label.font(.caption2.weight(.medium))
                             .foregroundStyle(Color.dsHorizonTextSecondary).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -204,7 +205,7 @@ struct DomainGauge: View {
             }
             .frame(width: size, height: size)
             if showsCaption && !compact {
-                Text(label).font(.body).foregroundStyle(Color.dsHorizonText)
+                label.font(.body).foregroundStyle(Color.dsHorizonText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -213,7 +214,8 @@ struct DomainGauge: View {
 }
 
 struct DomainValueCard: View {
-    let title: LocalizedStringKey
+    /// `Text` so server labels can be passed verbatim.
+    let title: Text
     let value: String
     let icon: String
     let appearance: DomainAppearance
@@ -221,7 +223,7 @@ struct DomainValueCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(title, systemImage: icon)
+            Label { title } icon: { Image(systemName: icon) }
                 .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,5 +241,21 @@ struct DomainValueCard: View {
             .padding(12)
         }
         .horizonSurface(cornerRadius: 18)
+    }
+}
+
+extension DomainGauge {
+    /// App chrome label from the string catalog.
+    init(value: String, label: LocalizedStringKey, fraction: Double?, appearance: DomainAppearance,
+         size: CGFloat = 178, compact: Bool = false, showsCaption: Bool = true) {
+        self.init(value: value, label: Text(label), fraction: fraction, appearance: appearance,
+                  size: size, compact: compact, showsCaption: showsCaption)
+    }
+}
+
+extension DomainValueCard {
+    /// App chrome title from the string catalog.
+    init(title: LocalizedStringKey, value: String, icon: String, appearance: DomainAppearance, note: String? = nil) {
+        self.init(title: Text(title), value: value, icon: icon, appearance: appearance, note: note)
     }
 }

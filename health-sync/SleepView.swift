@@ -246,10 +246,10 @@ struct SleepView: View {
             .chartLegend(.hidden)
             .chartXAxis {
                 if !dynamicTypeSize.isAccessibilitySize {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                             .foregroundStyle(Color.dsHorizonBorder)
-                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                        AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: .short)) } }
                             .foregroundStyle(Color.dsHorizonTextSecondary)
                     }
                 }
@@ -267,7 +267,7 @@ struct SleepView: View {
             VStack(alignment: .leading, spacing: .dsSpacingSm) {
                 if dynamicTypeSize.isAccessibilitySize,
                    let first = stagePoints.first?.date, let last = stagePoints.last?.date {
-                    Text("\(first, format: .dateTime.day().month(.abbreviated)) – \(last, format: .dateTime.day().month(.abbreviated))")
+                    Text(verbatim: DisplayFormat.dayRange(from: first, to: last))
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

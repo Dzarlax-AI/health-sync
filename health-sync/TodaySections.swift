@@ -60,10 +60,7 @@ struct TodayPageHeader: View {
     }
 
     private var formattedDate: String {
-        guard let parsed = try? Date(date, strategy: .iso8601.year().month().day()) else {
-            return date
-        }
-        return parsed.formatted(.dateTime.day().month(.wide).year())
+        DisplayFormat.day(date, style: .header)
     }
 }
 
@@ -573,9 +570,9 @@ private struct TodayDailyPlanCard: View {
     private var planTitle: String {
         if hasFreshPlan {
             let title = aiResponse?.plan?.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return title.isEmpty ? "AI plan" : title
+            return title.isEmpty ? String(localized: "AI plan") : title
         }
-        return decision.label ?? "Plan for today"
+        return decision.label ?? String(localized: "Plan for today")
     }
 
     private var planBody: String? {
@@ -630,7 +627,7 @@ private struct TodayDailyPlanCard: View {
             if !hasFreshPlan, let previous = aiResponse?.previous {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Previous AI insight").font(.dsCaption)
-                    Text(previous.sourceDate).font(.dsCaption)
+                    Text(verbatim: DisplayFormat.day(previous.sourceDate)).font(.dsCaption)
                     Text(previous.text).font(.dsBodySm)
                 }.foregroundStyle(Color.dsHorizonTextSecondary)
             }
@@ -960,7 +957,7 @@ private struct TodayAIInsightExpanded: View {
             if let previous = response.previous {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Previous AI insight")
-                    Text(previous.sourceDate)
+                    Text(verbatim: DisplayFormat.day(previous.sourceDate))
                     Text(response.generating ? "AI insight is updating" : "Previous context")
                 }.font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
             }
@@ -1421,8 +1418,23 @@ private func todaySectionStatusBadge(_ section: BriefingSection) -> some View {
     if let label = section.statusLabel, !label.isEmpty {
         DSStatusBadge(verbatim: label, status: todayBadgeStatus(section.status))
     } else {
-        DSStatusBadge(text: LocalizedStringKey(section.status.capitalized),
-                      status: todayBadgeStatus(section.status))
+        if let title = todayStatusTitle(section.status) {
+            DSStatusBadge(text: title, status: todayBadgeStatus(section.status))
+        } else {
+            DSStatusBadge(verbatim: section.status.capitalized, status: todayBadgeStatus(section.status))
+        }
+    }
+}
+
+/// Literal catalog keys for the known server status codes; unknown codes
+/// are shown as sent.
+private func todayStatusTitle(_ status: String) -> LocalizedStringKey? {
+    switch status.lowercased() {
+    case "good": return "Good"
+    case "fair": return "Fair"
+    case "low": return "Low"
+    case "optimal": return "Optimal"
+    default: return nil
     }
 }
 

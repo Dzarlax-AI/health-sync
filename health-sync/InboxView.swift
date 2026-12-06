@@ -39,7 +39,7 @@ struct TodayPendingCheckinCard: View {
                     .textCase(.uppercase)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                 Spacer()
-                Text(verbatim: prompt.localDate)
+                Text(verbatim: DisplayFormat.day(prompt.localDate))
                     .font(.caption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
@@ -370,7 +370,7 @@ private struct InboxItemRow: View {
                     .font(.headline)
                     .foregroundStyle(Color.dsHorizonText)
                 Spacer()
-                Text(verbatim: item.localDate)
+                Text(verbatim: DisplayFormat.day(item.localDate))
                     .font(.caption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
@@ -462,7 +462,7 @@ struct InboxDetailView: View {
                                         .font(.title3.weight(.semibold))
                                         .foregroundStyle(Color.dsHorizonText)
                                     Spacer()
-                                    Text(verbatim: detail.localDate)
+                                    Text(verbatim: DisplayFormat.day(detail.localDate))
                                         .font(.caption)
                                         .foregroundStyle(Color.dsHorizonTextSecondary)
                                 }
