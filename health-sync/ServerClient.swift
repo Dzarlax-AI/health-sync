@@ -351,22 +351,41 @@ final class ServerClient {
     /// server resolves the window (health_dashboard #350).
     func sleepNights(days: Int) async throws -> [SleepNight] {
         if InsightFixtures.enabled { return InsightFixtures.sleepNights(days: days) }
-        return try await sleepNights(query: [URLQueryItem(name: "days", value: String(days))])
+        guard let response = try await sleepNightsResponse(query: [URLQueryItem(name: "days", value: String(days))]) else {
+            return []
+        }
+        if ServerWindow.honors(days: days, from: response.from, to: response.to) { return response.nights }
+        // A server before #350 ignores `days` and answers its default window.
+        let window = MetricDateWindow.endingToday(days: days)
+        return try await sleepNights(from: window.from, to: window.to)
     }
 
     /// The newest night with sleep data, however old (`latest=1`, #350).
     func latestSleepNight() async throws -> SleepNight? {
         if InsightFixtures.enabled { return SleepNight.latest(in: InsightFixtures.sleepNights(days: 90)) }
-        return SleepNight.latest(in: try await sleepNights(query: [URLQueryItem(name: "latest", value: "1")]))
+        guard let response = try await sleepNightsResponse(query: [URLQueryItem(name: "latest", value: "1")]) else {
+            return nil
+        }
+        if ServerWindow.honorsLatest(from: response.from, to: response.to, nights: response.nights.count) {
+            return SleepNight.latest(in: response.nights)
+        }
+        // A server before #350 ignores `latest`: look back over a long window.
+        let lookback = MetricDateWindow.endingToday(days: 90)
+        return SleepNight.latest(in: try await sleepNights(from: lookback.from, to: lookback.to))
     }
 
     private func sleepNights(query: [URLQueryItem]) async throws -> [SleepNight] {
+        try await sleepNightsResponse(query: query)?.nights ?? []
+    }
+
+    /// nil when the server has no such route.
+    private func sleepNightsResponse(query: [URLQueryItem]) async throws -> SleepNightsResponse? {
         do {
-            return try await get(SleepNightsResponse.self, path: "/api/sleep/nights", query: query).nights
+            return try await get(SleepNightsResponse.self, path: "/api/sleep/nights", query: query)
         } catch ServerError.http(404, _) {
             // An older server without the route: no nights, not an error.
             // Other failures (auth, 5xx, decoding) stay visible.
-            return []
+            return nil
         }
     }
 
@@ -408,7 +427,15 @@ final class ServerClient {
         } else if bucket == "day" {
             q.append(URLQueryItem(name: "view", value: "quantity"))
         }
-        return try await get(MetricDataResponse.self, path: "/api/metrics/data", query: q)
+        let response = try await get(MetricDataResponse.self, path: "/api/metrics/data", query: q)
+        if let days, from == nil, response.window == nil {
+            // A server before #350 ignores `days` and does not echo a window:
+            // ask again with explicit bounds instead of its default week.
+            let window = MetricDateWindow.endingToday(days: days)
+            return try await metricData(name: name, from: window.from, to: to ?? window.to, bucket: bucket,
+                                        aggregation: aggregation, bySource: bySource)
+        }
+        return response
     }
 
     func metricRange(name: String) async throws -> MetricDateRange {

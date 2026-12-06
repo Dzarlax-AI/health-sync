@@ -35,6 +35,9 @@ struct DashboardModelsTests {
                                            axis: .init(min: 80, max: nil)) == fallback)
         #expect(DashboardChartScale.domain(for: "blood_oxygen_saturation", values: [95, 97], isBar: false,
                                            axis: .init(min: 100, max: 80)) == fallback)
+        // Fractional bounds stay as sent while the observations fit inside.
+        #expect(DashboardChartScale.domain(for: "ratio", values: [0.3, 0.7], isBar: false,
+                                           axis: .init(min: 0.2, max: 0.8)) == 0.2...0.8)
         #expect(DashboardChartScale.AxisHint(min: nil, max: nil).nonEmpty == nil)
         #expect(hint.nonEmpty == hint)
         // Bars keep their zero baseline from Charts.

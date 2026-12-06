@@ -15,7 +15,7 @@ final class SyncStatusUITests: XCTestCase {
                 XCTAssertTrue(pill.waitForExistence(timeout: 5), variant)
                 let value = pill.value as? String ?? ""
                 XCTAssertTrue(value.contains("Нет связи с сервером"), "\(variant): \(value)")
-                XCTAssertTrue(value.contains("Повтор через"), "\(variant): \(value)")
+                XCTAssertTrue(value.contains("Повтор после"), "\(variant): \(value)")
                 XCTAssertFalse(value.lowercased().contains("ожидание повтора"), variant)
                 // One short line, not a banner.
                 XCTAssertLessThanOrEqual(pill.frame.height, large ? 120 : 50, variant)
@@ -50,7 +50,7 @@ final class SyncStatusUITests: XCTestCase {
         let app = launch(locale: "en", dark: false, large: false)
         let pill = app.buttons["today-sync-status"]
         XCTAssertTrue(pill.waitForExistence(timeout: 5))
-        XCTAssertTrue((pill.value as? String ?? "").contains("Retry in"))
+        XCTAssertTrue((pill.value as? String ?? "").contains("Retry after"))
         pill.tap()
         let settings = app.buttons["sync-detail-open-settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))

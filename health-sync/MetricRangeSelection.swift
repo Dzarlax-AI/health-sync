@@ -48,9 +48,32 @@ struct MetricDateWindow: Hashable {
         return ending(at: today, days: max(1, days)) ?? Self(from: today, to: today)!
     }
 
+    /// Number of calendar days in the window, both ends included.
+    var dayCount: Int? {
+        guard let start = Self.date(from), let end = Self.date(to),
+              let days = Self.calendar.dateComponents([.day], from: start, to: end).day else { return nil }
+        return days + 1
+    }
+
     var caption: String {
         guard let start = Self.date(from), let end = Self.date(to) else { return "" }
         return DisplayFormat.dayRange(from: start, to: end)
+    }
+}
+
+/// Detects whether a server resolved a day-count or latest-night request
+/// itself (health_dashboard #350) or answered its default window.
+enum ServerWindow {
+    static func honors(days: Int, from: String?, to: String?) -> Bool {
+        guard let from, let to, let window = MetricDateWindow(from: from, to: to) else { return false }
+        return window.dayCount == days
+    }
+
+    /// `latest=1` returns at most one night and `from == to`.
+    static func honorsLatest(from: String?, to: String?, nights: Int) -> Bool {
+        if nights > 1 { return false }
+        guard let from, let to else { return nights == 0 }
+        return from == to
     }
 }
 

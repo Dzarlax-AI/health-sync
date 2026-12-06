@@ -449,7 +449,7 @@ enum DashboardChartScale {
         // 0-100 for other percentages. An observed value outside them still
         // widens the scale, so nothing is ever clipped.
         if let lower = axis?.min, let upper = axis?.max, lower.isFinite, upper.isFinite, lower < upper {
-            return Swift.min(lower, floor(minimum))...Swift.max(upper, ceil(maximum))
+            return (minimum < lower ? floor(minimum) : lower)...(maximum > upper ? ceil(maximum) : upper)
         }
 
         // Fallback for servers without bounds. Saturation is expressed as a percentage and is clinically read on

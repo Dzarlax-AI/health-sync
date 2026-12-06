@@ -24,6 +24,8 @@ struct SyncStatusSummary: Equatable {
         case inMinutes(Int)
         case today(Date)
         case tomorrow(Date)
+        /// A `Retry-After` can be days away.
+        case later(Date)
     }
 
     let status: SyncStatus
@@ -82,6 +84,8 @@ struct SyncStatusSummary: Equatable {
     /// The person has to act before sync can continue.
     var needsUserAction: Bool {
         if status == .notConfigured || primaryAction == .configure { return true }
+        // The engine holds the rest of a partly accepted upload for a manual try.
+        if cause == .partlyAccepted { return true }
         guard retryAt == nil else { return false }
         return status == .error && cause != .interrupted
     }
@@ -97,7 +101,10 @@ struct SyncStatusSummary: Equatable {
         let seconds = retryAt.timeIntervalSince(now)
         if seconds <= 45 { return .soon }
         if seconds < 3600 { return .inMinutes(max(1, Int((seconds / 60).rounded(.up)))) }
-        return calendar.isDate(retryAt, inSameDayAs: now) ? .today(retryAt) : .tomorrow(retryAt)
+        if calendar.isDate(retryAt, inSameDayAs: now) { return .today(retryAt) }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(retryAt, inSameDayAs: tomorrow) { return .tomorrow(retryAt) }
+        return .later(retryAt)
     }
 
     // MARK: Text
@@ -113,31 +120,39 @@ struct SyncStatusSummary: Equatable {
         case .error: return String(localized: "Sync issue")
         case .partial, .retryPending:
             guard let retryAt else { return String(localized: "Partly sent") }
-            return Self.retryText(Self.retryTiming(retryAt, now: now))
+            return Self.retryText(Self.retryTiming(retryAt, now: now), retryAt: retryAt)
         }
     }
 
-    static func retryText(_ timing: RetryTiming) -> String {
+    /// `retryAt` is the earliest moment the engine may try again, not a
+    /// scheduled attempt: the next timer or background run does it. The
+    /// text therefore says "after", never "at".
+    static func retryText(_ timing: RetryTiming, retryAt: Date) -> String {
         switch timing {
         case .soon: return String(localized: "Retrying soon")
-        case .inMinutes(let minutes): return String(localized: "Retry in \(minutes) min")
-        case .today(let date): return String(localized: "Retry at \(time(date))")
-        case .tomorrow(let date): return String(localized: "Retry tomorrow at \(time(date))")
+        case .inMinutes, .today: return String(localized: "Retry after \(time(retryAt))")
+        case .tomorrow(let date): return String(localized: "Retry tomorrow after \(time(date))")
+        case .later(let date): return String(localized: "Retry after \(dayAndTime(date))")
         }
     }
 
-    /// "in 10 min (14:20)" style value for the detail's next-attempt row.
+    /// "Not before 14:20 (in 10 min)" style value for the next-attempt row.
     static func nextAttemptText(_ retryAt: Date, now: Date = .now) -> String {
         switch retryTiming(retryAt, now: now) {
         case .soon: return String(localized: "In a moment")
-        case .inMinutes(let minutes): return String(localized: "In \(minutes) min, at \(time(retryAt))")
-        case .today(let date): return String(localized: "Today at \(time(date))")
-        case .tomorrow(let date): return String(localized: "Tomorrow at \(time(date))")
+        case .inMinutes(let minutes): return String(localized: "Not before \(time(retryAt)) (in \(minutes) min)")
+        case .today(let date): return String(localized: "Not before \(time(date))")
+        case .tomorrow(let date): return String(localized: "Not before tomorrow, \(time(date))")
+        case .later(let date): return String(localized: "Not before \(dayAndTime(date))")
         }
     }
 
     private static func time(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: DisplayFormat.locale))
+    }
+
+    private static func dayAndTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: DisplayFormat.locale))
     }
 
     /// Headline of the detail sheet.
@@ -160,7 +175,7 @@ struct SyncStatusSummary: Equatable {
         case .noConnection: return String(localized: "Can't reach the server")
         case .serverBusy: return String(localized: "The server is busy")
         case .serverDown: return String(localized: "The server is temporarily down")
-        case .serverRejected: return String(localized: "The server didn't take the data")
+        case .serverRejected: return String(localized: "The upload wasn't confirmed")
         case .partlyAccepted: return String(localized: "Only part of the data was saved")
         case .deviceLocked: return String(localized: "iPhone is locked")
         case .serverSettings: return String(localized: "Check the server settings")
@@ -192,9 +207,9 @@ struct SyncStatusSummary: Equatable {
         case .serverDown:
             return String(localized: "The server isn't answering right now. It's usually being updated.")
         case .serverRejected:
-            return String(localized: "The server answered but didn't keep the data. This can happen while it's being updated.")
+            return String(localized: "The app couldn't confirm that the server saved this data, so it will send it again. This can happen while the server is being updated.")
         case .partlyAccepted:
-            return String(localized: "Some data was saved. The rest will be sent again.")
+            return String(localized: "Some data was saved. The rest needs one more try.")
         case .deviceLocked:
             return String(localized: "Health data can only be read while your iPhone is unlocked.")
         case .serverSettings:
@@ -222,7 +237,9 @@ struct SyncStatusSummary: Equatable {
             return String(localized: "Just unlock your iPhone. Sending continues by itself.")
         case .healthUnavailable:
             return String(localized: "Usually not. If it keeps happening, check this app's access in the Health app.")
-        case .noConnection, .serverBusy, .serverDown, .serverRejected, .partlyAccepted:
+        case .partlyAccepted:
+            return String(localized: "Yes: tap Try again now to send the rest.")
+        case .noConnection, .serverBusy, .serverDown, .serverRejected:
             return String(localized: "No. Your data is safe on this iPhone and will be sent automatically.")
         case .serverSettings, .progressNotSaved, .interrupted:
             return retryAt != nil

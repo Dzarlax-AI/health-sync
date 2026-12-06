@@ -6,6 +6,10 @@ import Testing
 struct SyncStatusSummaryTests {
     private let now = Date(timeIntervalSince1970: 1_796_000_000)
 
+    private func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: DisplayFormat.locale))
+    }
+
     private func channel(_ status: SyncStatus, retryIn seconds: TimeInterval? = nil,
                          failure: SyncFailure? = nil, acceptedAgo: TimeInterval? = nil) -> SyncChannelSnapshot {
         SyncChannelSnapshot(status: status,
@@ -53,6 +57,9 @@ struct SyncStatusSummaryTests {
         #expect(SyncStatusSummary.retryTiming(later, now: noon, calendar: calendar) == .today(later))
         let tomorrow = noon.addingTimeInterval(14 * 3600)
         #expect(SyncStatusSummary.retryTiming(tomorrow, now: noon, calendar: calendar) == .tomorrow(tomorrow))
+        // A long Retry-After is not "tomorrow".
+        let twoDays = noon.addingTimeInterval(172_800)
+        #expect(SyncStatusSummary.retryTiming(twoDays, now: noon, calendar: calendar) == .later(twoDays))
     }
 
     @Test func waitingForRetryExplainsCauseTimingAndNoActionNeeded() {
@@ -63,7 +70,10 @@ struct SyncStatusSummaryTests {
         #expect(summary.cause == .noConnection)
         #expect(summary.retryAt == now.addingTimeInterval(600))
         #expect(!summary.needsUserAction)
-        #expect(summary.pillText(now: now) == String(localized: "Retry in \(10) min"))
+        // retryAt only gates the next run, so the pill says "after", not "at".
+        #expect(summary.pillText(now: now) == String(localized: "Retry after \(clock(now.addingTimeInterval(600)))"))
+        #expect(SyncStatusSummary.nextAttemptText(now.addingTimeInterval(600), now: now)
+                == String(localized: "Not before \(clock(now.addingTimeInterval(600))) (in \(10) min)"))
         #expect(summary.headline == String(localized: "Can't reach the server"))
         #expect(summary.whatToDo == String(localized: "No. Your data is safe on this iPhone and will be sent automatically."))
         // The pill stays one short line: no jargon, no cause, no channel names.
@@ -82,7 +92,19 @@ struct SyncStatusSummaryTests {
             workouts: channel(.retryPending, retryIn: 5 * 60, failure: SyncFailure(.transport, .httpStatus(502)))))
         #expect(summary.cause == .serverDown)
         #expect(summary.lastAcceptedAt == now.addingTimeInterval(-120))
-        #expect(summary.pillText(now: now) == String(localized: "Retry in \(5) min"))
+        #expect(summary.pillText(now: now) == String(localized: "Retry after \(clock(now.addingTimeInterval(300)))"))
+    }
+
+    @Test func partlyAcceptedAsksForAManualTryAndUnconfirmedIsNotDiscarded() {
+        let partial = SyncStatusSummary(state: state(.partial,
+            metrics: channel(.accepted, acceptedAgo: 60),
+            workouts: channel(.error, failure: SyncFailure(.partialAck, .partialWorkoutUpload))))
+        #expect(partial.cause == .partlyAccepted)
+        #expect(partial.needsUserAction)
+        #expect(partial.whatToDo == String(localized: "Yes: tap Try again now to send the rest."))
+
+        #expect(SyncStatusSummary.headline(for: .serverRejected) == String(localized: "The upload wasn't confirmed"))
+        #expect(!SyncStatusSummary.explanation(for: .serverRejected).contains("didn't keep"))
     }
 
     @Test func disabledChannelNeverPromisesARetryOrMasksTheActiveFailure() {
@@ -123,12 +145,12 @@ struct SyncStatusSummaryTests {
         #expect(notConfigured.pillText(now: now) == String(localized: "Connect server"))
     }
 
-    @Test(arguments: [("ru", "Повтор через %lld мин", "Нет связи с сервером"),
-                      ("sr", "Novi pokušaj za %lld min", "Nema veze sa serverom")])
+    @Test(arguments: [("ru", "Повтор после %@", "Нет связи с сервером"),
+                      ("sr", "Novi pokušaj posle %@", "Nema veze sa serverom")])
     func statusStringsAreTranslated(language: String, retry: String, headline: String) throws {
         let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
         let bundle = try #require(Bundle(path: path))
-        #expect(bundle.localizedString(forKey: "Retry in %lld min", value: nil, table: nil) == retry)
+        #expect(bundle.localizedString(forKey: "Retry after %@", value: nil, table: nil) == retry)
         #expect(bundle.localizedString(forKey: "Can't reach the server", value: nil, table: nil) == headline)
         for key in ["Do I need to do anything?", "Try again now", "Will retry", "Partly sent", "Unavailable",
                     "No. Your data is safe on this iPhone and will be sent automatically."] {

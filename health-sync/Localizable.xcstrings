@@ -10392,75 +10392,6 @@
         }
       }
     },
-    "Retry in %lld min": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry in %lld min"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повтор через %lld мин"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Novi pokušaj za %lld min"
-          }
-        }
-      }
-    },
-    "Retry at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry at %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повтор в %@"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Novi pokušaj u %@"
-          }
-        }
-      }
-    },
-    "Retry tomorrow at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry tomorrow at %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повтор завтра в %@"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Novi pokušaj sutra u %@"
-          }
-        }
-      }
-    },
     "In a moment": {
       "extractionState": "manual",
       "localizations": {
@@ -10473,82 +10404,13 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сейчас"
+            "value": "Скоро"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
             "value": "Za trenutak"
-          }
-        }
-      }
-    },
-    "In %lld min, at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In %lld min, at %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Через %lld мин, в %@"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Za %lld min, u %@"
-          }
-        }
-      }
-    },
-    "Today at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Today at %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сегодня в %@"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danas u %@"
-          }
-        }
-      }
-    },
-    "Tomorrow at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomorrow at %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Завтра в %@"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sutra u %@"
           }
         }
       }
@@ -10779,29 +10641,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Server je privremeno nedostupan"
-          }
-        }
-      }
-    },
-    "The server didn't take the data": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server didn't take the data"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сервер не принял данные"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server nije prihvatio podatke"
           }
         }
       }
@@ -11147,52 +10986,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Server trenutno ne odgovara. Obično to znači da se ažurira."
-          }
-        }
-      }
-    },
-    "The server answered but didn't keep the data. This can happen while it's being updated.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server answered but didn't keep the data. This can happen while it's being updated."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сервер ответил, но не сохранил данные. Так бывает, пока его обновляют."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server je odgovorio, ali nije sačuvao podatke. To se dešava dok se ažurira."
-          }
-        }
-      }
-    },
-    "Some data was saved. The rest will be sent again.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some data was saved. The rest will be sent again."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Часть данных сохранилась, остальное отправится ещё раз."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deo podataka je sačuvan, ostatak će biti ponovo poslat."
           }
         }
       }
@@ -11753,6 +11546,213 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Retry after %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry after %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повтор после %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novi pokušaj posle %@"
+          }
+        }
+      }
+    },
+    "Retry tomorrow after %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry tomorrow after %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повтор завтра после %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novi pokušaj sutra posle %@"
+          }
+        }
+      }
+    },
+    "Not before %@ (in %lld min)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not before %1$@ (in %2$lld min)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не раньше %1$@ (через %2$lld мин)"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne pre %1$@ (za %2$lld min)"
+          }
+        }
+      }
+    },
+    "Not before %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not before %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не раньше %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne pre %@"
+          }
+        }
+      }
+    },
+    "Not before tomorrow, %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not before tomorrow, %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не раньше завтра, %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne pre sutra, %@"
+          }
+        }
+      }
+    },
+    "The upload wasn't confirmed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The upload wasn't confirmed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер не подтвердил отправку"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server nije potvrdio slanje"
+          }
+        }
+      }
+    },
+    "The app couldn't confirm that the server saved this data, so it will send it again. This can happen while the server is being updated.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app couldn't confirm that the server saved this data, so it will send it again. This can happen while the server is being updated."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение не получило подтверждения, что сервер сохранил данные, поэтому отправит их ещё раз. Так бывает, пока сервер обновляют."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikacija nije dobila potvrdu da je server sačuvao podatke, pa će ih poslati ponovo. To se dešava dok se server ažurira."
+          }
+        }
+      }
+    },
+    "Some data was saved. The rest needs one more try.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some data was saved. The rest needs one more try."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Часть данных сохранилась, остальное нужно отправить ещё раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deo podataka je sačuvan, ostatak treba poslati još jednom."
+          }
+        }
+      }
+    },
+    "Yes: tap Try again now to send the rest.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yes: tap Try again now to send the rest."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Да: нажми «Повторить сейчас», чтобы отправить остальное."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da: dodirni „Pokušaj ponovo sada“ da pošalješ ostatak."
           }
         }
       }
