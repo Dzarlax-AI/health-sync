@@ -399,10 +399,19 @@ struct TodayInsightsResponse: Decodable, Sendable {
     let evidence: [TodayInsightEvidence]
     let changes: [TodayInsightChange]
     let hasMore: Bool?
+    /// Insights v2 (§12 of the semantic plan). All optional: an older server
+    /// omits them and Today keeps its previous layout. A malformed field or
+    /// element is dropped instead of failing the whole response.
+    let verdict: TodayVerdict?
+    let monitor: [TodayMonitorTile]
+    let findings: [TodayFinding]
+    let lines: [TodayFinding]
+    let evening: TodayEvening?
 
     enum CodingKeys: String, CodingKey {
         case aiInsight = "ai_insight"
         case date, generation, primary, domains, evidence, changes
+        case verdict, monitor, findings, lines, evening
         case decisionID = "decision_id"
         case snapshotVersion = "snapshot_version"
         case updatedAt = "updated_at"
@@ -422,7 +431,21 @@ struct TodayInsightsResponse: Decodable, Sendable {
         evidence = try container.decodeIfPresent([TodayInsightEvidence].self, forKey: .evidence) ?? []
         changes = try container.decodeIfPresent([TodayInsightChange].self, forKey: .changes) ?? []
         hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore)
+        verdict = (try? container.decodeIfPresent(TodayVerdict.self, forKey: .verdict)) ?? nil
+        monitor = Self.lossy(TodayMonitorTile.self, container, .monitor)
+        findings = Self.lossy(TodayFinding.self, container, .findings)
+        lines = Self.lossy(TodayFinding.self, container, .lines)
+        evening = (try? container.decodeIfPresent(TodayEvening.self, forKey: .evening)) ?? nil
     }
+
+    private static func lossy<T: Decodable>(_ type: T.Type, _ container: KeyedDecodingContainer<CodingKeys>,
+                                            _ key: CodingKeys) -> [T] {
+        ((try? container.decodeIfPresent([LossyDecodable<T>].self, forKey: key)) ?? nil)?.compactMap(\.value) ?? []
+    }
+
+    /// The v2 screen renders only with a verdict; without one Today keeps the
+    /// previous layout so an older server or a failed revision changes nothing.
+    var usesVerdictLayout: Bool { verdict != nil }
 }
 
 struct TodayInsightsGeneration: Decodable, Sendable {
@@ -471,7 +494,7 @@ struct TodayInsight: Decodable, Sendable {
     }
 }
 
-struct TodayInsightAction: Decodable, Sendable {
+struct TodayInsightAction: Decodable, Sendable, Equatable {
     let id: String
     let text: String
 }
@@ -542,9 +565,202 @@ struct TodayInsightChange: Decodable, Sendable, Identifiable {
     }
 }
 
-struct TodayInsightDestination: Decodable, Sendable {
+struct TodayInsightDestination: Decodable, Sendable, Equatable {
     let kind: String
     let id: String
+}
+
+/// Verdict of the day: a title for the part of the day, one reason, the one
+/// action of the screen and when it was assessed. Every text is localized by
+/// the server; states and reasons stay open strings so a newer vocabulary
+/// never fails decoding.
+struct TodayVerdict: Decodable, Sendable, Equatable {
+    /// ready, waiting_sleep, stale_watch, no_measurements, updating, or a
+    /// future value. Anything other than ready renders as a calm status.
+    let state: String
+    let mode: String?
+    let title: String
+    let dayPart: String?
+    let reason: String?
+    let action: TodayInsightAction?
+    let readiness: Int?
+    let assessedAt: String?
+    let assessedLabel: String?
+    let updatedAt: String?
+    let updateReason: String?
+    let updateLabel: String?
+    let reasonFindingKey: String?
+
+    static let knownStates: Set<String> = ["ready", "waiting_sleep", "stale_watch", "no_measurements", "updating"]
+
+    var isReady: Bool { state == "ready" }
+
+    enum CodingKeys: String, CodingKey {
+        case state, mode, title, reason, action, readiness
+        case dayPart = "day_part"
+        case assessedAt = "assessed_at"
+        case assessedLabel = "assessed_label"
+        case updatedAt = "updated_at"
+        case updateReason = "update_reason"
+        case updateLabel = "update_label"
+        case reasonFindingKey = "reason_finding_key"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = (try? c.decode(String.self, forKey: .state)) ?? "unknown"
+        mode = Self.text(c, .mode)
+        title = Self.text(c, .title) ?? ""
+        dayPart = Self.text(c, .dayPart)
+        reason = Self.text(c, .reason)
+        action = (try? c.decodeIfPresent(TodayInsightAction.self, forKey: .action)) ?? nil
+        readiness = (try? c.decodeIfPresent(Int.self, forKey: .readiness)) ?? nil
+        assessedAt = Self.text(c, .assessedAt)
+        assessedLabel = Self.text(c, .assessedLabel)
+        updatedAt = Self.text(c, .updatedAt)
+        updateReason = Self.text(c, .updateReason)
+        updateLabel = Self.text(c, .updateLabel)
+        reasonFindingKey = Self.text(c, .reasonFindingKey)
+    }
+
+    /// Missing, null, mistyped or blank text all read as absent.
+    private static func text(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
+        guard let value = (try? c.decodeIfPresent(String.self, forKey: key)) ?? nil,
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+}
+
+/// One tile of the health monitor. The value, the personal range and the
+/// status word all come from the server; the client only places the dot.
+struct TodayMonitorTile: Decodable, Sendable, Equatable, Identifiable {
+    var id: String { key }
+    let key: String
+    let label: String
+    let value: Double?
+    let valueText: String?
+    let unit: String?
+    let usualLow: Double?
+    let usualHigh: Double?
+    let rangeText: String?
+    /// usual, above, below, insufficient, or a future value.
+    let state: String
+    let stateLabel: String
+    let adverse: Bool
+    let asOf: String?
+    let note: String?
+    let explanationKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case key, label, value, unit, state, adverse, note
+        case valueText = "value_text"
+        case usualLow = "usual_low"
+        case usualHigh = "usual_high"
+        case rangeText = "range_text"
+        case stateLabel = "state_label"
+        case asOf = "as_of"
+        case explanationKey = "explanation_key"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // A tile without a key cannot be identified; drop it.
+        key = try c.decode(String.self, forKey: .key)
+        label = (try? c.decode(String.self, forKey: .label)) ?? ""
+        value = (try? c.decodeIfPresent(Double.self, forKey: .value)) ?? nil
+        valueText = (try? c.decodeIfPresent(String.self, forKey: .valueText)) ?? nil
+        unit = (try? c.decodeIfPresent(String.self, forKey: .unit)) ?? nil
+        usualLow = (try? c.decodeIfPresent(Double.self, forKey: .usualLow)) ?? nil
+        usualHigh = (try? c.decodeIfPresent(Double.self, forKey: .usualHigh)) ?? nil
+        rangeText = (try? c.decodeIfPresent(String.self, forKey: .rangeText)) ?? nil
+        state = (try? c.decode(String.self, forKey: .state)) ?? "unknown"
+        stateLabel = (try? c.decode(String.self, forKey: .stateLabel)) ?? ""
+        adverse = (try? c.decodeIfPresent(Bool.self, forKey: .adverse)) ?? false
+        asOf = (try? c.decodeIfPresent(String.self, forKey: .asOf)) ?? nil
+        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? nil
+        explanationKey = ExplanationKey.normalized((try? c.decodeIfPresent(String.self, forKey: .explanationKey)) ?? nil)
+    }
+
+    /// The value as the tile shows it: the server's formatted text, else the
+    /// bare number with its unit.
+    var displayValue: String {
+        if let valueText, !valueText.isEmpty { return valueText }
+        guard let value else { return "—" }
+        let number = value.formatted(.number.precision(.fractionLength(0...1)))
+        guard let unit, !unit.isEmpty else { return number }
+        return "\(number) \(unit)"
+    }
+
+    /// Where the dot sits on the mini bar, 0...1. The usual range spans the
+    /// middle half of the track; values far outside pin to the ends. Nil when
+    /// the server sent no value or no usable range.
+    var rangePosition: (low: Double, high: Double, dot: Double)? {
+        guard let value, let usualLow, let usualHigh,
+              value.isFinite, usualLow.isFinite, usualHigh.isFinite, usualHigh >= usualLow else { return nil }
+        let span = max(usualHigh - usualLow, max(abs(usualHigh), 1) * 0.02)
+        let start = usualLow - span / 2, end = usualHigh + span / 2
+        let position = { (v: Double) in min(1, max(0, (v - start) / (end - start))) }
+        return (position(usualLow), position(usualHigh), position(value))
+    }
+}
+
+/// A card of "what to look at": a fact and the personal norm. It never
+/// carries advice; the only action of the screen is the verdict's.
+struct TodayFinding: Decodable, Sendable, Equatable, Identifiable {
+    var id: String { key }
+    let key: String
+    /// signal, combined, multiday, trend_positive, or a future value.
+    let kind: String
+    let direction: String?
+    /// new, repeat, chronic, or a future value.
+    let novelty: String
+    let rank: Int?
+    let safety: Bool
+    let text: String
+    let detail: String?
+    let explanationKey: String?
+    let destination: TodayInsightDestination?
+
+    enum CodingKeys: String, CodingKey {
+        case key, kind, direction, novelty, rank, safety, text, detail, destination
+        case explanationKey = "explanation_key"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        // A card without its fact line has nothing to show; drop it.
+        text = try c.decode(String.self, forKey: .text)
+        kind = (try? c.decode(String.self, forKey: .kind)) ?? "unknown"
+        direction = (try? c.decodeIfPresent(String.self, forKey: .direction)) ?? nil
+        novelty = (try? c.decode(String.self, forKey: .novelty)) ?? "unknown"
+        rank = (try? c.decodeIfPresent(Int.self, forKey: .rank)) ?? nil
+        safety = (try? c.decodeIfPresent(Bool.self, forKey: .safety)) ?? false
+        let detail = (try? c.decodeIfPresent(String.self, forKey: .detail)) ?? nil
+        self.detail = detail?.isEmpty == false ? detail : nil
+        explanationKey = ExplanationKey.normalized((try? c.decodeIfPresent(String.self, forKey: .explanationKey)) ?? nil)
+        destination = (try? c.decodeIfPresent(TodayInsightDestination.self, forKey: .destination)) ?? nil
+    }
+
+    var isPositive: Bool { kind == "trend_positive" }
+
+    var resolvedDestination: InsightDestination { InsightDestination.resolve(destination) }
+}
+
+/// The evening sleep landmark, present only from the profile's evening.
+struct TodayEvening: Decodable, Sendable, Equatable {
+    let wake: String?
+    let bedtime: String?
+    let text: String
+
+    enum CodingKeys: String, CodingKey { case wake, bedtime, text }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        wake = (try? c.decodeIfPresent(String.self, forKey: .wake)) ?? nil
+        bedtime = (try? c.decodeIfPresent(String.self, forKey: .bedtime)) ?? nil
+    }
 }
 
 // MARK: - Readiness history
@@ -971,6 +1187,18 @@ enum InsightDestination: Equatable {
                 return .section(domain.destination.id)
             }
             return .none
+        }
+    }
+
+    /// A finding's destination as sent by the server; unknown kinds and
+    /// empty ids are not navigable.
+    static func resolve(_ destination: TodayInsightDestination?) -> Self {
+        guard let destination else { return .none }
+        switch destination.kind {
+        case "sleep": return .sleep
+        case "energy": return .energy
+        case "section": return destination.id.isEmpty ? .none : .section(destination.id)
+        default: return .none
         }
     }
 }
