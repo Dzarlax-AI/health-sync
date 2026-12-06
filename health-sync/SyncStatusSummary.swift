@@ -38,7 +38,9 @@ struct SyncStatusSummary: Equatable {
         status = state.status
         primaryAction = state.primaryAction
         canSync = state.canSync
-        let channels = [state.metrics, state.workouts]
+        // A disabled channel keeps its saved retry and failure, but the engine
+        // never uploads it: it must not promise an attempt or hide the real issue.
+        let channels = [state.metrics, state.workouts].filter { $0.status != .disabled }
         retryAt = channels.compactMap(\.retryAt).min()
         lastAcceptedAt = channels.compactMap(\.lastAcceptedAt).max()
         // Prefer the failure that owns the pending retry, then any failure.

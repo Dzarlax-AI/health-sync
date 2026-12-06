@@ -171,7 +171,7 @@ struct SyncStatusView: View {
                     }
                 }
 
-                if let retryAt = channel.retryAt {
+                if let retryAt = channel.retryAt, channel.status != .disabled {
                     LabeledContent("Next attempt") {
                         RelativeTimeText(date: retryAt)
                             .font(.dsBodySm)

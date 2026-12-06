@@ -85,6 +85,19 @@ struct SyncStatusSummaryTests {
         #expect(summary.pillText(now: now) == String(localized: "Retry in \(5) min"))
     }
 
+    @Test func disabledChannelNeverPromisesARetryOrMasksTheActiveFailure() {
+        let stale = channel(.disabled, retryIn: 600, failure: SyncFailure(.transport, .network))
+        let accepted = SyncStatusSummary(state: state(.accepted, metrics: channel(.accepted, acceptedAgo: 60),
+                                                      workouts: stale, action: .sync))
+        #expect(accepted.retryAt == nil)
+        #expect(accepted.cause == nil)
+
+        let error = SyncStatusSummary(state: state(.error,
+            metrics: channel(.error, failure: SyncFailure(.locked, .deviceLocked)), workouts: stale, action: .sync))
+        #expect(error.cause == .deviceLocked)
+        #expect(error.retryAt == nil)
+    }
+
     @Test func settingsProblemsAskForActionAndHealthyStatesDoNot() {
         let config = SyncStatusSummary(state: state(.error,
             metrics: channel(.error, failure: SyncFailure(.configuration, .configurationMissing)),
