@@ -141,10 +141,16 @@ protocol HealthDataFetching: Sendable {
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?,
                       candidateBundles: Set<String>) async throws -> HealthPayload
     func fetchWorkouts(since: Date, until: Date?, includeHRTimeline: Bool) async throws -> [WorkoutItem]
+    /// Fetches only the named metrics, for the one-time history backfill.
+    func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload
     func cancelActiveQueries() async
 }
 
 extension HealthDataFetching {
+    func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
+        HealthPayload(metrics: [])
+    }
+
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?,
                       candidateBundles: Set<String>) async throws -> HealthPayload {
         try await fetchMetrics(groups: groups, since: since, until: until)

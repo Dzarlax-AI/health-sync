@@ -365,6 +365,8 @@ final class SyncEngine {
         }
         await sendInitialSleepHistoryIfNeeded(config, cutoff, reason)
         if Task.isCancelled { return await cancelled(config) }
+        await sendNewTypeBackfillIfNeeded(config, cutoff, reason)
+        if Task.isCancelled { return await cancelled(config) }
         let metric = await sendMetrics(config, cutoff, reason)
         if Task.isCancelled { return await cancelled(config) }
         let workouts = await sendWorkouts(config, cutoff, reason)
@@ -446,6 +448,37 @@ final class SyncEngine {
         } catch {
             // Keep the durable pending marker. The next foreground/manual sync
             // may retry, but current-day metrics still proceed below.
+        }
+    }
+
+    /// Uploads 365 days of every enabled type that has not been backfilled yet,
+    /// in 30-day windows. Types are marked done only after every window was
+    /// accepted by the server; a failure leaves them pending for the next
+    /// sync (the server de-duplicates exact keys, so a repeat is harmless).
+    /// Runs only for user-visible syncs, after HealthKit authorization has
+    /// been requested, so an unanswered permission prompt cannot be mistaken
+    /// for an empty history.
+    private func sendNewTypeBackfillIfNeeded(_ config: SyncConfiguration,
+                                             _ cutoff: Date,
+                                             _ reason: SyncReason) async {
+        guard reason.mayRequestAuthorization, let current = state else { return }
+        let done = current.backfilledTypes ?? []
+        let pending = HealthKitBackfill.pendingKeys(done: done, groups: config.metricGroups)
+        guard !pending.isEmpty else { return }
+        do {
+            for window in HealthKitBackfill.windows(endingAt: cutoff) {
+                guard isCurrent(config), !Task.isCancelled else { return }
+                let payload = try await health.fetchNewTypes(keys: pending, since: window.start, until: window.end)
+                guard isCurrent(config), !Task.isCancelled else { return }
+                if payload.hasUploadableContent {
+                    _ = try await transport.uploadMetrics(payload, configuration: config, session: nil)
+                }
+            }
+            guard isCurrent(config), !Task.isCancelled, var updated = state else { return }
+            updated.backfilledTypes = (updated.backfilledTypes ?? []).union(pending)
+            _ = save(updated, config)
+        } catch {
+            // Leave the types pending; regular sync is unaffected.
         }
     }
 
@@ -836,6 +869,10 @@ final class SyncEngine {
         if (loaded.workoutsEnabled == false && config.workoutsEnabled) ||
             (loaded.workoutHRTimeline == false && config.workoutHRTimeline) {
             loaded.workouts.pendingSince = earlier(loaded.workouts.pendingSince, now.addingTimeInterval(-7 * 86400))
+        }
+        if loaded.backfilledTypes == nil {
+            // Types synced by the previous release must not be fetched again.
+            loaded.backfilledTypes = HealthKitBackfill.preexistingKeys
         }
         loaded.enabledMetricGroups = config.metricGroups
         loaded.workoutsEnabled = config.workoutsEnabled

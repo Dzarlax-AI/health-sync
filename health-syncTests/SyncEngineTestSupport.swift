@@ -24,6 +24,15 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     var candidateFetchCount = 0
     var workoutFetches: [(Date, Date?)] = []
     var onWorkoutFetch: ((Int) async -> Void)?
+    struct NewTypeFetch { let keys: Set<String>; let since: Date; let until: Date? }
+    var newTypeFetches: [NewTypeFetch] = []
+    var newTypeMetrics: [MetricData] = []
+    var newTypeError: Error?
+    func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
+        newTypeFetches.append(.init(keys: keys, since: since, until: until))
+        if let newTypeError { throw newTypeError }
+        return HealthPayload(metrics: newTypeMetrics)
+    }
     func requestAuthorization() async throws {}
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?) async throws -> HealthPayload {
         fetches.append(.init(groups: groups, since: since, until: until))
