@@ -99,6 +99,8 @@ struct SleepCandidateLedger: Codable {
         var ambiguousSource = 0
         var oversized = 0
         var retainedNights: Set<String> = []
+        /// When these counters were computed. Optional so older journals decode.
+        var reviewedAt: Date? = nil
     }
 
     struct Acceptance: Codable {
@@ -187,6 +189,7 @@ struct SleepCandidateLedger: Codable {
         let matchCounts = Dictionary(grouping: matches.flatMap { $0 }, by: { $0 }).mapValues(\.count)
         var issues = Review(retainedNights: review.retainedNights)
         issues.ambiguousSource = capture.ambiguousSourceCount
+        issues.reviewedAt = observedAt
         for index in previous.indices where matchCounts[index] == nil && covered(previous[index].window) {
             issues.retainedNights.insert(previous[index].input.candidate.id)
         }
@@ -483,6 +486,33 @@ final class SleepCandidateJournal {
             try save(ledger, endpoint: endpoint, authorization: authorization)
             return ledger
         }
+    }
+
+    /// What the diagnostics screen shows. Unlike `load`, a peek never creates
+    /// the journal file, its directory or the enrollment marker.
+    struct Peek {
+        let partition: String
+        let fileExists: Bool
+        let ledger: SleepCandidateLedger?
+        let decodeFailed: Bool
+        /// nil when the Keychain could not be read.
+        let markerConfirmed: Bool?
+    }
+
+    func peek(endpoint: URL, authorization: SleepCandidateAuthorization) -> Peek {
+        let name = Self.partition(endpoint, authorization.profileID)
+        let url = directory.appending(path: name + ".json")
+        let exists = FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+        var ledger: SleepCandidateLedger?
+        var decodeFailed = false
+        if exists {
+            do { ledger = try JSONDecoder().decode(SleepCandidateLedger.self, from: Data(contentsOf: url)) }
+            catch { decodeFailed = true }
+        }
+        // `create: false` only compares an existing marker; it never adds one.
+        let marker = try? enroll(name, authorization.enrollment, false)
+        return Peek(partition: name, fileExists: exists, ledger: ledger,
+                    decodeFailed: decodeFailed, markerConfirmed: marker)
     }
 
     private func hasJournal(for endpointKey: String, except name: String) -> Bool {

@@ -24,6 +24,9 @@ struct SettingsView: View {
     @State private var showServerDetails = false
     @State private var connectionProbeID = UUID()
     @State private var appliedServerEndpoint: String?
+    @State private var diagnosticsTaps = DiagnosticsTapCounter()
+    @State private var showDiagnostics = false
+    @State private var diagnosticsOpenCount = 0
 
     private let engine = SyncEngine.shared
 
@@ -47,6 +50,7 @@ struct SettingsView: View {
                     BackgroundDiagnosticsView()
                     metricsSection
                     workoutsSection
+                    versionFooter
                 }
                 .padding(.dsSpacing)
                 .padding(.bottom, .dsTabBarClearance)
@@ -75,7 +79,33 @@ struct SettingsView: View {
             .onChange(of: syncOther) { engine.refreshConfiguration() }
             .onChange(of: syncWorkouts) { engine.refreshConfiguration() }
             .onChange(of: workoutHRTimeline) { engine.refreshConfiguration() }
+            .sheet(isPresented: $showDiagnostics) {
+                NavigationStack { DiagnosticsView() }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: diagnosticsOpenCount)
         }
+    }
+
+    // MARK: - Version
+
+    /// Tapping the version five times within three seconds opens the hidden
+    /// diagnostics screen.
+    private var versionFooter: some View {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        return Text("Version \(version) (\(build))")
+            .font(.dsCaption)
+            .foregroundStyle(Color.dsHorizonTextSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, .dsSpacingSm)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard diagnosticsTaps.register(at: Date()) else { return }
+                diagnosticsOpenCount += 1
+                showDiagnostics = true
+            }
+            .accessibilityIdentifier("settings-version")
     }
 
     // MARK: - Account
