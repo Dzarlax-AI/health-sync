@@ -8,13 +8,17 @@ struct MetricDetailView: View {
     let unit: String
     let unitStatus: String?
     let variantLabel: String?
+    /// Axis bounds from `/api/metrics`, used until the data response brings its own.
+    let catalogAxis: DashboardChartScale.AxisHint?
 
-    init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil) {
+    init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil,
+         catalogAxis: DashboardChartScale.AxisHint? = nil) {
         self.metric = metric
         self.displayName = displayName
         self.unit = unit
         self.unitStatus = unitStatus
         self.variantLabel = variantLabel
+        self.catalogAxis = catalogAxis
     }
 
     @State private var controller = MetricDetailController()
@@ -174,7 +178,7 @@ struct MetricDetailView: View {
             for: metric,
             values: chartPoints.map(\.qty),
             isBar: isSum,
-            axis: controller.axis
+            axis: controller.axis ?? catalogAxis
             ))
             .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)

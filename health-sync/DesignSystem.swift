@@ -436,6 +436,9 @@ enum DashboardChartScale {
     struct AxisHint: Hashable, Sendable {
         var min: Double?
         var max: Double?
+
+        /// nil when the server sent neither bound.
+        var nonEmpty: AxisHint? { min == nil && max == nil ? nil : self }
     }
 
     static func domain(for metric: String, values: [Double], isBar: Bool,

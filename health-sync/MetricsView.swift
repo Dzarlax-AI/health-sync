@@ -100,7 +100,8 @@ struct MetricsView: View {
             displayName: metric.displayName,
             unit: metric.units,
             unitStatus: metric.unitStatus,
-            variantLabel: metric.variantDescription(hasNameCollision: hasNameCollision)
+            variantLabel: metric.variantDescription(hasNameCollision: hasNameCollision),
+            catalogAxis: DashboardChartScale.AxisHint(min: metric.axisMin, max: metric.axisMax).nonEmpty
         )) {
             HStack(spacing: .dsSpacing) {
                 Image(systemName: "waveform.path.ecg")

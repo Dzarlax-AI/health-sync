@@ -123,7 +123,7 @@ final class MetricDetailController {
             points = response.points ?? []
             aggregation = response.agg
             summary = response.summary
-            axis = DashboardChartScale.AxisHint(min: response.axisMin, max: response.axisMax)
+            axis = DashboardChartScale.AxisHint(min: response.axisMin, max: response.axisMax).nonEmpty
             displayedWindow = (currentDays != nil ? response.window : nil) ?? window
             isLoading = false
             // Bounds enrich both the stats card and empty history navigation.

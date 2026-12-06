@@ -481,7 +481,7 @@ struct SectionDetailView: View {
                 case .sleepStages(let nights):      sleepNights = nights
                 case .metric(let chart, let resp):
                     pointsByChart[chart] = resp.points ?? []
-                    axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax)
+                    axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
                 case .failed(let error):            if let error { chartError = error }
                 case .none:                         break
                 }
