@@ -230,6 +230,7 @@ enum DiagnosticsReportBuilder {
         }.max()
         rows.append(Row(label: "newest wake", value: date(newestWake)))
         rows.append(Row(label: "source names", value: String(Set(ledger.nights.map(\.sourceName)).count)))
+        rows.append(Row(label: "first-party sources", value: String(ledger.firstPartySourceIDs?.count ?? 0)))
         rows.append(Row(label: "pending", value: String(ledger.pending.count)))
         if let oldest = ledger.pending.first {
             rows.append(Row(label: "oldest.attempts", value: String(oldest.attempts)))
