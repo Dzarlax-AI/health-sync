@@ -487,16 +487,28 @@ struct ExplanationWhyButton: View {
 
     var body: some View {
         Button { isPresented = true } label: {
-            Label("Why?", systemImage: "questionmark.circle")
-                .labelStyle(WhyLabelStyle(compact: compact))
-                .font(.dsCaption.weight(.semibold))
-                .foregroundStyle(Color.dsAccent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Color.dsSurface2))
-                // Compact capsule, 44 pt tap target.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            if compact {
+                // Quiet inline "?" next to a caption: caption-sized, secondary
+                // colour, with a ~28 pt tap target that does not shift layout.
+                Image(systemName: "questionmark.circle")
+                    .font(.caption)
+                    .imageScale(.small)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .padding(8)
+                    .contentShape(Rectangle())
+                    .padding(-8)
+            } else {
+                Label("Why?", systemImage: "questionmark.circle")
+                    .labelStyle(WhyLabelStyle(compact: false))
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(Color.dsAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.dsSurface2))
+                    // Compact capsule, 44 pt tap target.
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(subject.map { "\(String(localized: "Why?")) \($0)" } ?? String(localized: "Why?"))

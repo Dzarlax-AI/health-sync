@@ -97,7 +97,7 @@ struct EnergyView: View {
                 VStack(spacing: 16) {
                     DomainPageHeader(title: String(localized: "Energy"), date: data.briefing?.date)
                     DomainGauge(value: data.briefing?.energyBank?.current.formatted() ?? "—", label: "Current energy",
-                                fraction: data.briefing?.energyBank.flatMap { $0.capacity > 0 ? Double($0.current) / Double($0.capacity) : nil },
+                                fraction: data.briefing?.energyBank.flatMap { Double($0.current) / 100 },
                                 appearance: appearance)
                         .accessibilityIdentifier("energy-current")
                     if let key = data.briefing?.energyExplanationKey {

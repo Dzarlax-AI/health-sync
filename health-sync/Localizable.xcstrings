@@ -291,28 +291,6 @@
         }
       }
     },
-    "of %lld": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "of %lld"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "из %lld"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "od %lld"
-          }
-        }
-      }
-    },
     "Collapsed": {
       "localizations": {
         "en": {
@@ -4236,19 +4214,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No readiness data yet."
+            "value": "No recovery data yet."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Данных по готовности пока нет."
+            "value": "Данных по восстановлению пока нет."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Još nema podataka o spremnosti."
+            "value": "Još nema podataka o oporavku."
           }
         }
       }
@@ -4731,19 +4709,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness"
+            "value": "Recovery"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готовность"
+            "value": "Восстановление"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spremnost"
+            "value": "Oporavak"
           }
         }
       }
@@ -4753,19 +4731,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness history"
+            "value": "Recovery history"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "История готовности"
+            "value": "История восстановления"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Istorija spremnosti"
+            "value": "Istorija oporavka"
           }
         }
       }
@@ -4777,19 +4755,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness range"
+            "value": "Recovery range"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Период готовности"
+            "value": "Период восстановления"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Period spremnosti"
+            "value": "Period oporavka"
           }
         }
       }
@@ -4799,19 +4777,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness today"
+            "value": "Recovery today"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готовность сегодня"
+            "value": "Восстановление сегодня"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spremnost danas"
+            "value": "Oporavak danas"
           }
         }
       }
@@ -4823,19 +4801,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness trend"
+            "value": "Recovery trend"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Тренд готовности"
+            "value": "Тренд восстановления"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trend spremnosti"
+            "value": "Trend oporavka"
           }
         }
       }
@@ -6067,19 +6045,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Today’s readiness"
+            "value": "Today’s recovery"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готовность сегодня"
+            "value": "Восстановление сегодня"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Današnja spremnost"
+            "value": "Današnji oporavak"
           }
         }
       }
@@ -9267,19 +9245,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Readiness %lld"
+            "value": "Recovery %lld"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готовность %lld"
+            "value": "Восстановление %lld"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spremnost %lld"
+            "value": "Oporavak %lld"
           }
         }
       }
@@ -11911,6 +11889,75 @@
           }
         }
       }
+    },
+    "of 100": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of 100"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "из 100"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "od 100"
+          }
+        }
+      },
+      "comment": "Short ring label after a 0-100 score number"
+    },
+    "%lld of 100": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of 100"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из 100"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld od 100"
+          }
+        }
+      },
+      "comment": "A 0-100 score read as a whole, e.g. VoiceOver value"
+    },
+    "Morning: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morning: %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Утром было %lld"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ujutro: %lld"
+          }
+        }
+      },
+      "comment": "Energy capacity at the start of the day, under the Energy ring"
     }
   },
   "version": "1.1"
