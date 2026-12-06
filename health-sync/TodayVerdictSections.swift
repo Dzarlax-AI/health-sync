@@ -306,19 +306,32 @@ struct TodayMonitorBlock: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .horizonSurface(cornerRadius: 18)
             } else {
-                EqualHeightGrid(items: tiles, id: \.key, columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2) { tile in
-                    TodayMonitorTileView(tile: tile, date: date)
+                // One grid per row: label lines are equalized within a row
+                // only, so a two-line label never pads the other rows.
+                let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                VStack(spacing: .dsSpacingSm) {
+                    ForEach(Self.rows(tiles, columns: columns), id: \.first?.key) { row in
+                        EqualHeightGrid(items: row, id: \.key, columns: columns) { tile in
+                            TodayMonitorTileView(tile: tile, date: date)
+                        }
+                        .equalCardHeaders(columns > 1)
+                    }
                 }
-                .equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("today-monitor")
     }
+
+    static func rows(_ tiles: [TodayMonitorTile], columns: Int) -> [[TodayMonitorTile]] {
+        let count = max(columns, 1)
+        return stride(from: 0, to: tiles.count, by: count).map { Array(tiles[$0..<min($0 + count, tiles.count)]) }
+    }
 }
 
-/// Built like `DomainValueCard` (shared header band height, value, note) with
-/// the personal-range bar and the status word below the value.
+/// A compact card in the `DomainValueCard` family: a plain label line
+/// (icon, label, "?") without a tinted band, then the value, the
+/// personal-range bar, the status word and the server's range caption.
 struct TodayMonitorTileView: View {
     let tile: TodayMonitorTile
     let date: String
@@ -329,8 +342,8 @@ struct TodayMonitorTileView: View {
     private var accent: Bool { deviates && tile.adverse }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Label { Text(verbatim: tile.label) } icon: { Image(systemName: icon) }
                     .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -339,40 +352,38 @@ struct TodayMonitorTileView: View {
                     ExplanationWhyButton(key: key, date: date, subject: tile.label, compact: true)
                 }
             }
+            // Tiles side by side share the taller label height, so values
+            // line up across the row.
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: CardHeaderHeightKey.self, value: proxy.size.height)
             })
             .frame(minHeight: headerHeight, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(DomainAppearance.recovery.accent.opacity(0.07))
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: tile.displayValue)
-                    .font(.system(.title3, design: .rounded).weight(.semibold))
-                    .foregroundStyle(Color.dsHorizonText).monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
-                if let position = tile.rangePosition {
-                    TodayMonitorRangeBar(low: position.low, high: position.high, dot: position.dot, accent: accent)
-                        .frame(height: 10)
-                        .accessibilityHidden(true)
-                }
-                Text(verbatim: tile.stateLabel)
-                    .font(.dsCaption.weight(.semibold))
-                    .foregroundStyle(accent ? Color.dsWarnText : Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let note = noteLine {
-                    Text(verbatim: note)
-                        .font(.caption2)
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            // Long server units ("16,8 вдохов/мин") shrink a little rather
+            // than wrap and double the tile height.
+            Text(verbatim: tile.displayValue)
+                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .foregroundStyle(Color.dsHorizonText).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.7)
+            if let position = tile.rangePosition {
+                TodayMonitorRangeBar(low: position.low, high: position.high, dot: position.dot, accent: accent)
+                    .frame(height: 10)
+                    .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+            Text(verbatim: tile.stateLabel)
+                .font(.dsCaption.weight(.semibold))
+                .foregroundStyle(accent ? Color.dsWarnText : Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note = noteLine {
+                Text(verbatim: note)
+                    .font(.caption2)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .horizonSurface(cornerRadius: 18)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: accessibilityText))

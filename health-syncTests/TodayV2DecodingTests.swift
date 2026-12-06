@@ -182,6 +182,35 @@ struct TodayV2DecodingTests {
     }
 
     @Test
+    func displayValuePrefersServerTextAndFallsBackToLocaleFormatting() throws {
+        let decoded = try decode("""
+        "monitor": [
+          { "key": "hrv", "label": "ВСР", "value": 31, "value_text": "31 мс", "unit": "мс", "state": "below", "state_label": "ниже обычного" },
+          { "key": "respiratory_rate", "label": "Дыхание", "value": 16.8, "unit": "вдохов/мин", "state": "usual", "state_label": "как обычно" },
+          { "key": "sleep_duration", "label": "Сон", "value": 8, "unit": "", "state": "usual", "state_label": "как обычно" }
+        ]
+        """)
+        let ru = Locale(identifier: "ru_RU"), en = Locale(identifier: "en_US")
+        #expect(decoded.monitor[0].displayValue(locale: en) == "31 мс")
+        #expect(decoded.monitor[1].displayValue(locale: ru) == "16,8 вдохов/мин")
+        #expect(decoded.monitor[1].displayValue(locale: en) == "16.8 вдохов/мин")
+        #expect(decoded.monitor[2].displayValue(locale: ru) == "8")
+    }
+
+    @Test
+    func monitorRowsSplitTilesByColumns() throws {
+        let decoded = try decode("""
+        "monitor": [
+          { "key": "a", "label": "A", "state": "usual", "state_label": "" },
+          { "key": "b", "label": "B", "state": "usual", "state_label": "" },
+          { "key": "c", "label": "C", "state": "usual", "state_label": "" }
+        ]
+        """)
+        #expect(TodayMonitorBlock.rows(decoded.monitor, columns: 2).map { $0.map(\.key) } == [["a", "b"], ["c"]])
+        #expect(TodayMonitorBlock.rows(decoded.monitor, columns: 1).count == 3)
+    }
+
+    @Test
     func findingDestinationsResolve() {
         #expect(InsightDestination.resolve(TodayInsightDestination(kind: "sleep", id: "sleep")) == .sleep)
         #expect(InsightDestination.resolve(TodayInsightDestination(kind: "energy", id: "energy")) == .energy)

@@ -121,39 +121,40 @@ enum InsightFixtures {
 
     /// Synthetic Today v2 fields (`--insights-v2`): a morning with one
     /// multi-day finding, or `--insights-v2-evening` with the bedtime line,
-    /// or `--insights-v2-waiting` before the night's data arrives.
+    /// or `--insights-v2-waiting` before the night's data arrives. Texts,
+    /// units and number formats copy what the server renders
+    /// (`internal/insight/present.go` and the presentation catalog).
     private static func todayV2(ru: Bool, sr: Bool, arguments: [String]) -> [String: Any] {
         func t(_ en: String, _ ruText: String, _ srText: String) -> String { ru ? ruText : sr ? srText : en }
-        let evening = arguments.contains("--insights-v2-evening")
-        let waiting = arguments.contains("--insights-v2-waiting")
-        var verdict: [String: Any] = [
-            "state": waiting ? "waiting_sleep" : "ready", "mode": "easy",
-            "day_part": evening ? "evening" : "morning",
-            "title": waiting ? t("Waiting for sleep data from the watch", "Жду данные сна с часов", "Čekam podatke o snu sa sata")
-                : evening ? t("🌙 Keep the evening calm", "🌙 Оставь вечер спокойным", "🌙 Neka veče bude mirno")
-                : t("Better take it easy today", "Сегодня лучше полегче", "Danas je bolje lakše"),
-            "assessed_at": "2026-09-26T06:10:00Z",
-            "assessed_label": evening ? t("Evening · 26 September", "Вечер · 26 сентября", "Veče · 26. septembar")
-                : t("Morning assessment · 08:10", "Утренняя оценка · 08:10", "Jutarnja procena · 08:10"),
-        ]
-        if !waiting {
-            verdict["reason"] = evening
-                ? t("Sleep and morning heart rate were as usual.", "Сон и утренний пульс были как обычно.", "San i jutarnji puls su bili kao obično.")
-                : t("Resting heart rate went up and the night was shorter.", "Пульс покоя вырос, а ночь была короче.", "Puls u mirovanju je porastao, a noć je bila kraća.")
-            verdict["action"] = ["id": "light_activity", "text": evening
-                ? t("Wind down an hour before bed.", "За час до сна убери экраны.", "Sat vremena pre spavanja skloni ekrane.")
-                : t("Choose light activity and go to bed half an hour earlier.", "Выбери лёгкую активность и ляг на полчаса раньше.", "Izaberi laganu aktivnost i lezi pola sata ranije.")]
+        // Server `Number`: fixed decimals, comma for ru/sr.
+        func number(_ v: Double, _ decimals: Int) -> String {
+            let text = String(format: "%.\(decimals)f", v)
+            return ru || sr ? text.replacingOccurrences(of: ".", with: ",") : text
         }
-        func tile(_ key: String, _ label: String, _ value: Double, _ text: String, _ low: Double, _ high: Double,
-                  _ state: String, adverse: Bool = false, note: String? = nil) -> [String: Any] {
-            var tile: [String: Any] = ["key": key, "label": label, "value": value, "value_text": text,
-                                       "usual_low": low, "usual_high": high, "state": state, "adverse": adverse,
-                                       "state_label": stateLabel(state)]
-            tile["range_text"] = t("usual \(low.formatted())–\(high.formatted())", "обычно \(low.formatted())–\(high.formatted())",
-                                   "obično \(low.formatted())–\(high.formatted())")
-            if let note { tile["note"] = note }
-            if ["resting_hr", "hrv", "sleep_duration"].contains(key) { tile["explanation_key"] = key }
-            return tile
+        // Server `Duration`: "7 h 30 min" ("ч"/"мин" in ru).
+        func duration(_ hours: Double) -> String {
+            let minutes = Int((abs(hours) * 60).rounded())
+            let (h, m) = (minutes / 60, minutes % 60)
+            let (hu, mu) = ru ? ("ч", "мин") : ("h", "min")
+            if h == 0 { return "\(m) \(mu)" }
+            if m == 0 { return "\(h) \(hu)" }
+            return "\(h) \(hu) \(m) \(mu)"
+        }
+        let units: [String: String] = ["resting_hr": t("bpm", "уд/мин", "ud/min"), "hrv": t("ms", "мс", "ms"),
+                                       "respiratory_rate": t("breaths/min", "вдохов/мин", "udisaja/min"),
+                                       "wrist_temp": "°", "spo2": "%", "sleep_duration": ""]
+        // Server `valueText`.
+        func valueText(_ key: String, _ v: Double) -> String {
+            switch key {
+            case "sleep_duration": return duration(v)
+            case "wrist_temp":
+                var text = number(v, 1)
+                if v > 0 { text = "+" + text }
+                return text.replacingOccurrences(of: "-", with: "−") + "°"
+            case "spo2": return number(v, 0) + " %"
+            case "respiratory_rate": return number(v, 1) + " " + units[key]!
+            default: return number(v, 0) + " " + units[key]!
+            }
         }
         func stateLabel(_ state: String) -> String {
             switch state {
@@ -163,40 +164,84 @@ enum InsightFixtures {
             default: return t("as usual", "как обычно", "kao obično")
             }
         }
-        let overnight = t("overnight", "за ночь", "tokom noći")
+        let labels: [String: String] = ["resting_hr": t("Resting HR", "Пульс покоя", "Puls u miru"), "hrv": t("HRV", "ВСР", "HRV"),
+                                        "respiratory_rate": t("Breathing", "Дыхание", "Disanje"),
+                                        "wrist_temp": t("Wrist temperature", "Температура запястья", "Temperatura zgloba"),
+                                        "spo2": "SpO₂", "sleep_duration": t("Sleep", "Сон", "San")]
+        // Server `monitor()`: value_text, range_text from the same
+        // formatter, the overnight note for breathing and SpO2.
+        func tile(_ key: String, _ value: Double?, _ low: Double?, _ high: Double?, _ state: String,
+                  adverse: Bool = false) -> [String: Any] {
+            var tile: [String: Any] = ["key": key, "label": labels[key]!, "unit": units[key]!, "state": state,
+                                       "state_label": stateLabel(state), "as_of": "2026-09-26"]
+            if adverse { tile["adverse"] = true }
+            if let value { tile["value"] = value; tile["value_text"] = valueText(key, value) }
+            if let low, let high {
+                tile["usual_low"] = low
+                tile["usual_high"] = high
+                let range = "\(valueText(key, low))–\(valueText(key, high))"
+                tile["range_text"] = t("Usually \(range)", "Обычно \(range)", "Obično \(range)")
+            }
+            if key == "respiratory_rate" || key == "spo2" { tile["note"] = t("overnight", "за ночь", "preko noći") }
+            if ["resting_hr", "hrv", "sleep_duration"].contains(key) { tile["explanation_key"] = key }
+            return tile
+        }
+        let evening = arguments.contains("--insights-v2-evening")
+        let waiting = arguments.contains("--insights-v2-waiting")
         let signal = !evening && !waiting
+        var verdict: [String: Any] = [
+            "state": waiting ? "waiting_sleep" : "ready", "mode": signal ? "active_recovery" : "moderate",
+            "day_part": evening ? "evening" : "morning",
+            "title": waiting ? t("Waiting for sleep data from your watch", "Жду данные сна с часов", "Čekam podatke o snu sa sata")
+                : evening ? t("🌙 Keep the evening calm", "🌙 Оставь вечер спокойным", "🌙 Ostavi veče mirnim")
+                : t("A light day today", "Сегодня — лёгкий день", "Danas je lak dan"),
+            "assessed_at": "2026-09-26T06:10:00Z",
+            "assessed_label": t("Morning assessment · 08:10", "Утренняя оценка · 08:10", "Jutarnja procena · 08:10"),
+        ]
+        if !waiting {
+            verdict["readiness"] = 52
+            verdict["reason"] = evening
+                ? t("Sleep and your morning measures are as usual.", "Сон и утренние показатели как обычно.", "San i jutarnji pokazatelji su kao obično.")
+                : t("The last few nights were shorter than usual.", "Последние ночи были короче обычного.", "Poslednjih noći san je bio kraći nego obično.")
+            verdict["action"] = ["id": evening ? "calm_evening" : "light_activity", "text": evening
+                ? t("Wind down an hour before bed.", "За час до сна убери экраны.", "Sat vremena pre spavanja skloni ekrane.")
+                : t("Choose light activity and go to bed half an hour earlier.", "Выбери лёгкую активность и ляг на полчаса раньше.", "Izaberi laganu aktivnost i lezi pola sata ranije.")]
+        }
+        if evening {
+            verdict["updated_at"] = "2026-09-26T11:40:00Z"
+            verdict["update_reason"] = "sleep_corrected"
+            verdict["update_label"] = t("Updated at 13:40: your sleep was fully counted", "Обновлено в 13:40: досчитался сон",
+                                        "Ažurirano u 13:40: san je do kraja izračunat")
+        }
         var fields: [String: Any] = [
             "verdict": verdict,
             "monitor": [
-                tile("resting_hr", t("Resting HR", "Пульс покоя", "Puls u mirovanju"), signal ? 64 : 56,
-                     t(signal ? "64 bpm" : "56 bpm", signal ? "64 уд/мин" : "56 уд/мин", signal ? "64 otk/min" : "56 otk/min"),
-                     52, 58, signal ? "above" : "usual", adverse: signal),
-                tile("hrv", t("HRV", "ВСР", "HRV"), signal ? 31 : 41, signal ? "31 ms" : "41 ms", 36, 48,
-                     signal ? "below" : "usual", adverse: signal),
-                tile("respiratory_rate", t("Breathing", "Дыхание", "Disanje"), 16.8, t("16.8 /min", "16,8 /мин", "16,8 /min"), 15.9, 17.4,
-                     "usual", note: overnight),
-                tile("wrist_temp", t("Wrist temperature", "Температура запястья", "Temperatura zgloba"), 0.1, "+0.1°", -0.3, 0.3, "usual"),
-                ["key": "spo2", "label": "SpO₂", "state": "insufficient", "state_label": stateLabel("insufficient"), "note": overnight],
-                tile("sleep_duration", t("Sleep", "Сон", "San"), signal ? 6.2 : 8.05,
-                     signal ? t("6 h 12 min", "6 ч 12 мин", "6 h 12 min") : t("8 h 3 min", "8 ч 3 мин", "8 h 3 min"),
-                     6.9, 8.2, signal ? "below" : "usual", adverse: signal),
+                tile("resting_hr", signal ? 64 : 56, 52, 58, signal ? "above" : "usual", adverse: signal),
+                tile("hrv", signal ? 31 : 41, 36, 48, signal ? "below" : "usual", adverse: signal),
+                tile("respiratory_rate", 16.8, 15.9, 17.4, "usual"),
+                tile("wrist_temp", 0.1, -0.3, 0.3, "usual"),
+                tile("spo2", nil, nil, nil, "insufficient"),
+                tile("sleep_duration", signal ? 6.2 : 8.05, 6.9, 8.2, signal ? "below" : "usual", adverse: signal),
             ],
-            "findings": signal ? [[
-                "key": "sleep_debt_3n", "kind": "multiday", "novelty": "new", "rank": 1,
-                "text": t("Over 3 nights, 2 h 40 min less sleep than usual", "За 3 ночи на 2 ч 40 мин меньше обычного", "Za 3 noći 2 h 40 min manje sna nego obično"),
-                "detail": t("Usual: 7 h 35 min a night", "Обычно: 7 ч 35 мин за ночь", "Obično: 7 h 35 min po noći"),
-                "explanation_key": "sleep_duration", "destination": ["kind": "sleep", "id": "sleep"],
-            ]] : [[String: Any]](),
-            "lines": signal ? [[
-                "key": "hrv_low_chronic", "kind": "signal", "novelty": "chronic",
-                "text": t("HRV has been below usual for 9 days", "ВСР ниже обычного уже 9 дней", "HRV je ispod uobičajenog već 9 dana"),
-                "destination": ["kind": "section", "id": "recovery"],
-            ]] : [[String: Any]](),
         ]
+        if signal {
+            fields["findings"] = [[
+                "key": "sleep_debt_3n", "kind": "multiday", "direction": "below", "novelty": "new", "rank": 1,
+                "text": t("Over 3 nights you slept \(duration(2 + 40.0 / 60)) less than usual.", "За 3 ночи на \(duration(2 + 40.0 / 60)) меньше обычного.",
+                          "Za 3 noći ukupno je \(duration(2 + 40.0 / 60)) manje sna nego obično."),
+                "detail": t("Usually \(duration(7 + 35.0 / 60))", "Обычно \(duration(7 + 35.0 / 60))", "Obično \(duration(7 + 35.0 / 60))"),
+                "explanation_key": "sleep_duration", "destination": ["kind": "sleep", "id": "sleep"],
+            ]]
+            fields["lines"] = [[
+                "key": "hrv_low", "kind": "signal", "direction": "below", "novelty": "chronic",
+                "text": t("HRV below usual for 9 days now.", "ВСР ниже обычного уже 9 дн.", "HRV ispod uobičajenog već 9 dana."),
+                "destination": ["kind": "section", "id": "recovery"],
+            ]]
+        }
         if evening {
             fields["evening"] = ["wake": "07:30", "bedtime": "23:15",
-                                 "text": t("To get up at 7:30, aim to be asleep by 23:15.", "Если хочешь встать в 7:30, ориентир для сна — 23:15.",
-                                           "Ako želiš da ustaneš u 7:30, cilj za san je 23:15.")]
+                                 "text": t("To wake up at 07:30, aim for bedtime at 23:15.", "Если хочешь встать в 07:30, ориентир для сна — 23:15.",
+                                           "Ako želiš da ustaneš u 07:30, cilj za spavanje je 23:15.")]
         }
         return fields
     }

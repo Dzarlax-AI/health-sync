@@ -170,8 +170,6 @@ struct TodayView: View {
                 .frame(width: width, alignment: .leading)
             pendingCheckinSection(width: width)
             if let snapshot = verdictSnapshot, let verdict = snapshot.verdict {
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
-                    .frame(width: width)
                 TodayHeroBlock(
                     briefing: briefing,
                     history: history,
@@ -183,6 +181,8 @@ struct TodayView: View {
                     todayInsights: nil,
                     showsNarrative: false
                 )
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                    .frame(width: width)
                 verdictSections(snapshot: snapshot, width: width)
                 if let alerts = briefing.alerts, !alerts.isEmpty {
                     TodayAlertsBlock(alerts: alerts)
@@ -234,16 +234,16 @@ struct TodayView: View {
                 )
                 .frame(width: width, alignment: .leading)
             }
-            if let verdict = snapshot.verdict {
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
-                    .frame(width: width)
-            }
             if let loadError {
                 DashboardErrorBlock(error: loadError, minHeight: 160) { Task { await load() } }
                     .frame(width: width)
                     .horizonSurface()
             } else if isLoading {
                 DashboardLoadingBlock(minHeight: 160)
+                    .frame(width: width)
+            }
+            if let verdict = snapshot.verdict {
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
                     .frame(width: width)
             }
             if snapshot.usesVerdictLayout {
@@ -288,8 +288,8 @@ struct TodayView: View {
         return snapshot
     }
 
-    /// Below the rings: "What to look at" (only when there is something to
-    /// say), then the always-visible health monitor.
+    /// Below the verdict: "What to look at" (only when there is something
+    /// to say), then the always-visible health monitor.
     @ViewBuilder
     private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,

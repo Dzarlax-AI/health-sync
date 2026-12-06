@@ -681,12 +681,15 @@ struct TodayMonitorTile: Decodable, Sendable, Equatable, Identifiable {
         explanationKey = ExplanationKey.normalized((try? c.decodeIfPresent(String.self, forKey: .explanationKey)) ?? nil)
     }
 
-    /// The value as the tile shows it: the server's formatted text, else the
-    /// bare number with its unit.
-    var displayValue: String {
+    /// The value as the tile shows it: the server's formatted `value_text`
+    /// whenever present; otherwise the number in the app's locale with the
+    /// server's (already localized) unit.
+    var displayValue: String { displayValue(locale: DisplayFormat.locale) }
+
+    func displayValue(locale: Locale) -> String {
         if let valueText, !valueText.isEmpty { return valueText }
         guard let value else { return "—" }
-        let number = value.formatted(.number.precision(.fractionLength(0...1)))
+        let number = DisplayFormat.number(value, locale: locale)
         guard let unit, !unit.isEmpty else { return number }
         return "\(number) \(unit)"
     }

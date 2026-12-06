@@ -11,54 +11,77 @@ struct TodayPageHeader: View {
     var openInbox: (() -> Void)? = nil
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Today")
-                    .font(.dsTitle.weight(.semibold))
-                    .foregroundStyle(Color.dsHorizonText)
-                Text(verbatim: formattedDate)
-                    .font(.dsBodySm)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) {
+                titleBlock
+                actions
             }
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            HStack(spacing: 8) {
-                if showInbox, let openInbox {
-                    Button(action: openInbox) {
-                        Image(systemName: "tray.full")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.dsHorizonText)
-                            .frame(width: 34, height: 34)
-                            .background(Color.dsHorizonSurfaceTint, in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                if inboxUnreadCount > 0 {
-                                    Text(verbatim: inboxUnreadCount > 99 ? "99+" : "\(inboxUnreadCount)")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(Color.dsAccentForeground)
-                                        .padding(.horizontal, 4)
-                                        .frame(minWidth: 16, minHeight: 16)
-                                        .background(Color.dsAccent, in: Capsule())
-                                        .offset(x: 4, y: -4)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel(
-                        inboxUnreadCount > 0
-                            ? Text("Inbox, \(inboxUnreadCount) unread")
-                            : Text("Inbox")
-                    )
-                    .accessibilityIdentifier("today-open-inbox")
+        } else {
+            // The large title is never squeezed or hyphenated: when the
+            // status pill does not fit beside it (long ru/sr strings), the
+            // pill moves under the title and date.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    titleBlock.fixedSize()
+                    Spacer(minLength: 0)
+                    actions
                 }
-                TodayHeaderSyncButton(summary: sync, action: openSyncStatus)
+                VStack(alignment: .leading, spacing: 8) {
+                    titleBlock
+                    actions
+                }
             }
-            // The status line must stay readable; the date wraps instead.
-            .layoutPriority(1)
         }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Today")
+                .font(.dsTitle.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(verbatim: formattedDate)
+                .font(.dsBodySm)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if showInbox, let openInbox {
+                Button(action: openInbox) {
+                    Image(systemName: "tray.full")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.dsHorizonText)
+                        .frame(width: 34, height: 34)
+                        .background(Color.dsHorizonSurfaceTint, in: Circle())
+                        .overlay(alignment: .topTrailing) {
+                            if inboxUnreadCount > 0 {
+                                Text(verbatim: inboxUnreadCount > 99 ? "99+" : "\(inboxUnreadCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color.dsAccentForeground)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(Color.dsAccent, in: Capsule())
+                                    .offset(x: 4, y: -4)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .accessibilityLabel(
+                    inboxUnreadCount > 0
+                        ? Text("Inbox, \(inboxUnreadCount) unread")
+                        : Text("Inbox")
+                )
+                .accessibilityIdentifier("today-open-inbox")
+            }
+            TodayHeaderSyncButton(summary: sync, action: openSyncStatus)
+        }
+        // The status line must stay readable; the date wraps instead.
+        .layoutPriority(1)
     }
 
     private var formattedDate: String {
@@ -78,8 +101,8 @@ struct TodayHeroBlock: View {
     let todayInsights: TodayInsightsResponse?
     var insightsStale = false
     var insightsIdentity: UUID?
-    /// Today v2 puts the verdict above the rings and drops the narrative
-    /// cards below them; the legacy layout keeps both.
+    /// Today v2 puts the verdict under the rings and drops the narrative
+    /// cards; the legacy layout keeps both.
     var showsNarrative = true
 
     var body: some View {
@@ -179,24 +202,15 @@ struct TodayHeroBlock: View {
         .accessibilityValue(score.map { Text(String(localized: "\($0) of 100")) } ?? Text(value))
     }
 
-    /// Caption under a ring with an inline, quiet "?" right after it when the
-    /// server announces an explanation for exactly the number the ring shows.
-    @ViewBuilder
+    /// Caption under a ring with an inline, quiet "?" at the end of its text
+    /// when the server announces an explanation for exactly the number the
+    /// ring shows. The "?" wraps with the words, so a two-line caption keeps
+    /// it at the end of the last line and the three captions stay top-aligned.
     private func caption(title: LocalizedStringKey, appearance: DomainAppearance, key: String?,
                          subject: String? = nil) -> some View {
         let whySubject = subject ?? (appearance == .energy ? String(localized: "Energy") : String(localized: "Recovery"))
-        HStack(spacing: 3) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(title)
-                    .font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsHorizonText)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("today-ring-caption-\(appearance)")
-            }
-            if let key {
-                ExplanationWhyButton(key: key, date: briefing.date, subject: whySubject, compact: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .center)
+        return TodayRingCaption(title: title, appearance: appearance, key: key, date: briefing.date,
+                                subject: whySubject)
     }
 
     private var shouldShowHeroDetails: Bool {
@@ -209,6 +223,46 @@ struct TodayHeroBlock: View {
         briefing.headline?.title.isEmpty == false
             || briefing.readinessTip?.isEmpty == false
             || shouldShowHeroDetails
+    }
+}
+
+private struct TodayRingCaption: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let title: LocalizedStringKey
+    let appearance: DomainAppearance
+    let key: String?
+    let date: String
+    let subject: String
+    @State private var showsExplanation = false
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // The gauge already reads the title; only the "Why?" stays.
+                if let key {
+                    ExplanationWhyButton(key: key, date: date, subject: subject, compact: true)
+                }
+            } else if let key {
+                Button { showsExplanation = true } label: {
+                    // A no-break space keeps the "?" glued to the last word.
+                    Text("\(Text(title).foregroundStyle(Color.dsHorizonText))\u{00A0}\(Text(Image(systemName: "questionmark.circle")).foregroundStyle(Color.dsHorizonTextSecondary))")
+                        .font(.system(.caption).weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(String(localized: "Why?")) \(subject)")
+                .accessibilityIdentifier("explanation-why-\(key)")
+                .sheet(isPresented: $showsExplanation) { ExplanationSheet(key: key, date: date) }
+            } else {
+                Text(title)
+                    .font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsHorizonText)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("today-ring-caption-\(appearance)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .center)
     }
 }
 
