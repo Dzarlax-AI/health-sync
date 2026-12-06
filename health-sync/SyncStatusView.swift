@@ -47,7 +47,7 @@ struct SyncStatusView: View {
             // at accessibility sizes where they can span several lines.
             primaryAction
 
-            Text(statusDetail(visibleState.status))
+            detailText
                 .font(.dsBodySm)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -89,7 +89,7 @@ struct SyncStatusView: View {
             Text("Latest sync attempt")
                 .font(.dsCaption)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
-            Text(statusTitle(visibleState.status))
+            titleText
                 .font(.dsHeading)
                 .foregroundStyle(statusColor(visibleState.status))
         }
@@ -112,7 +112,7 @@ struct SyncStatusView: View {
                 .disabled(engine.isSyncing || !visibleState.canSync)
                 .accessibilityIdentifier("sync-primary-action")
         case .retry:
-            Button(engine.isSyncing ? "Retrying…" : "Retry",
+            Button(engine.isSyncing ? "Retrying…" : "Try again now",
                    systemImage: "arrow.clockwise",
                    action: retry)
                 .frame(maxWidth: .infinity)
@@ -172,7 +172,7 @@ struct SyncStatusView: View {
                 }
 
                 if let retryAt = channel.retryAt {
-                    LabeledContent("Retry") {
+                    LabeledContent("Next attempt") {
                         RelativeTimeText(date: retryAt)
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsWarnText)
@@ -383,14 +383,27 @@ struct SyncStatusView: View {
         Task { _ = await engine.syncFullDays(daysBack: days) }
     }
 
+    private var summary: SyncStatusSummary { SyncStatusSummary(state: visibleState) }
+
+    /// Problem states name the cause in plain words instead of a bare retry state.
+    private var titleText: Text {
+        summary.cause != nil ? Text(verbatim: summary.headline) : Text(statusTitle(visibleState.status))
+    }
+
+    private var detailText: Text {
+        summary.cause != nil
+            ? Text(verbatim: summary.explanation + " " + summary.whatToDo)
+            : Text(statusDetail(visibleState.status))
+    }
+
     private func statusTitle(_ status: SyncStatus) -> LocalizedStringKey {
         switch status {
         case .notConfigured: return "Not configured"
         case .noData: return "No available data"
         case .sending: return "Sending"
         case .accepted: return "Accepted by server"
-        case .partial: return "Partially accepted"
-        case .retryPending: return "Waiting to retry"
+        case .partial: return "Partly sent"
+        case .retryPending: return "Will retry"
         case .error: return "Needs attention"
         case .disabled: return "Sync disabled"
         }
@@ -406,8 +419,8 @@ struct SyncStatusView: View {
         case .noData: return "No data"
         case .sending: return "Sending"
         case .accepted: return "Accepted"
-        case .partial: return "Partial"
-        case .retryPending: return "Retry pending"
+        case .partial: return "Partly sent"
+        case .retryPending: return "Will retry"
         case .error: return "Error"
         case .disabled: return "Disabled"
         }

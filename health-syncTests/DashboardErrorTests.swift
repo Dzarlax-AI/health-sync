@@ -67,7 +67,7 @@ struct DashboardErrorTests {
     @Test func cancelledMetricLoadLeavesNoErrorAndNoSpinner() async throws {
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         for thrown in [CancellationError() as Error, URLError(.cancelled)] {
-            let controller = MetricDetailController(data: { _, _ in throw thrown },
+            let controller = MetricDetailController(data: { _, _, _ in throw thrown },
                                                     range: { _ in throw thrown },
                                                     context: { "account" })
             await controller.load(metric: "steps", window: window)
@@ -78,7 +78,7 @@ struct DashboardErrorTests {
 
     @Test func failedMetricLoadUsesTheUserFacingMessage() async throws {
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
-        let controller = MetricDetailController(data: { _, _ in throw ServerError.http(503, "<html>down</html>") },
+        let controller = MetricDetailController(data: { _, _, _ in throw ServerError.http(503, "<html>down</html>") },
                                                 range: { _ in throw URLError(.timedOut) },
                                                 context: { "account" })
         await controller.load(metric: "steps", window: window)

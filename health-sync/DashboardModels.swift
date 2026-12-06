@@ -619,6 +619,10 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
     let max: String
     let unitStatus: String?
     let variantLabel: String?
+    /// Server display bounds for the value axis (health_dashboard #350);
+    /// nil when the server leaves the scale to the client.
+    var axisMin: Double? = nil
+    var axisMax: Double? = nil
 
     var unitMetadata: MetricUnitMetadata {
         MetricUnitMetadata(metric: name, units: units, status: unitStatus)
@@ -669,6 +673,8 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
         let statusKey = AnyKey("unit_status")
         self.unitStatus = c.contains(statusKey) ? ((try? c.decode(String.self, forKey: statusKey)) ?? "unknown") : nil
         self.variantLabel = try? c.decode(String.self, forKey: AnyKey("variant_label"))
+        self.axisMin = try? c.decode(Double.self, forKey: AnyKey("axis_min"))
+        self.axisMax = try? c.decode(Double.self, forKey: AnyKey("axis_max"))
     }
 
     private struct AnyKey: CodingKey, Hashable {
@@ -690,11 +696,25 @@ struct MetricDataResponse: Decodable, Sendable {
     /// Server-computed last/avg/min/max over `points` (health_dashboard #338).
     /// Absent on older servers, for by-source responses and for empty ranges.
     var summary: MetricDataSummary? = nil
+    /// Resolved window echoed for `days=N` and explicit ranges (#350).
+    var from: String? = nil
+    var to: String? = nil
+    /// Server display bounds for the value axis (#350).
+    var axisMin: Double? = nil
+    var axisMax: Double? = nil
 
     enum CodingKeys: String, CodingKey {
-        case metric, bucket, agg, points, summary
+        case metric, bucket, agg, points, summary, from, to
         case bySource = "by_source"
         case pointsBySource = "points_by_source"
+        case axisMin = "axis_min"
+        case axisMax = "axis_max"
+    }
+
+    /// The echoed window, when the server sent a valid one.
+    var window: MetricDateWindow? {
+        guard let from, let to else { return nil }
+        return MetricDateWindow(from: from, to: to)
     }
 }
 
@@ -799,8 +819,8 @@ struct SectionCatalogueEntry: Decodable, Sendable, Identifiable, Hashable {
 
 // MARK: - User / tenant settings
 
-/// Server returns a heavy payload that mostly belongs to the web (Telegram,
-/// reports). We only decode the fields the mobile app actually shows.
+/// Server returns a heavy payload that mostly belongs to the web (reports).
+/// We only decode the fields the mobile app actually shows.
 /// `username` / `tenant` / `isAdmin` are optional — older servers (pre PR #18)
 /// don't ship them; the iOS Account block degrades to "unknown" gracefully.
 struct UserSettings: Decodable, Sendable {
@@ -900,7 +920,12 @@ enum InsightDestination: Equatable {
 struct EnergyHistoryResponse: Decodable, Sendable {
     let granularity: String
     let points: [EnergyHistoryPoint]
-    enum CodingKeys: String, CodingKey { case granularity, points }
+    /// Effective day limit and the first/last returned date (#350); absent
+    /// on older servers, and `from`/`to` are absent without points.
+    let days: Int?
+    let from: String?
+    let to: String?
+    enum CodingKeys: String, CodingKey { case granularity, points, days, from, to }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         granularity = try c.decode(String.self, forKey: .granularity)
@@ -908,6 +933,9 @@ struct EnergyHistoryResponse: Decodable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .granularity, in: c, debugDescription: "Expected daily energy history")
         }
         points = try c.decodeIfPresent([EnergyHistoryPoint].self, forKey: .points) ?? []
+        days = (try? c.decodeIfPresent(Int.self, forKey: .days)) ?? nil
+        from = (try? c.decodeIfPresent(String.self, forKey: .from)) ?? nil
+        to = (try? c.decodeIfPresent(String.self, forKey: .to)) ?? nil
     }
 }
 
@@ -1018,6 +1046,10 @@ extension MetricDataResponse {
         pointsBySource = try c.decodeIfPresent([SourceDataPoints].self, forKey: .pointsBySource)
         // An additive field must never break the chart it describes.
         summary = try? c.decodeIfPresent(MetricDataSummary.self, forKey: .summary)
+        from = try? c.decodeIfPresent(String.self, forKey: .from)
+        to = try? c.decodeIfPresent(String.self, forKey: .to)
+        axisMin = try? c.decodeIfPresent(Double.self, forKey: .axisMin)
+        axisMax = try? c.decodeIfPresent(Double.self, forKey: .axisMax)
     }
 }
 

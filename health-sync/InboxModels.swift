@@ -214,14 +214,16 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
     let pushCheckins: Bool
     let pushDaytimeUpdates: Bool
     let pushDigestsNudges: Bool
-    let telegramNotificationsEnabled: Bool
     let inboxEnabled: Bool
     let apnsPushEnabled: Bool
     let apnsPushConfigured: Bool?
     let apnsTransportMode: String?
     let apnsRelayURL: String?
-    let telegramConfigured: Bool
     let activePushDevicesCount: Int
+    /// Server-owned channel states (health_dashboard #350). Optional: older
+    /// servers omit them and the app derives the row from the raw flags.
+    var inboxStatus: String? = nil
+    var pushStatus: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case morningWeekdayHour = "morning_weekday_hour"
@@ -236,14 +238,14 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         case pushCheckins = "push_checkins"
         case pushDaytimeUpdates = "push_daytime_updates"
         case pushDigestsNudges = "push_digests_nudges"
-        case telegramNotificationsEnabled = "telegram_notifications_enabled"
         case inboxEnabled = "inbox_enabled"
         case apnsPushEnabled = "apns_push_enabled"
         case apnsPushConfigured = "apns_push_configured"
         case apnsTransportMode = "apns_transport_mode"
         case apnsRelayURL = "apns_relay_url"
-        case telegramConfigured = "telegram_configured"
         case activePushDevicesCount = "active_push_devices_count"
+        case inboxStatus = "inbox_status"
+        case pushStatus = "push_status"
     }
 
     init(
@@ -259,14 +261,14 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         pushCheckins: Bool,
         pushDaytimeUpdates: Bool,
         pushDigestsNudges: Bool,
-        telegramNotificationsEnabled: Bool,
         inboxEnabled: Bool,
         apnsPushEnabled: Bool,
         apnsPushConfigured: Bool? = nil,
         apnsTransportMode: String? = nil,
         apnsRelayURL: String? = nil,
-        telegramConfigured: Bool,
-        activePushDevicesCount: Int
+        activePushDevicesCount: Int,
+        inboxStatus: String? = nil,
+        pushStatus: String? = nil
     ) {
         self.morningWeekdayHour = morningWeekdayHour
         self.morningWeekendHour = morningWeekendHour
@@ -280,14 +282,14 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         self.pushCheckins = pushCheckins
         self.pushDaytimeUpdates = pushDaytimeUpdates
         self.pushDigestsNudges = pushDigestsNudges
-        self.telegramNotificationsEnabled = telegramNotificationsEnabled
         self.inboxEnabled = inboxEnabled
         self.apnsPushEnabled = apnsPushEnabled
         self.apnsPushConfigured = apnsPushConfigured
         self.apnsTransportMode = apnsTransportMode
         self.apnsRelayURL = apnsRelayURL
-        self.telegramConfigured = telegramConfigured
         self.activePushDevicesCount = activePushDevicesCount
+        self.inboxStatus = inboxStatus
+        self.pushStatus = pushStatus
     }
 }
 
@@ -304,7 +306,6 @@ struct NotificationPreferencesRequest: Encodable, Equatable, Sendable {
     var pushCheckins: Bool?
     var pushDaytimeUpdates: Bool?
     var pushDigestsNudges: Bool?
-    var telegramNotificationsEnabled: Bool?
 
     enum CodingKeys: String, CodingKey {
         case morningWeekdayHour = "morning_weekday_hour"
@@ -319,7 +320,38 @@ struct NotificationPreferencesRequest: Encodable, Equatable, Sendable {
         case pushCheckins = "push_checkins"
         case pushDaytimeUpdates = "push_daytime_updates"
         case pushDigestsNudges = "push_digests_nudges"
-        case telegramNotificationsEnabled = "telegram_notifications_enabled"
+    }
+}
+
+/// Labels for the Channels card. The server's `inbox_status`/`push_status`
+/// decide the state; the raw flags are only a fallback for older servers.
+enum NotificationChannelPresentation {
+    static func inbox(_ prefs: NotificationPreferencesResponse) -> String {
+        switch prefs.inboxStatus {
+        case "active": return String(localized: "Active")
+        case .some(let other) where !other.isEmpty: return String(localized: "Off")
+        default: return prefs.inboxEnabled ? String(localized: "Active") : String(localized: "Off")
+        }
+    }
+
+    static func push(_ prefs: NotificationPreferencesResponse) -> String {
+        switch prefs.pushStatus {
+        case "active":
+            return prefs.activePushDevicesCount > 0
+                ? String(localized: "\(prefs.activePushDevicesCount) devices")
+                : String(localized: "Active")
+        case "no_devices": return String(localized: "No iOS devices")
+        case "disabled": return String(localized: "Off")
+        case "unavailable": return String(localized: "Unavailable")
+        default:
+            if prefs.apnsTransportMode == "none" || prefs.apnsPushConfigured == false {
+                return String(localized: "Not configured")
+            }
+            if !prefs.apnsPushEnabled { return String(localized: "Off") }
+            return prefs.activePushDevicesCount > 0
+                ? String(localized: "\(prefs.activePushDevicesCount) devices")
+                : String(localized: "No iOS devices")
+        }
     }
 }
 

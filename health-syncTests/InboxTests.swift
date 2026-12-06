@@ -362,9 +362,50 @@ struct InboxTests {
             }
             """.data(using: .utf8)!
         )
+        // Deprecated Telegram fields from older servers are ignored.
         #expect(prefs.pushDigestsNudges == true)
-        #expect(prefs.telegramNotificationsEnabled == false)
         #expect(prefs.activePushDevicesCount == 1)
+        #expect(prefs.inboxStatus == nil)
+        #expect(prefs.pushStatus == nil)
+    }
+
+    @Test
+    func notificationPreferencesDecodeWithoutTelegramAndUseServerChannelStatus() throws {
+        func decode(_ extra: String) throws -> NotificationPreferencesResponse {
+            try JSONDecoder().decode(NotificationPreferencesResponse.self, from: Data("""
+            {
+              "morning_weekday_hour": 8, "morning_weekend_hour": 9,
+              "evening_weekday_hour": 20, "evening_weekend_hour": 21,
+              "daytime_enabled": false, "daytime_start_hour": 9, "daytime_end_hour": 21,
+              "push_morning_report": true, "push_evening_report": true, "push_checkins": true,
+              "push_daytime_updates": true, "push_digests_nudges": true,
+              "inbox_enabled": true, "apns_push_enabled": true,
+              "apns_transport_mode": "relay", "active_push_devices_count": 2\(extra)
+            }
+            """.utf8))
+        }
+        let legacy = try decode("")
+        #expect(NotificationChannelPresentation.inbox(legacy) == String(localized: "Active"))
+        #expect(NotificationChannelPresentation.push(legacy) == String(localized: "\(2) devices"))
+
+        // The server's status wins over the raw flags.
+        #expect(NotificationChannelPresentation.push(try decode(#", "push_status": "no_devices""#))
+                == String(localized: "No iOS devices"))
+        #expect(NotificationChannelPresentation.push(try decode(#", "push_status": "disabled""#))
+                == String(localized: "Off"))
+        #expect(NotificationChannelPresentation.push(try decode(#", "push_status": "unavailable""#))
+                == String(localized: "Unavailable"))
+        #expect(NotificationChannelPresentation.push(try decode(#", "push_status": "active""#))
+                == String(localized: "\(2) devices"))
+        let inbox = try decode(#", "inbox_status": "active", "push_status": "future_value""#)
+        #expect(inbox.inboxStatus == "active")
+        #expect(NotificationChannelPresentation.inbox(inbox) == String(localized: "Active"))
+        // An unknown push status falls back to the raw flags.
+        #expect(NotificationChannelPresentation.push(inbox) == String(localized: "\(2) devices"))
+
+        // A save request no longer carries the Telegram toggle.
+        let body = try JSONEncoder().encode(NotificationPreferencesRequest(pushCheckins: false))
+        #expect(String(decoding: body, as: UTF8.self).contains("telegram") == false)
     }
 
     @Test

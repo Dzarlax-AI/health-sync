@@ -343,11 +343,26 @@ final class ServerClient {
         if InsightFixtures.enabled {
             return InsightFixtures.sleepNights(days: 90).filter { $0.date >= from && $0.date <= to }
         }
+        return try await sleepNights(query: [URLQueryItem(name: "from", value: from),
+                                             URLQueryItem(name: "to", value: to)])
+    }
+
+    /// The last `days` nights ending today in the account time zone; the
+    /// server resolves the window (health_dashboard #350).
+    func sleepNights(days: Int) async throws -> [SleepNight] {
+        if InsightFixtures.enabled { return InsightFixtures.sleepNights(days: days) }
+        return try await sleepNights(query: [URLQueryItem(name: "days", value: String(days))])
+    }
+
+    /// The newest night with sleep data, however old (`latest=1`, #350).
+    func latestSleepNight() async throws -> SleepNight? {
+        if InsightFixtures.enabled { return SleepNight.latest(in: InsightFixtures.sleepNights(days: 90)) }
+        return SleepNight.latest(in: try await sleepNights(query: [URLQueryItem(name: "latest", value: "1")]))
+    }
+
+    private func sleepNights(query: [URLQueryItem]) async throws -> [SleepNight] {
         do {
-            return try await get(SleepNightsResponse.self,
-                                 path: "/api/sleep/nights",
-                                 query: [URLQueryItem(name: "from", value: from),
-                                         URLQueryItem(name: "to", value: to)]).nights
+            return try await get(SleepNightsResponse.self, path: "/api/sleep/nights", query: query).nights
         } catch ServerError.http(404, _) {
             // An older server without the route: no nights, not an error.
             // Other failures (auth, 5xx, decoding) stay visible.
@@ -374,14 +389,18 @@ final class ServerClient {
     func metricData(name: String,
                     from: String? = nil,
                     to: String? = nil,
+                    days: Int? = nil,
                     bucket: String? = nil,
                     aggregation: String? = nil,
                     bySource: Bool = false) async throws -> MetricDataResponse {
-        if MetricCatalogFixtures.enabled { return MetricCatalogFixtures.data(name: name, from: from, to: to) }
-        if InsightFixtures.enabled { return InsightFixtures.metricData(name: name, from: from) }
+        // Fixtures stand in for the server, including its `days` resolution.
+        let fixtureFrom = from ?? days.map { MetricDateWindow.endingToday(days: $0).from }
+        if MetricCatalogFixtures.enabled { return MetricCatalogFixtures.data(name: name, from: fixtureFrom, to: to) }
+        if InsightFixtures.enabled { return InsightFixtures.metricData(name: name, from: fixtureFrom) }
         var q: [URLQueryItem] = [URLQueryItem(name: "metric", value: name)]
         if let from { q.append(URLQueryItem(name: "from", value: from)) }
         if let to { q.append(URLQueryItem(name: "to", value: to)) }
+        if let days { q.append(URLQueryItem(name: "days", value: String(days))) }
         if let bucket { q.append(URLQueryItem(name: "bucket", value: bucket)) }
         if let aggregation { q.append(URLQueryItem(name: "agg", value: aggregation)) }
         if bySource {

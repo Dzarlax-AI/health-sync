@@ -62,17 +62,22 @@ final class MetricDetailController {
     /// Server-computed stats for `points`; nil on servers without it.
     private(set) var summary: MetricDataSummary?
     private(set) var displayedWindow: MetricDateWindow?
+    /// Server display bounds for the value axis; nil leaves the app's scale.
+    private(set) var axis: DashboardChartScale.AxisHint?
     private(set) var availableRange: MetricDateWindow?
     private(set) var isLoading = false
     private(set) var loadError: DashboardError?
     private var requestID = UUID()
     private var appliedIdentity: String?
-    private let data: @MainActor (String, MetricDateWindow) async throws -> MetricDataResponse
+    /// Loads one window. A non-nil day count asks the server for "the last N
+    /// days" in the account time zone instead of the device-computed window.
+    private let data: @MainActor (String, MetricDateWindow, Int?) async throws -> MetricDataResponse
     private let range: @MainActor (String) async throws -> MetricDateRange
     private let context: @MainActor () throws -> String
 
-    init(data: @escaping @MainActor (String, MetricDateWindow) async throws -> MetricDataResponse = {
-        try await ServerClient.shared.metricData(name: $0, from: $1.from, to: $1.to, bucket: "day")
+    init(data: @escaping @MainActor (String, MetricDateWindow, Int?) async throws -> MetricDataResponse = { metric, window, days in
+        if let days { return try await ServerClient.shared.metricData(name: metric, days: days, bucket: "day") }
+        return try await ServerClient.shared.metricData(name: metric, from: window.from, to: window.to, bucket: "day")
     }, range: @escaping @MainActor (String) async throws -> MetricDateRange = {
         try await ServerClient.shared.metricRange(name: $0)
     }, context: @escaping @MainActor () throws -> String = { try ServerClient.shared.dashboardContext() }) {
@@ -81,7 +86,9 @@ final class MetricDetailController {
         self.context = context
     }
 
-    func load(metric: String, window: MetricDateWindow) async {
+    /// `currentDays` marks the current period: the server resolves it and
+    /// echoes the window it used, which then labels the chart.
+    func load(metric: String, window: MetricDateWindow, currentDays: Int? = nil) async {
         guard !Task.isCancelled else { return }
         let id = UUID()
         requestID = id
@@ -107,7 +114,7 @@ final class MetricDetailController {
             }
             let response: MetricDataResponse
             do {
-                response = try await data(metric, window)
+                response = try await data(metric, window, currentDays)
             } catch {
                 if mayPublish() { loadError = DashboardError.make(error) }
                 return
@@ -116,7 +123,8 @@ final class MetricDetailController {
             points = response.points ?? []
             aggregation = response.agg
             summary = response.summary
-            displayedWindow = window
+            axis = DashboardChartScale.AxisHint(min: response.axisMin, max: response.axisMax)
+            displayedWindow = (currentDays != nil ? response.window : nil) ?? window
             isLoading = false
             // Bounds enrich both the stats card and empty history navigation.
             let bounds = await readRange(metric)
@@ -134,6 +142,7 @@ final class MetricDetailController {
         points = []
         aggregation = nil
         summary = nil
+        axis = nil
         availableRange = nil
         displayedWindow = nil
         appliedIdentity = nil

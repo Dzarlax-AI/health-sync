@@ -160,13 +160,11 @@ final class RelayPushTests: XCTestCase {
             pushCheckins: true,
             pushDaytimeUpdates: true,
             pushDigestsNudges: true,
-            telegramNotificationsEnabled: true,
             inboxEnabled: inboxEnabled,
             apnsPushEnabled: apnsPushEnabled,
             apnsPushConfigured: apnsPushConfigured,
             apnsTransportMode: apnsTransportMode,
             apnsRelayURL: apnsRelayURL,
-            telegramConfigured: false,
             activePushDevicesCount: 0
         )
     }

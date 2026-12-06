@@ -254,12 +254,14 @@ struct SettingsView: View {
                 }
                 .accessibilityElement(children: .combine)
 
+                syncExplanation
+
                 channelReceiptRow(title: "Metrics", channel: visibleSyncState.metrics, isWorkout: false)
                 channelReceiptRow(title: "Workouts", channel: visibleSyncState.workouts, isWorkout: true)
 
                 syncAction
 
-                if let error = engine.lastError {
+                if let error = engine.lastError, syncSummary.cause == nil {
                     HStack(alignment: .top, spacing: .dsSpacingSm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color.dsDanger)
@@ -301,6 +303,40 @@ struct SettingsView: View {
             .accessibilityIdentifier("sync-status-details")
         }
         .dsCard()
+    }
+
+    private var syncSummary: SyncStatusSummary { SyncStatusSummary(state: visibleSyncState) }
+
+    /// Plain-language reason and next attempt, so "Will retry" never stands
+    /// alone without saying why and when.
+    @ViewBuilder
+    private var syncExplanation: some View {
+        let summary = syncSummary
+        if summary.cause != nil || summary.retryAt != nil {
+            VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                Text(verbatim: summary.headline)
+                    .font(.dsBodySm.weight(.medium))
+                    .foregroundStyle(Color.dsHorizonText)
+                Text(verbatim: summary.explanation)
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let retryAt = summary.retryAt {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text("Next attempt: \(SyncStatusSummary.nextAttemptText(retryAt, now: context.date))")
+                            .font(.dsCaption)
+                            .foregroundStyle(Color.dsHorizonTextSecondary)
+                    }
+                }
+                Text(verbatim: summary.whatToDo)
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("settings-sync-explanation")
+        }
     }
 
     @ViewBuilder
@@ -359,7 +395,7 @@ struct SettingsView: View {
                 }
                 .disabled(engine.isSyncing || !visibleSyncState.canSync)
             case .retry:
-                Button(engine.isSyncing ? "Retrying…" : "Retry",
+                Button(engine.isSyncing ? "Retrying…" : "Try again now",
                        systemImage: "arrow.clockwise") {
                     Task { _ = await engine.retryNow() }
                 }
@@ -376,8 +412,8 @@ struct SettingsView: View {
         case .noData: return "No data"
         case .sending: return "Sending"
         case .accepted: return "Accepted"
-        case .partial: return "Partial"
-        case .retryPending: return "Retry pending"
+        case .partial: return "Partly sent"
+        case .retryPending: return "Will retry"
         case .error: return "Error"
         case .disabled: return "Disabled"
         }
@@ -944,7 +980,6 @@ struct NotificationPreferencesView: View {
     @State private var pushCheckins = true
     @State private var pushDaytimeUpdates = true
     @State private var pushDigestsNudges = true
-    @State private var telegramEnabled = true
     @State private var morningWeekdayHour = 8
     @State private var morningWeekendHour = 9
     @State private var eveningWeekdayHour = 20
@@ -977,7 +1012,6 @@ struct NotificationPreferencesView: View {
                         channelsCard(prefs)
                         pushCategoriesCard
                         scheduleCard
-                        telegramCard(prefs)
                     }
                     .disabled(isSaving)
 
@@ -1012,30 +1046,9 @@ struct NotificationPreferencesView: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: "Channels")
             VStack(spacing: 0) {
-                statusRow(
-                    label: "Inbox",
-                    value: prefs.inboxEnabled ? String(localized: "Active") : String(localized: "Off")
-                )
+                statusRow(label: "Inbox", value: NotificationChannelPresentation.inbox(prefs))
                 Divider().padding(.leading, .dsSpacing)
-                statusRow(
-                    label: "iOS Push",
-                    value: (prefs.apnsTransportMode == "none" || prefs.apnsPushConfigured == false)
-                        ? String(localized: "Not configured")
-                        : !prefs.apnsPushEnabled
-                            ? String(localized: "Off")
-                            : prefs.activePushDevicesCount > 0
-                                ? String(localized: "\(prefs.activePushDevicesCount) devices")
-                                : String(localized: "No iOS devices")
-                )
-                Divider().padding(.leading, .dsSpacing)
-                statusRow(
-                    label: "Telegram",
-                    value: !prefs.telegramConfigured
-                        ? String(localized: "Not configured")
-                        : telegramEnabled
-                            ? String(localized: "Active")
-                            : String(localized: "Off")
-                )
+                statusRow(label: "iOS Push", value: NotificationChannelPresentation.push(prefs))
             }
         }
         .dsCard()
@@ -1114,31 +1127,6 @@ struct NotificationPreferencesView: View {
         .padding(.vertical, 10)
     }
 
-    private func telegramCard(_ prefs: NotificationPreferencesResponse) -> some View {
-        VStack(alignment: .leading, spacing: .dsSpacing) {
-            SectionHeader(title: "Telegram")
-            VStack(alignment: .leading, spacing: 0) {
-                DSToggleRow(
-                    label: "Send notifications to Telegram",
-                    subtitle: "Turn off to stop outbound Telegram reports and prompts while keeping credentials saved.",
-                    isOn: $telegramEnabled
-                )
-                if !telegramEnabled && prefs.activePushDevicesCount == 0 {
-                    HStack(alignment: .top, spacing: .dsSpacingSm) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Color.dsWarn)
-                        Text("No active iOS push devices are registered for this profile. Updates will still be saved in your in-app Inbox.")
-                            .font(.dsCaption)
-                            .foregroundStyle(Color.dsHorizonTextSecondary)
-                    }
-                    .padding(.horizontal, .dsSpacing)
-                    .padding(.bottom, .dsSpacing)
-                }
-            }
-        }
-        .dsCard()
-    }
-
     private func apply(_ loaded: NotificationPreferencesResponse) {
         prefs = loaded
         pushMorningReport = loaded.pushMorningReport
@@ -1146,7 +1134,6 @@ struct NotificationPreferencesView: View {
         pushCheckins = loaded.pushCheckins
         pushDaytimeUpdates = loaded.pushDaytimeUpdates
         pushDigestsNudges = loaded.pushDigestsNudges
-        telegramEnabled = loaded.telegramNotificationsEnabled
         morningWeekdayHour = loaded.morningWeekdayHour
         morningWeekendHour = loaded.morningWeekendHour
         eveningWeekdayHour = loaded.eveningWeekdayHour
@@ -1186,8 +1173,7 @@ struct NotificationPreferencesView: View {
             pushEveningReport: pushEveningReport,
             pushCheckins: pushCheckins,
             pushDaytimeUpdates: pushDaytimeUpdates,
-            pushDigestsNudges: pushDigestsNudges,
-            telegramNotificationsEnabled: telegramEnabled
+            pushDigestsNudges: pushDigestsNudges
         )
         do {
             let updated = try await ServerClient.shared.updateNotificationPreferences(req)
