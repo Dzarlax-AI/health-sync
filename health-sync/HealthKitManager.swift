@@ -134,8 +134,9 @@ actor HealthKitManager: HealthDataFetching {
               unit: .liter(), useAvgField: false),
         .init(identifier: .forcedExpiratoryVolume1,
               unit: .liter(), useAvgField: false),
+        // HealthKit stores this rate as a plain count (events per hour).
         .init(identifier: .appleSleepingBreathingDisturbances,
-              unit: HKUnit.count().unitDivided(by: .hour()), useAvgField: false),
+              unit: .count(), useAvgField: false),
         .init(identifier: .basalBodyTemperature,
               unit: .degreeCelsius(), useAvgField: false),
     ]
@@ -569,7 +570,10 @@ actor HealthKitManager: HealthDataFetching {
     }
 
     // HKUnit.percent() returns a fraction (0.0–1.0). Server expects 0–100.
-    private func scaledValue(_ q: HKQuantity, def: MetricDef) -> Double {
+    private func scaledValue(_ q: HKQuantity, def: MetricDef) -> Double? {
+        // doubleValue(for:) raises an Objective-C exception on an incompatible
+        // unit, which aborts the app. Skip such samples instead.
+        guard q.is(compatibleWith: def.unit) else { return nil }
         let v = q.doubleValue(for: def.unit)
         return def.unit == HKUnit.percent() ? v * 100.0 : v
     }
@@ -590,14 +594,15 @@ actor HealthKitManager: HealthDataFetching {
 
         guard !samples.isEmpty else { return nil }
 
-        let data: [MetricSample] = samples.map { s in
-            let val  = self.scaledValue(s.quantity, def: def)
+        let data: [MetricSample] = samples.compactMap { s in
+            guard let val = self.scaledValue(s.quantity, def: def) else { return nil }
             let src  = s.sourceRevision.source.name
             let date = serverDate(s.startDate)
             return def.useAvgField
                 ? .avg(date: date, value: val, source: src)
                 : .qty(date: date, value: val, source: src)
         }
+        guard !data.isEmpty else { return nil }
         return MetricData(name: def.name, units: def.serverUnits, data: data)
     }
 
@@ -657,7 +662,7 @@ actor HealthKitManager: HealthDataFetching {
                     }) ?? sources.first
 
                     let qty = best.flatMap { stats.sumQuantity(for: $0) } ?? stats.sumQuantity()
-                    guard let qty else { return }
+                    guard let qty, qty.is(compatibleWith: def.unit) else { return }
                     let val = qty.doubleValue(for: def.unit)
                     guard val > 0 else { return }
                     points.append(SumPoint(date: stats.startDate, value: val, source: best?.name ?? "iPhone"))
