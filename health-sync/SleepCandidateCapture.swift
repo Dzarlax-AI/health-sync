@@ -48,14 +48,19 @@ nonisolated struct SleepCandidateCapture: Sendable {
     let episodes: [Episode]
     let ambiguousSourceCount: Int
     let observedSourceIDs: Set<String>
+    /// Bundle-only source IDs (`hk-source-v1-`) of first-party Apple Health
+    /// bundles. Each such bundle names one device, so these sources are
+    /// device-bound even though their ID does not say so.
+    let firstPartySourceIDs: Set<String>
     var confirmedDeletedIntervalIDs: Set<String>
 
     init(queryStart: Date, queryEnd: Date, samples: [Sample], ambiguousSourceCount: Int = 0,
-         confirmedDeletedIntervalIDs: Set<String> = []) {
+         confirmedDeletedIntervalIDs: Set<String> = [], firstPartySourceIDs: Set<String> = []) {
         self.queryStart = queryStart
         self.queryEnd = queryEnd
         self.ambiguousSourceCount = ambiguousSourceCount
         observedSourceIDs = Set(samples.map(\.sourceID))
+        self.firstPartySourceIDs = firstPartySourceIDs
         self.confirmedDeletedIntervalIDs = confirmedDeletedIntervalIDs
         episodes = Dictionary(grouping: samples, by: \.sourceID).sorted { $0.key < $1.key }.flatMap { _, source in
             let sorted = source.sorted { ($0.stage.start, $0.stage.id) < ($1.stage.start, $1.stage.id) }
@@ -94,6 +99,10 @@ nonisolated struct SleepCandidateCapture: Sendable {
         return name
     }
 
+    /// A source whose ID itself names one device (bundle and HealthKit device
+    /// identifier). First-party Apple Health sources are device-bound too, but
+    /// their pilot ID is bundle-only; the ledger tracks them explicitly
+    /// (`SleepCandidateLedger.isDeviceBound`).
     static func isDeviceBound(_ sourceID: String) -> Bool {
         sourceID.hasPrefix("hk-device-v1-")
     }
@@ -106,8 +115,12 @@ nonisolated struct SleepCandidateCapture: Sendable {
     /// A bundle whose samples may be identified by the bundle alone: one the
     /// writer lists, or a first-party per-device Apple Health bundle.
     static func isVerifiedBundle(_ bundle: String, listed: Set<String>) -> Bool {
-        listed.contains(bundle) ||
-            (bundle.hasPrefix(firstPartyBundlePrefix) && bundle.count > firstPartyBundlePrefix.count)
+        listed.contains(bundle) || isFirstPartyBundle(bundle)
+    }
+
+    static func isFirstPartyBundle(_ bundle: String) -> Bool {
+        bundle.hasPrefix(firstPartyBundlePrefix) &&
+            UUID(uuidString: String(bundle.dropFirst(firstPartyBundlePrefix.count))) != nil
     }
 
     static func sourceID(bundle: String, device: String?, verifiedBundleOnly: Bool) -> String? {
