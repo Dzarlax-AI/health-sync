@@ -231,7 +231,7 @@ struct SleepView: View {
 
             Chart(stagePoints) { p in
                 BarMark(
-                    x: .value("Date", p.date, unit: .day),
+                    x: .value("Date", p.date, unit: .day, calendar: MetricDateWindow.calendar),
                     y: .value("Hours", p.hours),
                     width: .ratio(0.8)
                 )

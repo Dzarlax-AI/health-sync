@@ -214,7 +214,7 @@ struct SectionDetailView: View {
             chartPlaceholder
         } else {
             Chart(points) { p in
-                BarMark(x: .value("Date", p.date, unit: .day),
+                BarMark(x: .value("Date", p.date, unit: .day, calendar: MetricDateWindow.calendar),
                         y: .value("Hours", p.hours), width: .ratio(0.8))
                     .foregroundStyle(by: .value("Stage", p.stage))
             }
@@ -257,7 +257,7 @@ struct SectionDetailView: View {
         } else {
             Chart(points, id: \.id) { p in
                 if isBar {
-                    BarMark(x: .value("Date", p.date, unit: .day),
+                    BarMark(x: .value("Date", p.date, unit: .day, calendar: MetricDateWindow.calendar),
                             y: .value("Value", p.qty), width: .ratio(0.8))
                         .foregroundStyle(color)
                 } else {
