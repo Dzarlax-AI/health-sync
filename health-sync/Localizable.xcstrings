@@ -8888,24 +8888,24 @@
         }
       }
     },
-    "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider.": {
+    "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider. Cycle, symptom and mood data goes only to your own server and is never sent to AI services.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider."
+            "value": "Your server may provide AI-generated explanations. Before using them, check with the server operator which providers receive data, what is shared and how to give or withdraw permission. Permission to read Apple Health is separate from permission to share data with an external AI provider. Cycle, symptom and mood data goes only to your own server and is never sent to AI services."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сервер может предоставлять пояснения, созданные AI. Перед их использованием уточните у оператора, каким провайдерам передаются данные, какие именно данные передаются и как дать или отозвать согласие. Разрешение на чтение Apple Health не является согласием на передачу данных внешнему AI-провайдеру."
+            "value": "Сервер может предоставлять пояснения, созданные AI. Перед их использованием уточните у оператора, каким провайдерам передаются данные, какие именно данные передаются и как дать или отозвать согласие. Разрешение на чтение Apple Health не является согласием на передачу данных внешнему AI-провайдеру. Данные о цикле, симптомах и настроении передаются только на ваш сервер и никогда не отправляются AI-сервисам."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Server može da pruža objašnjenja koja generiše AI. Pre korišćenja proverite sa operaterom kojim se provajderima podaci šalju, koji podaci se dele i kako da date ili povučete saglasnost. Dozvola za čitanje podataka iz aplikacije Apple Health nije saglasnost za deljenje podataka sa spoljnim AI provajderom."
+            "value": "Server može da pruža objašnjenja koja generiše AI. Pre korišćenja proverite sa operaterom kojim se provajderima podaci šalju, koji podaci se dele i kako da date ili povučete saglasnost. Dozvola za čitanje podataka iz aplikacije Apple Health nije saglasnost za deljenje podataka sa spoljnim AI provajderom. Podaci o ciklusu, simptomima i raspoloženju šalju se samo na vaš server i nikada se ne šalju AI servisima."
           }
         }
       }

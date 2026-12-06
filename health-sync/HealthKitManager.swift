@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Metric definition
 
-struct MetricDef: Sendable {
+nonisolated struct MetricDef: Sendable {
     let identifier: HKQuantityTypeIdentifier
     let name: String
     let unit: HKUnit
@@ -85,17 +85,17 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: - Metric catalogue
 
-    static let avgMetrics: [MetricDef] =
+    nonisolated static let avgMetrics: [MetricDef] =
         vitalsMetrics + bodyMetrics + gaitMetrics + runningMetrics + cyclingMetrics
-        + cardioMetrics + environmentMetrics + dietaryMetrics
+        + cardioMetrics + environmentMetrics + dietaryMetrics + effortMetrics
 
-    static let sumMetrics: [MetricDef] = activitySumMetrics + distanceSumMetrics
+    nonisolated static let sumMetrics: [MetricDef] = activitySumMetrics + distanceSumMetrics
 
     nonisolated static let categoryEvents = HealthKitIngress.categoryEvents
 
     // MARK: Vitals
 
-    private static let vitalsMetrics: [MetricDef] = [
+    nonisolated private static let vitalsMetrics: [MetricDef] = [
         .init(identifier: .heartRate,
               unit: .count().unitDivided(by: .minute()), useAvgField: true),
         .init(identifier: .heartRateVariabilitySDNN,
@@ -134,11 +134,24 @@ actor HealthKitManager: HealthDataFetching {
               unit: .liter(), useAvgField: false),
         .init(identifier: .forcedExpiratoryVolume1,
               unit: .liter(), useAvgField: false),
+        .init(identifier: .appleSleepingBreathingDisturbances,
+              unit: HKUnit.count().unitDivided(by: .hour()), useAvgField: false),
+        .init(identifier: .basalBodyTemperature,
+              unit: .degreeCelsius(), useAvgField: false),
+    ]
+
+    // MARK: Workout effort
+
+    nonisolated private static let effortMetrics: [MetricDef] = [
+        .init(identifier: .workoutEffortScore,
+              unit: HKUnit.appleEffortScore(), useAvgField: false),
+        .init(identifier: .estimatedWorkoutEffortScore,
+              unit: HKUnit.appleEffortScore(), useAvgField: false),
     ]
 
     // MARK: Body composition
 
-    private static let bodyMetrics: [MetricDef] = [
+    nonisolated private static let bodyMetrics: [MetricDef] = [
         .init(identifier: .bodyMass,
               unit: .gramUnit(with: .kilo), useAvgField: false),
         .init(identifier: .bodyFatPercentage,
@@ -155,7 +168,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Gait & mobility
 
-    private static let gaitMetrics: [MetricDef] = [
+    nonisolated private static let gaitMetrics: [MetricDef] = [
         .init(identifier: .walkingSpeed,
               unit: .meter().unitDivided(by: .second()), useAvgField: false),
         .init(identifier: .walkingStepLength,
@@ -178,7 +191,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Running metrics
 
-    private static let runningMetrics: [MetricDef] = [
+    nonisolated private static let runningMetrics: [MetricDef] = [
         .init(identifier: .runningPower,
               unit: .watt(), useAvgField: false),
         .init(identifier: .runningSpeed,
@@ -193,7 +206,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Cycling metrics
 
-    private static let cyclingMetrics: [MetricDef] = [
+    nonisolated private static let cyclingMetrics: [MetricDef] = [
         .init(identifier: .cyclingPower,
               unit: .watt(), useAvgField: false),
         .init(identifier: .cyclingSpeed,
@@ -206,7 +219,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Cardio & fitness
 
-    private static let cardioMetrics: [MetricDef] = [
+    nonisolated private static let cardioMetrics: [MetricDef] = [
         .init(identifier: .physicalEffort,
               unit: HKUnit(from: "kcal/hr·kg"), useAvgField: false),
         .init(identifier: .underwaterDepth,
@@ -217,7 +230,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Environment & sensors
 
-    private static let environmentMetrics: [MetricDef] = [
+    nonisolated private static let environmentMetrics: [MetricDef] = [
         .init(identifier: .environmentalAudioExposure,
               unit: .decibelAWeightedSoundPressureLevel(), useAvgField: false),
         .init(identifier: .headphoneAudioExposure,
@@ -228,7 +241,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Dietary — individual meal samples
 
-    private static let dietaryMetrics: [MetricDef] = [
+    nonisolated private static let dietaryMetrics: [MetricDef] = [
         .init(identifier: .dietaryEnergyConsumed,
               unit: .kilocalorie(), useAvgField: false),
         .init(identifier: .dietaryProtein,
@@ -309,7 +322,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Activity SUM (hourly aggregates)
 
-    private static let activitySumMetrics: [MetricDef] = [
+    nonisolated private static let activitySumMetrics: [MetricDef] = [
         .init(identifier: .stepCount,
               unit: .count(), useAvgField: false),
         .init(identifier: .activeEnergyBurned,
@@ -330,7 +343,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: Distance SUM
 
-    private static let distanceSumMetrics: [MetricDef] = [
+    nonisolated private static let distanceSumMetrics: [MetricDef] = [
         .init(identifier: .distanceWalkingRunning,
               unit: .meterUnit(with: .kilo), useAvgField: false),
         .init(identifier: .distanceCycling,
@@ -350,6 +363,9 @@ actor HealthKitManager: HealthDataFetching {
             if let t = HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: e.identifierRaw)) {
                 types.insert(t)
             }
+        }
+        if !HealthKitIngress.stateOfMind.isEmpty {
+            types.insert(HKSampleType.stateOfMindType())
         }
         types.insert(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!)
         types.insert(HKObjectType.workoutType())
@@ -416,7 +432,7 @@ actor HealthKitManager: HealthDataFetching {
         }
         if groups.contains(.activity) {
             metrics += try await fetchAVGMetrics(
-                definitions: Self.gaitMetrics + Self.runningMetrics + Self.cyclingMetrics,
+                definitions: Self.gaitMetrics + Self.runningMetrics + Self.cyclingMetrics + Self.effortMetrics,
                 since: since, until: until
             )
             metrics += try await fetchSUMMetrics(definitions: Self.sumMetrics, since: since, until: until)
@@ -435,6 +451,7 @@ actor HealthKitManager: HealthDataFetching {
                 since: since, until: until
             )
             metrics += try await fetchCategoryEvents(since: since, until: until)
+            metrics += try await fetchStateOfMind(definitions: HealthKitIngress.stateOfMind, since: since, until: until)
         }
         return HealthPayload(
             metrics: metrics.filter { !$0.data.isEmpty },
@@ -443,6 +460,50 @@ actor HealthKitManager: HealthDataFetching {
             completedSleepEpisodes: completedSleepEpisodes,
             sleepCandidateCapture: sleepCandidateCapture
         )
+    }
+
+    /// Fetches only the given metric names (the one-time history backfill of
+    /// types that were added after the user's first sync).
+    func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
+        var metrics: [MetricData] = []
+        let avg = (Self.avgMetrics).filter { keys.contains($0.name) }
+        if !avg.isEmpty {
+            metrics += try await fetchAVGMetrics(definitions: avg, since: since, until: until)
+        }
+        let sums = Self.sumMetrics.filter { keys.contains($0.name) }
+        if !sums.isEmpty {
+            metrics += try await fetchSUMMetrics(definitions: sums, since: since, until: until)
+        }
+        let events = Self.categoryEvents.filter {
+            keys.contains($0.name) || ($0.cycleStart.map { keys.contains($0.name) } ?? false)
+        }
+        if !events.isEmpty {
+            metrics += try await fetchCategoryEvents(definitions: events, since: since, until: until)
+        }
+        let moods = HealthKitIngress.stateOfMind.filter { keys.contains($0.name) }
+        if !moods.isEmpty {
+            metrics += try await fetchStateOfMind(definitions: moods, since: since, until: until)
+        }
+        return HealthPayload(metrics: metrics.filter { !$0.data.isEmpty })
+    }
+
+    /// Metric names that belong to each sync group, used to decide which new
+    /// types are eligible for the history backfill.
+    nonisolated static func readKeys(for groups: Set<MetricGroup>) -> Set<String> {
+        var keys: Set<String> = []
+        if groups.contains(.vitals) { keys.formUnion(vitalsMetrics.map(\.name)) }
+        if groups.contains(.activity) {
+            keys.formUnion((gaitMetrics + runningMetrics + cyclingMetrics + effortMetrics + sumMetrics).map(\.name))
+        }
+        if groups.contains(.other) {
+            keys.formUnion((bodyMetrics + cardioMetrics + environmentMetrics + dietaryMetrics).map(\.name))
+            for e in categoryEvents {
+                keys.insert(e.name)
+                if let cycle = e.cycleStart { keys.insert(cycle.name) }
+            }
+            keys.formUnion(HealthKitIngress.stateOfMind.map(\.name))
+        }
+        return keys
     }
 
     /// HealthKit queries are non-throwing to stop, so the first incremental
@@ -617,57 +678,87 @@ actor HealthKitManager: HealthDataFetching {
     // MARK: - Category events
 
     private func fetchCategoryEvents(since: Date, until: Date? = nil) async throws -> [MetricData] {
-        let definitions = Self.categoryEvents
-        return try await withThrowingTaskGroup(of: MetricData?.self) { group in
+        try await fetchCategoryEvents(definitions: Self.categoryEvents, since: since, until: until)
+    }
+
+    private func fetchCategoryEvents(definitions: [CategoryEventDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
+        return try await withThrowingTaskGroup(of: [MetricData].self) { group in
             for def in definitions {
                 group.addTask { try await self.fetchCategoryEvent(def, since: since, until: until) }
             }
             var out: [MetricData] = []
-            for try await item in group { if let item { out.append(item) } }
+            for try await items in group { out += items }
             return out
         }
     }
 
-    private func fetchCategoryEvent(_ def: CategoryEventDef, since: Date, until: Date? = nil) async throws -> MetricData? {
+    private struct CategoryRaw: Sendable {
+        let value: Int; let start: Date; let end: Date; let source: String; let cycleStarted: Bool
+    }
+
+    private func fetchCategoryEvent(_ def: CategoryEventDef, since: Date, until: Date? = nil) async throws -> [MetricData] {
         guard let sampleType = HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: def.identifierRaw)) else {
-            return nil
+            return []
         }
         let pred = HKQuery.predicateForSamples(withStart: since, end: until)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
-        let samples: [HKCategorySample] = try await runQuery { completion in
+        let samples: [CategoryRaw] = try await runQuery { completion in
             HKSampleQuery(
                 sampleType: sampleType,
                 predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [sort]
             ) { _, raw, err in
                 if let err { completion(.failure(err)); return }
-                completion(.success((raw as? [HKCategorySample]) ?? []))
+                let mapped = ((raw as? [HKCategorySample]) ?? []).map {
+                    CategoryRaw(value: $0.value, start: $0.startDate, end: $0.endDate,
+                                source: $0.sourceRevision.source.name,
+                                cycleStarted: def.cycleStartFlag(in: $0.metadata))
+                }
+                completion(.success(mapped))
             }
         }
 
-        guard !samples.isEmpty else { return nil }
+        guard !samples.isEmpty else { return [] }
 
-        let data: [MetricSample] = samples.map { s in
-            let val: Double
-            switch def.kind {
-            case .durationMinutes:
-                val = s.endDate.timeIntervalSince(s.startDate) / 60.0
-            case .count:
-                val = 1.0
+        var order: [String] = []
+        var units: [String: String] = [:]
+        var grouped: [String: [MetricSample]] = [:]
+        for s in samples {
+            for point in def.points(rawValue: s.value, start: s.start, end: s.end, cycleStarted: s.cycleStarted) {
+                if grouped[point.name] == nil { order.append(point.name); units[point.name] = point.units }
+                grouped[point.name, default: []].append(
+                    .qty(date: serverDate(s.start), value: point.value, source: s.source)
+                )
             }
-            return .qty(
-                date: serverDate(s.startDate),
-                value: val,
-                source: s.sourceRevision.source.name
-            )
         }
-        // Avoid Equatable on CategoryEventDef.ValueKind — use switch instead of ==
-        let units: String
-        switch def.kind {
-        case .durationMinutes: units = "min"
-        case .count:           units = "count"
+        return order.compactMap { name in
+            grouped[name].map { MetricData(name: name, units: units[name] ?? "count", data: $0) }
         }
-        return MetricData(name: def.name, units: units, data: data)
+    }
+
+    // MARK: - State of Mind
+
+    private func fetchStateOfMind(definitions: [StateOfMindDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
+        let pred = HKQuery.predicateForSamples(withStart: since, end: until)
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+        let readings: [StateOfMindReading] = try await runQuery { completion in
+            HKSampleQuery(
+                sampleType: HKSampleType.stateOfMindType(),
+                predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [sort]
+            ) { _, raw, err in
+                if let err { completion(.failure(err)); return }
+                let mapped: [StateOfMindReading] = ((raw as? [HKStateOfMind]) ?? []).map {
+                    StateOfMindReading(
+                        kind: $0.kind == .dailyMood ? .dailyMood : .momentaryEmotion,
+                        valence: $0.valence,
+                        date: $0.startDate,
+                        source: $0.sourceRevision.source.name
+                    )
+                }
+                completion(.success(mapped))
+            }
+        }
+        return StateOfMindDef.metrics(definitions: definitions, readings: readings) { self.serverDate($0) }
     }
 
     // MARK: - Sleep

@@ -54,6 +54,10 @@ struct SyncPersistedState: Codable, Equatable {
     /// `SyncEngine.loadState` decides whether legacy state is pending or has
     /// already established a checkpoint and should be left alone.
     var initialSleepHistoryState: InitialSleepHistoryState? = nil
+    /// Metric names whose 365-day history was uploaded (or was already
+    /// covered by an earlier release). Optional so older state decodes; the
+    /// engine seeds it with the pre-existing keys on first load.
+    var backfilledTypes: Set<String>? = nil
 
     static func empty(fingerprint: String) -> SyncPersistedState {
         SyncPersistedState(fingerprint: fingerprint, metrics: .empty, workouts: .empty,
