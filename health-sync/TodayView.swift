@@ -16,6 +16,7 @@ struct TodayView: View {
     @State private var todayInsights = TodayInsightsController()
     @State private var inboxController = TodayInboxController()
     @State private var showInbox = false
+    @State private var showSyncDetail = false
     @State private var deepLinkedInboxItemID: String?
     private let pushRouter = PushNavigationRouter.shared
 
@@ -59,6 +60,9 @@ struct TodayView: View {
                 async let insights: Void = todayInsights.refresh()
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
                 _ = await (core, insights, inbox)
+            }
+            .sheet(isPresented: $showSyncDetail) {
+                SyncStatusDetailSheet(openSettings: { selection = .settings })
             }
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
@@ -144,8 +148,8 @@ struct TodayView: View {
         if showStandaloneInbox {
             TodayPageHeader(
                 date: todayInsights.response?.date ?? "",
-                syncStatus: visibleSyncStatus,
-                openSyncStatus: { selection = .settings },
+                sync: SyncStatusSummary(state: visibleSyncState),
+                openSyncStatus: openSyncStatus,
                 showInbox: true,
                 inboxUnreadCount: inboxController.unreadCount,
                 openInbox: { showInbox = true }
@@ -157,8 +161,8 @@ struct TodayView: View {
         if let briefing {
             TodayPageHeader(
                 date: briefing.date,
-                syncStatus: visibleSyncStatus,
-                openSyncStatus: { selection = .settings },
+                sync: SyncStatusSummary(state: visibleSyncState),
+                openSyncStatus: openSyncStatus,
                 showInbox: inboxController.supported,
                 inboxUnreadCount: inboxController.unreadCount,
                 openInbox: { showInbox = true }
@@ -204,8 +208,8 @@ struct TodayView: View {
             if !showStandaloneInbox {
                 TodayPageHeader(
                     date: snapshot.date,
-                    syncStatus: visibleSyncStatus,
-                    openSyncStatus: { selection = .settings }
+                    sync: SyncStatusSummary(state: visibleSyncState),
+                    openSyncStatus: openSyncStatus
                 )
                 .frame(width: width, alignment: .leading)
             }
@@ -234,8 +238,8 @@ struct TodayView: View {
             // sync state, not the dashboard data source.
             TodayPageHeader(
                 date: "",
-                syncStatus: visibleSyncStatus,
-                openSyncStatus: { selection = .settings }
+                sync: SyncStatusSummary(state: visibleSyncState),
+                openSyncStatus: openSyncStatus
             )
             .frame(width: width, alignment: .leading)
         } else if let loadError {
@@ -302,8 +306,20 @@ struct TodayView: View {
         }
     }
 
-    private var visibleSyncStatus: SyncStatus {
-        SyncUIFixtures.state?.status ?? syncEngine.status
+    private var visibleSyncState: SyncUIState {
+        SyncUIFixtures.state ?? syncEngine.uiState
+    }
+
+    private var visibleSyncStatus: SyncStatus { visibleSyncState.status }
+
+    /// Connecting a server needs the Settings form; every other state opens
+    /// the small detail sheet instead of leaving Today.
+    private func openSyncStatus() {
+        if visibleSyncStatus == .notConfigured {
+            selection = .settings
+        } else {
+            showSyncDetail = true
+        }
     }
 }
 

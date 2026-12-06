@@ -179,7 +179,10 @@ struct EnergyView: View {
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
-            Text("Energy history · 14 days").font(.system(.title3, design: .rounded).weight(.semibold))
+            // The server echoes the day count it applied (#350); the
+            // requested count labels the card until it does.
+            Text("Energy history · \(data.history?.days ?? EnergyDataController.historyDays) days")
+                .font(.system(.title3, design: .rounded).weight(.semibold))
             if let history = data.history {
                 let points = history.points.sorted { $0.date < $1.date }
                 if points.isEmpty {

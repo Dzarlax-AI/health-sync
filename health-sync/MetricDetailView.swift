@@ -8,13 +8,17 @@ struct MetricDetailView: View {
     let unit: String
     let unitStatus: String?
     let variantLabel: String?
+    /// Axis bounds from `/api/metrics`, used until the data response brings its own.
+    let catalogAxis: DashboardChartScale.AxisHint?
 
-    init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil) {
+    init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil,
+         catalogAxis: DashboardChartScale.AxisHint? = nil) {
         self.metric = metric
         self.displayName = displayName
         self.unit = unit
         self.unitStatus = unitStatus
         self.variantLabel = variantLabel
+        self.catalogAxis = catalogAxis
     }
 
     @State private var controller = MetricDetailController()
@@ -98,7 +102,7 @@ struct MetricDetailView: View {
         .accessibilityIdentifier("metric-detail-\(metric)")
         .refreshable { await load() }
         .task(id: "\(metric)|\(window.from)|\(window.to)|\(historicalRange != nil)") {
-            await controller.load(metric: metric, window: window)
+            await load()
         }
     }
 
@@ -173,7 +177,8 @@ struct MetricDetailView: View {
             .dsChartYScale(domain: DashboardChartScale.domain(
             for: metric,
             values: chartPoints.map(\.qty),
-            isBar: isSum
+            isBar: isSum,
+            axis: controller.axis ?? catalogAxis
             ))
             .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)
@@ -233,7 +238,10 @@ struct MetricDetailView: View {
 
     private func load() async {
         let window = selectedWindow
-        await controller.load(metric: metric, window: window)
+        // The current period is "the last N days" as the server sees them;
+        // a historical page keeps its explicit dates.
+        await controller.load(metric: metric, window: window,
+                              currentDays: historicalRange == nil ? days : nil)
     }
 
     private var unitMetadata: MetricUnitMetadata {

@@ -24,6 +24,8 @@ struct SectionDetailView: View {
 
     @State private var section: SectionResponse?
     @State private var pointsByChart: [SectionChart: [DataPoint]] = [:]
+    /// Server display bounds per chart (`axis_min`/`axis_max`, #350).
+    @State private var axisByChart: [SectionChart: DashboardChartScale.AxisHint] = [:]
     @State private var readinessHistory: [ReadinessPoint] = []
     @State private var sleepNights: [SleepNight] = []
     @State private var days: Int = 30
@@ -160,7 +162,7 @@ struct SectionDetailView: View {
                 } else if c.stacked == true {
                     sleepStagesChartView(title: c.label, unit: c.unit)
                 } else if let metric = c.metric {
-                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], color: chartColor(c), isBar: c.type == "bar")
+                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], axis: axisByChart[c], color: chartColor(c), isBar: c.type == "bar")
                 }
             }
             .accessibilityIdentifier("section-chart-\(c.metric ?? (c.stacked == true ? "sleep-stages" : "readiness"))")
@@ -247,7 +249,8 @@ struct SectionDetailView: View {
     }
 
     @ViewBuilder
-    private func metricChartView(title: String, unit: String?, metric: String, series: [DataPoint], color: Color, isBar: Bool) -> some View {
+    private func metricChartView(title: String, unit: String?, metric: String, series: [DataPoint],
+                                 axis: DashboardChartScale.AxisHint?, color: Color, isBar: Bool) -> some View {
         let points = series.compactMap { point -> (id: String, date: Date, qty: Double)? in
             guard let date = Self.chartDate(point.date) else { return nil }
             return (point.date, date, point.qty)
@@ -282,7 +285,8 @@ struct SectionDetailView: View {
             .dsChartYScale(domain: DashboardChartScale.domain(
                 for: metric,
                 values: points.map(\.qty),
-                isBar: isBar
+                isBar: isBar,
+                axis: axis
             ))
             .dashboardYAxisUnit(unit)
             .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
@@ -413,6 +417,7 @@ struct SectionDetailView: View {
         defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
         chartError = nil
         pointsByChart = [:]
+        axisByChart = [:]
         sleepNights = []
         readinessHistory = []
         await loadCharts(for: section, days: days, generation: requestGeneration)
@@ -423,7 +428,7 @@ struct SectionDetailView: View {
     private enum ChartChunk: Sendable {
         case readiness([ReadinessPoint])
         case sleepStages([SleepNight])
-        case metric(SectionChart, [DataPoint])
+        case metric(SectionChart, MetricDataResponse)
         /// A failed request; nil error means it was cancelled and is ignored.
         case failed(DashboardError?)
     }
@@ -437,9 +442,8 @@ struct SectionDetailView: View {
 
     /// A slower chart must not delay its siblings or overwrite a newer period.
     private func loadCharts(for s: SectionResponse, days: Int, generation: UUID) async {
-        let window = MetricDateWindow.endingToday(days: days)
-        let from = window.from, to = window.to
-
+        // "The last N days" is resolved by the server in the account time
+        // zone (`days=N`, health_dashboard #350), not from the device date.
         await withTaskGroup(of: ChartChunk?.self) { group in
             for chart in s.charts {
                 if chart.virtual == true {
@@ -449,16 +453,16 @@ struct SectionDetailView: View {
                     }
                 } else if chart.stacked == true {
                     group.addTask {
-                        do { return .sleepStages(try await ServerClient.shared.sleepNights(from: from, to: to)) }
+                        do { return .sleepStages(try await ServerClient.shared.sleepNights(days: days)) }
                         catch { return .failed(DashboardError.make(error)) }
                     }
                 } else if let metric = chart.metric {
                     group.addTask {
                         do {
                             let resp = try await ServerClient.shared.metricData(
-                                name: metric, from: from, to: to, bucket: "day", aggregation: chart.agg
+                                name: metric, days: days, bucket: "day", aggregation: chart.agg
                             )
-                            return .metric(chart, resp.points ?? [])
+                            return .metric(chart, resp)
                         } catch {
                             return .failed(DashboardError.make(error))
                         }
@@ -475,7 +479,9 @@ struct SectionDetailView: View {
                 switch chunk {
                 case .readiness(let pts):           readinessHistory = pts
                 case .sleepStages(let nights):      sleepNights = nights
-                case .metric(let chart, let pts):   pointsByChart[chart] = pts
+                case .metric(let chart, let resp):
+                    pointsByChart[chart] = resp.points ?? []
+                    axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
                 case .failed(let error):            if let error { chartError = error }
                 case .none:                         break
                 }

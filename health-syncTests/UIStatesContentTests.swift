@@ -88,6 +88,33 @@ struct UIStatesContentTests {
         #expect(SleepNight.latest(in: []) == nil)
     }
 
+    @Test func olderServersThatIgnoreDayCountsAreDetected() {
+        #expect(ServerWindow.honors(days: 7, from: "2026-11-30", to: "2026-12-06"))
+        // A server before #350 answers its default 30-night window.
+        #expect(!ServerWindow.honors(days: 7, from: "2026-11-07", to: "2026-12-06"))
+        #expect(!ServerWindow.honors(days: 7, from: nil, to: nil))
+        #expect(ServerWindow.honorsLatest(from: "2026-08-01", to: "2026-08-01", nights: 1))
+        #expect(ServerWindow.honorsLatest(from: nil, to: nil, nights: 0))
+        #expect(!ServerWindow.honorsLatest(from: "2026-11-07", to: "2026-12-06", nights: 0))
+        #expect(!ServerWindow.honorsLatest(from: "2026-11-07", to: "2026-12-06", nights: 12))
+    }
+
+    @Test func lastNightPrefersTheServersNewestNightAndSurvivesItsFailure() {
+        let old = SleepNight(date: "2026-08-01")
+        let range = ["2026-12-03", "2026-12-05"].map { SleepNight(date: $0) }
+        // A night older than the selected range still shows (`latest=1`).
+        #expect(SleepNight.lastNight(latest: .loaded(old), series: [], previous: nil)?.date == "2026-08-01")
+        #expect(SleepNight.lastNight(latest: .loaded(SleepNight(date: "2026-12-05")), series: range,
+                                     previous: nil)?.date == "2026-12-05")
+        // A night that arrived between the two requests is not hidden.
+        #expect(SleepNight.lastNight(latest: .loaded(SleepNight(date: "2026-12-04")), series: range,
+                                     previous: nil)?.date == "2026-12-05")
+        #expect(SleepNight.lastNight(latest: .loaded(nil), series: [], previous: old) == nil)
+        // The latest request failed: the range, then the previous night.
+        #expect(SleepNight.lastNight(latest: .failed, series: range, previous: old)?.date == "2026-12-05")
+        #expect(SleepNight.lastNight(latest: .failed, series: [], previous: old)?.date == "2026-08-01")
+    }
+
     // MARK: Date windows (BL-4)
 
     @Test func windowEndingTodayUsesTheGivenZone() throws {

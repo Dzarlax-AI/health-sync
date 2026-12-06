@@ -12,8 +12,8 @@ enum SyncUIFixtures {
 
         let acceptedAt = Date().addingTimeInterval(-600)
         let pendingSince = Date().addingTimeInterval(-300)
-        let retryAt = Date().addingTimeInterval(120)
-        let retryFailure = SyncFailure(.transport, .retryScheduled)
+        let retryAt = Date().addingTimeInterval(600)
+        let retryFailure = SyncFailure(.transport, .network)
 
         switch status {
         case .notConfigured:

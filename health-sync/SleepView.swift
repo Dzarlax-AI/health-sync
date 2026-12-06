@@ -43,6 +43,27 @@ extension SleepNight {
         nights.max { $0.date < $1.date }
     }
 
+    /// Result of the `latest=1` request behind the last-night cards.
+    enum LatestLookup: Sendable {
+        case loaded(SleepNight?)
+        case failed
+    }
+
+    /// The night the last-night cards show. The server's newest night wins;
+    /// when that request failed the newest night of the range still is the
+    /// newest night, and without either the previous one stays on screen.
+    static func lastNight(latest: LatestLookup, series: [SleepNight], previous: SleepNight?) -> SleepNight? {
+        let newestInRange = Self.latest(in: series)
+        switch latest {
+        case .loaded(let night):
+            guard let night else { return newestInRange }
+            guard let newestInRange, newestInRange.date > night.date else { return night }
+            return newestInRange
+        case .failed:
+            return newestInRange ?? previous
+        }
+    }
+
     /// The server-selected device, verbatim; nil when absent or blank.
     var displayedSource: String? {
         guard let source, !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -392,14 +413,10 @@ struct SleepView: View {
 
     private var hasData: Bool { lastNight != nil || !nights.isEmpty }
 
-    /// Window that `lastNight` is looked up in. The latest night is the newest
-    /// night the server returns there, independent of the selected trend range.
-    static let lastNightLookbackDays = 90
-
     private func load() async {
         if InsightFixtures.enabled {
             nights = InsightFixtures.sleepNights(days: days)
-            lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: Self.lastNightLookbackDays))
+            lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
             return
         }
         let generation = UUID()
@@ -409,27 +426,22 @@ struct SleepView: View {
         defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
 
-        let range = MetricDateWindow.endingToday(days: days)
-        let lookback = MetricDateWindow.endingToday(days: Self.lastNightLookbackDays)
-
         do {
-            async let rangeTask = ServerClient.shared.sleepNights(from: range.from, to: range.to)
-            let sameWindow = range == lookback
-            // The lookback only feeds the last-night cards: its failure must
-            // not hide a range that loaded.
-            async let latestTask: [SleepNight]? = sameWindow
-                ? nil : (try? await ServerClient.shared.sleepNights(from: lookback.from, to: lookback.to))
+            // The server resolves "the last N days" in the account time zone
+            // and returns the newest night however old (`latest=1`), so the
+            // last-night cards never depend on the selected range.
+            async let rangeTask = ServerClient.shared.sleepNights(days: days)
+            // The latest lookup only feeds the last-night cards: its failure
+            // must not hide a range that loaded.
+            async let latestTask: SleepNight.LatestLookup = {
+                do { return .loaded(try await ServerClient.shared.latestSleepNight()) }
+                catch { return .failed }
+            }()
             let series = try await rangeTask
-            let latest = sameWindow ? series : await latestTask
+            let latest = await latestTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
             nights = series
-            if let latest {
-                lastNight = SleepNight.latest(in: latest)
-            } else if let newest = SleepNight.latest(in: series) {
-                // Lookback failed: the newest night in the range is still the
-                // newest night, as long as the range holds one.
-                lastNight = newest
-            }
+            lastNight = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
             isLoading = false
             lastLoadedAt = Date()
         } catch {

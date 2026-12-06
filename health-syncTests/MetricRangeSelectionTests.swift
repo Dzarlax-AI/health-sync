@@ -32,7 +32,7 @@ struct MetricRangeSelectionTests {
         let gate = MetricDataGate()
         let short = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         let long = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 90))
-        let controller = MetricDetailController(data: { metric, window in
+        let controller = MetricDetailController(data: { metric, window, _ in
             if window == short { return await gate.load(metric) }
             return Self.response(metric, date: window.from, qty: 90)
         }, range: { _ in MetricDateRange(min: "2025-01-01", max: "2026-11-09") }, context: { "account" })
@@ -50,7 +50,7 @@ struct MetricRangeSelectionTests {
         let state = MetricRangeTestState()
         let short = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         let long = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 90))
-        let controller = MetricDetailController(data: { metric, window in
+        let controller = MetricDetailController(data: { metric, window, _ in
             if state.fail { throw URLError(.notConnectedToInternet) }
             return Self.response(metric, date: window.to, qty: 7)
         }, range: { _ in throw URLError(.notConnectedToInternet) }, context: { "account" })
@@ -68,7 +68,7 @@ struct MetricRangeSelectionTests {
         let gate = MetricDataGate()
         let short = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         let long = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 90))
-        let controller = MetricDetailController(data: { metric, window in
+        let controller = MetricDetailController(data: { metric, window, _ in
             if window == short { return await gate.load(metric) }
             throw URLError(.timedOut)
         }, range: { _ in MetricDateRange(min: "2026-01-01", max: "2026-11-09") }, context: { "account" })
@@ -97,7 +97,7 @@ struct MetricRangeSelectionTests {
         let newGate = MetricDataGate()
         let short = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         let long = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 90))
-        let controller = MetricDetailController(data: { metric, window in
+        let controller = MetricDetailController(data: { metric, window, _ in
             await (window == short ? oldGate : newGate).load(metric)
         }, range: { _ in MetricDateRange(min: "2026-01-01", max: "2026-11-09") }, context: { "account" })
         let old = Task { await controller.load(metric: "steps", window: short) }
@@ -127,7 +127,7 @@ struct MetricRangeSelectionTests {
         let gate = MetricDataGate()
         let state = MetricRangeTestState()
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
-        let controller = MetricDetailController(data: { metric, _ in
+        let controller = MetricDetailController(data: { metric, _, _ in
             if metric == "old" { return await gate.load(metric) }
             return Self.response(metric, date: window.to, qty: 2)
         }, range: { _ in MetricDateRange(min: "2026-01-01", max: "2026-11-09") }, context: { state.account })
@@ -144,7 +144,7 @@ struct MetricRangeSelectionTests {
     @Test func freshRangeEnablesHistoricalWindowAndInvalidRangeDoesNot() async throws {
         let state = MetricRangeTestState()
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
-        let controller = MetricDetailController(data: { metric, _ in Self.response(metric) },
+        let controller = MetricDetailController(data: { metric, _, _ in Self.response(metric) },
             range: { _ in state.bounds }, context: { "account" })
         await controller.load(metric: "steps", window: window)
         let range = try #require(controller.availableRange)
@@ -157,7 +157,7 @@ struct MetricRangeSelectionTests {
     @Test func populatedChartUsesServerAggregationBeforeHistoryLookupFinishes() async throws {
         let gate = MetricDataGate()
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
-        let controller = MetricDetailController(data: { metric, _ in
+        let controller = MetricDetailController(data: { metric, _, _ in
             MetricDataResponse(metric: metric, bucket: "day", agg: "SUM",
                 points: [DataPoint(date: window.from, qty: 0, min: nil, max: nil)],
                 bySource: nil, pointsBySource: nil)
@@ -180,7 +180,7 @@ struct MetricRangeSelectionTests {
     @Test func lateBoundsCannotReplaceNewChart() async throws {
         let gate = MetricDataGate()
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
-        let controller = MetricDetailController(data: { metric, _ in
+        let controller = MetricDetailController(data: { metric, _, _ in
             Self.response(metric, date: metric == "empty" ? nil : window.to)
         }, range: { metric in
             if metric != "empty" { throw URLError(.notConnectedToInternet) }
@@ -202,7 +202,7 @@ struct MetricRangeSelectionTests {
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
         let summary = MetricDataSummary(last: 3, avg: 2, min: 1, max: 3, points: 3, aggregation: "AVG", rule: "unweighted_mean_of_bucket_values")
         let state = MetricRangeTestState()
-        let controller = MetricDetailController(data: { metric, _ in
+        let controller = MetricDetailController(data: { metric, _, _ in
             MetricDataResponse(metric: metric, bucket: "day", agg: "AVG",
                 points: [DataPoint(date: window.to, qty: 3, min: nil, max: nil)],
                 bySource: nil, pointsBySource: nil, summary: metric == "with" ? summary : nil)
@@ -212,6 +212,33 @@ struct MetricRangeSelectionTests {
         await controller.load(metric: "without", window: window)
         #expect(controller.summary == nil)
         #expect(controller.points.count == 1)
+    }
+
+    @Test func currentPeriodAsksTheServerForDaysAndShowsItsWindow() async throws {
+        let device = try #require(MetricDateWindow.ending(at: "2026-12-05", days: 30))
+        let state = MetricRangeTestState()
+        let controller = MetricDetailController(data: { metric, window, days in
+            state.requestedDays = days
+            var response = Self.response(metric, date: "2026-12-06")
+            if days != nil {
+                // The account zone is already on the next day.
+                response.from = "2026-11-07"
+                response.to = "2026-12-06"
+            }
+            response.axisMin = 80
+            response.axisMax = 100
+            return response
+        }, range: { _ in throw URLError(.timedOut) }, context: { "account" })
+        await controller.load(metric: "blood_oxygen_saturation", window: device, currentDays: 30)
+        #expect(state.requestedDays == 30)
+        #expect(controller.displayedWindow == MetricDateWindow(from: "2026-11-07", to: "2026-12-06"))
+        #expect(controller.axis == DashboardChartScale.AxisHint(min: 80, max: 100))
+
+        // A historical page keeps its explicit dates.
+        let page = try #require(MetricDateWindow.ending(at: "2026-06-30", days: 30))
+        await controller.load(metric: "blood_oxygen_saturation", window: page)
+        #expect(state.requestedDays == nil)
+        #expect(controller.displayedWindow == page)
     }
 
     private static func response(_ metric: String, date: String? = nil, qty: Double = 0) -> MetricDataResponse {
@@ -242,4 +269,5 @@ private final class MetricRangeTestState {
     var fail = false
     var account = "first"
     var bounds = MetricDateRange(min: "2024-02-28", max: "2024-03-01")
+    var requestedDays: Int?
 }

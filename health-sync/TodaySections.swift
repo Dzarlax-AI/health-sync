@@ -4,7 +4,7 @@ import Charts
 struct TodayPageHeader: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let date: String
-    let syncStatus: SyncStatus
+    let sync: SyncStatusSummary
     let openSyncStatus: () -> Void
     var showInbox: Bool = false
     var inboxUnreadCount: Int = 0
@@ -54,8 +54,10 @@ struct TodayPageHeader: View {
                     )
                     .accessibilityIdentifier("today-open-inbox")
                 }
-                TodayHeaderSyncButton(status: syncStatus, action: openSyncStatus)
+                TodayHeaderSyncButton(summary: sync, action: openSyncStatus)
             }
+            // The status line must stay readable; the date wraps instead.
+            .layoutPriority(1)
         }
     }
 
@@ -260,32 +262,56 @@ private struct TodayInsightDomainLink: View {
 }
 
 private struct TodayHeaderSyncButton: View {
-    let status: SyncStatus
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let summary: SyncStatusSummary
     let action: () -> Void
 
+    private var status: SyncStatus { summary.status }
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.dsCaption.weight(.bold))
-                    .foregroundStyle(tint)
-                    .accessibilityHidden(true)
-                Text(label)
-                    .font(.dsCaption.weight(.semibold))
+        // The retry countdown ("Retry in 10 min") must stay current while
+        // Today is open; the label itself stays one short line.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let label = summary.pillText(now: context.date)
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.dsCaption.weight(.bold))
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    Text(verbatim: label)
+                        .font(.dsCaption.weight(.semibold))
+                        // One line normally; at accessibility sizes the
+                        // header stacks and the line may wrap, never truncate.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                }
+                .foregroundStyle(Color.dsHorizonText)
+                .padding(.horizontal, 11)
+                .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+                .frame(minHeight: 34)
+                .background(backgroundTint, in: pillShape)
+                .background(Color.dsHorizonSurface, in: pillShape)
+                .overlay(pillShape.stroke(Color.dsHorizonBorder, lineWidth: 1))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(Color.dsHorizonText)
-            .padding(.horizontal, 11)
-            .frame(minHeight: 34)
-            .background(backgroundTint, in: Capsule())
-            .background(Color.dsHorizonSurface, in: Capsule())
-            .overlay(Capsule().stroke(Color.dsHorizonBorder, lineWidth: 1))
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today-sync-status")
+            .accessibilityLabel("Data sync")
+            .accessibilityValue(accessibilityValue(label))
+            .accessibilityHint("Shows what happened and when the app tries again")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("today-sync-status")
-        .accessibilityLabel("Data sync")
-        .accessibilityValue(label)
+    }
+
+    /// A capsule at the regular 34 pt height that stays a soft rectangle
+    /// when large text wraps the line.
+    private var pillShape: RoundedRectangle { RoundedRectangle(cornerRadius: 17, style: .continuous) }
+
+    /// VoiceOver hears the reason too, which the short pill leaves out.
+    private func accessibilityValue(_ label: String) -> String {
+        guard summary.cause != nil else { return label }
+        return summary.headline + ", " + label
     }
 
     private var icon: String {
@@ -293,6 +319,7 @@ private struct TodayHeaderSyncButton: View {
         case .accepted, .noData: return "checkmark"
         case .notConfigured: return "server.rack"
         case .disabled: return "pause.circle"
+        case .retryPending, .partial: return summary.retryAt == nil ? "exclamationmark" : "clock"
         default: return "arrow.trianglehead.2.clockwise"
         }
     }
@@ -303,21 +330,6 @@ private struct TodayHeaderSyncButton: View {
         case .error: return .dsDanger
         case .sending, .partial, .retryPending: return .dsWarn
         case .notConfigured, .noData, .disabled: return .dsHorizonTextSecondary
-        }
-    }
-
-    private var label: LocalizedStringKey {
-        switch status {
-        case .accepted: return "Updated"
-        case .error: return "Sync issue"
-        case .sending: return "Sending"
-        case .partial: return "Partially accepted"
-        case .retryPending: return "Waiting to retry"
-        case .notConfigured: return "Connect server"
-        // The pill reports the HealthKit upload, not the dashboard data:
-        // "nothing new to send" must not read as "the dashboard is empty".
-        case .noData: return "No new Health data"
-        case .disabled: return "Sync disabled"
         }
     }
 

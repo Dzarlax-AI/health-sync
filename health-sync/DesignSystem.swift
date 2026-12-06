@@ -432,10 +432,27 @@ extension View {
 /// such as steps and calories. The bounds are always shown on the chart, so a
 /// compact scale never hides its actual magnitude.
 enum DashboardChartScale {
-    static func domain(for metric: String, values: [Double], isBar: Bool) -> ClosedRange<Double>? {
+    /// Server display bounds (`axis_min`/`axis_max`, health_dashboard #350).
+    struct AxisHint: Hashable, Sendable {
+        var min: Double?
+        var max: Double?
+
+        /// nil when the server sent neither bound.
+        var nonEmpty: AxisHint? { min == nil && max == nil ? nil : self }
+    }
+
+    static func domain(for metric: String, values: [Double], isBar: Bool,
+                       axis: AxisHint? = nil) -> ClosedRange<Double>? {
         guard !isBar, let minimum = values.min(), let maximum = values.max() else { return nil }
 
-        // Saturation is expressed as a percentage and is clinically read on
+        // The server's bounds win when it sends both, e.g. SpO2 80-100 or
+        // 0-100 for other percentages. An observed value outside them still
+        // widens the scale, so nothing is ever clipped.
+        if let lower = axis?.min, let upper = axis?.max, lower.isFinite, upper.isFinite, lower < upper {
+            return (minimum < lower ? floor(minimum) : lower)...(maximum > upper ? ceil(maximum) : upper)
+        }
+
+        // Fallback for servers without bounds. Saturation is expressed as a percentage and is clinically read on
         // this conventional band; a zero baseline makes 94–98% unreadable.
         // Retain the conventional context but never clip an observed low value.
         if metric == "blood_oxygen_saturation" {

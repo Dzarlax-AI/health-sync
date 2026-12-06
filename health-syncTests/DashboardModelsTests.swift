@@ -22,6 +22,58 @@ struct DashboardModelsTests {
     }
 
     @Test
+    func serverAxisBoundsReplaceTheClientRuleWithoutClipping() {
+        let hint = DashboardChartScale.AxisHint(min: 0, max: 100)
+        #expect(DashboardChartScale.domain(for: "walking_asymmetry_percentage", values: [3, 9],
+                                           isBar: false, axis: hint) == 0...100)
+        // An observed value outside the server's bounds still widens them.
+        #expect(DashboardChartScale.domain(for: "blood_oxygen_saturation", values: [77.4, 96], isBar: false,
+                                           axis: .init(min: 80, max: 100)) == 77...100)
+        // A partial or inverted hint falls back to the client rule.
+        let fallback = DashboardChartScale.domain(for: "blood_oxygen_saturation", values: [95, 97], isBar: false)
+        #expect(DashboardChartScale.domain(for: "blood_oxygen_saturation", values: [95, 97], isBar: false,
+                                           axis: .init(min: 80, max: nil)) == fallback)
+        #expect(DashboardChartScale.domain(for: "blood_oxygen_saturation", values: [95, 97], isBar: false,
+                                           axis: .init(min: 100, max: 80)) == fallback)
+        // Fractional bounds stay as sent while the observations fit inside.
+        #expect(DashboardChartScale.domain(for: "ratio", values: [0.3, 0.7], isBar: false,
+                                           axis: .init(min: 0.2, max: 0.8)) == 0.2...0.8)
+        #expect(DashboardChartScale.AxisHint(min: nil, max: nil).nonEmpty == nil)
+        #expect(hint.nonEmpty == hint)
+        // Bars keep their zero baseline from Charts.
+        #expect(DashboardChartScale.domain(for: "step_count", values: [1, 2], isBar: true, axis: hint) == nil)
+    }
+
+    @Test
+    func metricResponsesDecodeOptionalAxisAndEchoedWindow() throws {
+        let data = try JSONDecoder().decode(MetricDataResponse.self, from: Data("""
+        {"metric":"blood_oxygen_saturation","bucket":"day","agg":"AVG","points":[],
+         "from":"2026-11-07","to":"2026-12-06","axis_min":80,"axis_max":100}
+        """.utf8))
+        #expect(data.axisMin == 80 && data.axisMax == 100)
+        #expect(data.window == MetricDateWindow(from: "2026-11-07", to: "2026-12-06"))
+        let legacy = try JSONDecoder().decode(MetricDataResponse.self, from: Data("""
+        {"metric":"step_count","bucket":"day","agg":"SUM","points":[]}
+        """.utf8))
+        #expect(legacy.axisMin == nil && legacy.window == nil)
+
+        let list = try JSONDecoder().decode([MetricSummary].self, from: Data("""
+        [{"name":"blood_oxygen_saturation","units":"%","count":3,"min":"2026-01-01","max":"2026-12-06",
+          "axis_min":80,"axis_max":100},
+         {"name":"step_count","units":"count","count":3,"min":"2026-01-01","max":"2026-12-06"}]
+        """.utf8))
+        #expect(list[0].axisMin == 80 && list[0].axisMax == 100)
+        #expect(list[1].axisMin == nil && list[1].axisMax == nil)
+
+        let energy = try JSONDecoder().decode(EnergyHistoryResponse.self, from: Data("""
+        {"granularity":"day","days":14,"from":"2026-11-23","to":"2026-12-06","points":[]}
+        """.utf8))
+        #expect(energy.days == 14 && energy.from == "2026-11-23" && energy.to == "2026-12-06")
+        let oldEnergy = try JSONDecoder().decode(EnergyHistoryResponse.self, from: Data(#"{"granularity":"day","points":[]}"#.utf8))
+        #expect(oldEnergy.days == nil && oldEnergy.from == nil)
+    }
+
+    @Test
     func briefingDecodesServerOwnedDailyDecisionAdditively() throws {
         let payload = """
         {
