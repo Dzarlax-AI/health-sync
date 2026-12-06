@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import health_sync
@@ -19,6 +20,27 @@ struct SleepCandidateTests {
         #expect(try encoder.encode(baseline) == encoder.encode(withCapture))
         #expect(baseline.hasUploadableContent == withCapture.hasUploadableContent)
         #expect(!HealthPayload(metrics: [], sleepCandidateCapture: capture).hasUploadableContent)
+    }
+
+    @Test func firstPartyAppleHealthBundlesKeepThePilotSourceID() throws {
+        let watch = "com.apple.health.3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        #expect(SleepCandidateCapture.isVerifiedBundle(watch, listed: []))
+        #expect(SleepCandidateCapture.isVerifiedBundle("example.listed.source", listed: ["example.listed.source"]))
+        #expect(!SleepCandidateCapture.isVerifiedBundle("com.example.ring", listed: []))
+        #expect(!SleepCandidateCapture.isVerifiedBundle("com.apple.health.", listed: []))
+        #expect(!SleepCandidateCapture.isVerifiedBundle("com.apple.healthkit.other", listed: []))
+        // The managed pilot identified a verified bundle as "hk-source-v1-" +
+        // SHA-256 over the length-prefixed (UInt64 big-endian) UTF-8 bundle.
+        // Accepted nights only stay repeats if this formula is unchanged.
+        var bytes = Data()
+        withUnsafeBytes(of: UInt64(watch.utf8.count).bigEndian) { bytes.append(contentsOf: $0) }
+        bytes.append(Data(watch.utf8))
+        let pilot = "hk-source-v1-" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let verified = SleepCandidateCapture.isVerifiedBundle(watch, listed: [])
+        #expect(SleepCandidateCapture.sourceID(bundle: watch, device: nil, verifiedBundleOnly: verified) == pilot)
+        // A third-party bundle still needs a device identifier.
+        #expect(SleepCandidateCapture.sourceID(bundle: "com.example.ring", device: nil,
+            verifiedBundleOnly: SleepCandidateCapture.isVerifiedBundle("com.example.ring", listed: [])) == nil)
     }
 
     @Test func distinctStreamsAndSeparatedEpisodesKeepTheirOwnIntervals() throws {
