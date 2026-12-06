@@ -170,14 +170,14 @@ final class ServerClient {
         try await send(type, method: "POST", path: path, body: body, inboxContract: inboxContract)
     }
 
-    private func put<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, inboxContract: Bool = false) async throws -> T {
-        try await send(type, method: "PUT", path: path, body: body, inboxContract: inboxContract)
+    private func put<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> T {
+        try await send(type, method: "PUT", path: path, body: body, query: query, inboxContract: inboxContract)
     }
 
-    private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, inboxContract: Bool = false) async throws -> T {
+    private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> T {
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
         let requestConfiguration = try config()
-        var req = try makeRequest(path: path, configuration: requestConfiguration, inboxContract: inboxContract)
+        var req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
@@ -529,7 +529,10 @@ final class ServerClient {
     }
 
     func notificationPreferences() async throws -> NotificationPreferencesResponse {
-        try await get(NotificationPreferencesResponse.self, path: "/api/notifications/preferences")
+        // `lang` makes the server localize the daytime rule titles/descriptions.
+        let lang = await serverLang()
+        return try await get(NotificationPreferencesResponse.self, path: "/api/notifications/preferences",
+                             query: [URLQueryItem(name: "lang", value: lang)])
     }
 
     func notificationPreferences(endpoint: URL, apiKey: String) async throws -> NotificationPreferencesResponse {
@@ -568,7 +571,9 @@ final class ServerClient {
     }
 
     func updateNotificationPreferences(_ body: NotificationPreferencesRequest) async throws -> NotificationPreferencesResponse {
-        try await put(NotificationPreferencesResponse.self, path: "/api/notifications/preferences", body: body)
+        let lang = await serverLang()
+        return try await put(NotificationPreferencesResponse.self, path: "/api/notifications/preferences", body: body,
+                             query: [URLQueryItem(name: "lang", value: lang)])
     }
 
     /// Registers an APNs device binding against an explicit (endpoint, apiKey)

@@ -8162,6 +8162,50 @@
         }
       }
     },
+    "Daytime update types": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daytime update types"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Типы дневных обновлений"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrste dnevnih ažuriranja"
+          }
+        }
+      }
+    },
+    "Choose which daytime updates you get. They only apply while daytime updates are on.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which daytime updates you get. They only apply while daytime updates are on."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите, какие дневные обновления получать. Они действуют, только пока включены дневные обновления."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izaberite koja dnevna ažuriranja dobijate. Važe samo dok su dnevna ažuriranja uključena."
+          }
+        }
+      }
+    },
     "Daytime window start": {
       "localizations": {
         "en": {

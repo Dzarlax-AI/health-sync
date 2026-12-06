@@ -224,6 +224,9 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
     /// servers omit them and the app derives the row from the raw flags.
     var inboxStatus: String? = nil
     var pushStatus: String? = nil
+    /// Per-rule daytime toggles, already localized by the server. Optional:
+    /// older servers omit the field and the app shows no rule rows.
+    var daytimeRules: [DaytimeRulePreference]? = nil
 
     enum CodingKeys: String, CodingKey {
         case morningWeekdayHour = "morning_weekday_hour"
@@ -238,6 +241,7 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         case pushCheckins = "push_checkins"
         case pushDaytimeUpdates = "push_daytime_updates"
         case pushDigestsNudges = "push_digests_nudges"
+        case daytimeRules = "daytime_rules"
         case inboxEnabled = "inbox_enabled"
         case apnsPushEnabled = "apns_push_enabled"
         case apnsPushConfigured = "apns_push_configured"
@@ -268,7 +272,8 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         apnsRelayURL: String? = nil,
         activePushDevicesCount: Int,
         inboxStatus: String? = nil,
-        pushStatus: String? = nil
+        pushStatus: String? = nil,
+        daytimeRules: [DaytimeRulePreference]? = nil
     ) {
         self.morningWeekdayHour = morningWeekdayHour
         self.morningWeekendHour = morningWeekendHour
@@ -290,6 +295,52 @@ struct NotificationPreferencesResponse: Codable, Equatable, Sendable {
         self.activePushDevicesCount = activePushDevicesCount
         self.inboxStatus = inboxStatus
         self.pushStatus = pushStatus
+        self.daytimeRules = daytimeRules
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        morningWeekdayHour = try c.decode(Int.self, forKey: .morningWeekdayHour)
+        morningWeekendHour = try c.decode(Int.self, forKey: .morningWeekendHour)
+        eveningWeekdayHour = try c.decode(Int.self, forKey: .eveningWeekdayHour)
+        eveningWeekendHour = try c.decode(Int.self, forKey: .eveningWeekendHour)
+        daytimeEnabled = try c.decode(Bool.self, forKey: .daytimeEnabled)
+        daytimeStartHour = try c.decode(Int.self, forKey: .daytimeStartHour)
+        daytimeEndHour = try c.decode(Int.self, forKey: .daytimeEndHour)
+        pushMorningReport = try c.decode(Bool.self, forKey: .pushMorningReport)
+        pushEveningReport = try c.decode(Bool.self, forKey: .pushEveningReport)
+        pushCheckins = try c.decode(Bool.self, forKey: .pushCheckins)
+        pushDaytimeUpdates = try c.decode(Bool.self, forKey: .pushDaytimeUpdates)
+        pushDigestsNudges = try c.decode(Bool.self, forKey: .pushDigestsNudges)
+        inboxEnabled = try c.decode(Bool.self, forKey: .inboxEnabled)
+        apnsPushEnabled = try c.decode(Bool.self, forKey: .apnsPushEnabled)
+        apnsPushConfigured = try c.decodeIfPresent(Bool.self, forKey: .apnsPushConfigured)
+        apnsTransportMode = try c.decodeIfPresent(String.self, forKey: .apnsTransportMode)
+        apnsRelayURL = try c.decodeIfPresent(String.self, forKey: .apnsRelayURL)
+        activePushDevicesCount = try c.decode(Int.self, forKey: .activePushDevicesCount)
+        inboxStatus = try c.decodeIfPresent(String.self, forKey: .inboxStatus)
+        pushStatus = try c.decodeIfPresent(String.self, forKey: .pushStatus)
+        // Lossy: a malformed rule entry is dropped; a non-array value counts as absent.
+        daytimeRules = (try? c.decodeIfPresent([LossyDecodable<DaytimeRulePreference>].self, forKey: .daytimeRules))?
+            .compactMap(\.value)
+    }
+}
+
+/// One server-defined daytime notification rule. Title and description are
+/// already localized by the server and must be shown verbatim.
+struct DaytimeRulePreference: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let description: String
+    var enabled: Bool
+}
+
+/// Decodes `T`, yielding nil instead of throwing so one bad array element
+/// does not fail the surrounding response.
+struct LossyDecodable<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
     }
 }
 
@@ -306,6 +357,9 @@ struct NotificationPreferencesRequest: Encodable, Equatable, Sendable {
     var pushCheckins: Bool?
     var pushDaytimeUpdates: Bool?
     var pushDigestsNudges: Bool?
+    /// Partial map of rule id -> enabled. Omitted when nil: the released
+    /// server rejects unknown keys, so only send it when toggling a rule.
+    var daytimeRules: [String: Bool]?
 
     enum CodingKeys: String, CodingKey {
         case morningWeekdayHour = "morning_weekday_hour"
@@ -320,6 +374,56 @@ struct NotificationPreferencesRequest: Encodable, Equatable, Sendable {
         case pushCheckins = "push_checkins"
         case pushDaytimeUpdates = "push_daytime_updates"
         case pushDigestsNudges = "push_digests_nudges"
+        case daytimeRules = "daytime_rules"
+    }
+}
+
+/// Optimistic per-rule toggle state for the daytime rules section. Each flip
+/// is applied locally, sent as a single-id partial map and rolled back if the
+/// server rejects it.
+@MainActor @Observable
+final class DaytimeRuleToggleModel {
+    typealias Update = (NotificationPreferencesRequest) async throws -> NotificationPreferencesResponse
+
+    private(set) var rules: [DaytimeRulePreference] = []
+    private(set) var pending: Set<String> = []
+    private(set) var errorMessage: String?
+
+    func load(_ rules: [DaytimeRulePreference]?) {
+        self.rules = rules ?? []
+        errorMessage = nil
+    }
+
+    func isEnabled(_ id: String) -> Bool {
+        rules.first { $0.id == id }?.enabled ?? false
+    }
+
+    func set(_ id: String, enabled: Bool, using update: Update) async {
+        guard let index = rules.firstIndex(where: { $0.id == id }),
+              rules[index].enabled != enabled else { return }
+        let previous = rules[index].enabled
+        rules[index].enabled = enabled
+        pending.insert(id)
+        errorMessage = nil
+        defer { pending.remove(id) }
+        do {
+            let updated = try await update(NotificationPreferencesRequest(daytimeRules: [id: enabled]))
+            if let serverRules = updated.daytimeRules {
+                // Keep the optimistic value of other toggles still in flight.
+                let inFlight = pending.subtracting([id])
+                let local = Dictionary(rules.map { ($0.id, $0.enabled) }, uniquingKeysWith: { first, _ in first })
+                rules = serverRules.map { rule in
+                    var rule = rule
+                    if inFlight.contains(rule.id), let value = local[rule.id] { rule.enabled = value }
+                    return rule
+                }
+            }
+        } catch {
+            if let index = rules.firstIndex(where: { $0.id == id }) {
+                rules[index].enabled = previous
+            }
+            errorMessage = error.localizedDescription
+        }
     }
 }
 
