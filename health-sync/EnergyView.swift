@@ -106,7 +106,9 @@ struct EnergyView: View {
                 }.domainHero(appearance)
                 if let bank = data.briefing?.energyBank {
                     (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(alignment: .top, spacing: .dsSpacingSm))) {
-                        DomainValueCard(title: "Morning level", value: bank.morningLevel?.formatted() ?? "—", icon: "battery.100percent", appearance: appearance)
+                        if let morning = bank.morningLevel {
+                            DomainValueCard(title: "Morning level", value: morning.formatted(), icon: "battery.100percent", appearance: appearance)
+                        }
                         DomainValueCard(title: "Drain so far", value: bank.drainSoFar.formatted(), icon: "arrow.down.right", appearance: appearance)
                     }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
                     DomainInsightSection(controller: insights, slot: "energy", appearance: appearance)

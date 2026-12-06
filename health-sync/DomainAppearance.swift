@@ -252,9 +252,6 @@ struct DomainValueCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(appearance.accent.opacity(0.07))
-            // Cards in one grid row stretch to the same height; the value sits
-            // at the bottom so values line up even when one title wraps.
-            Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 4) {
                 Text(value).font(.system(.title2, design: .rounded).weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText).monospacedDigit()
@@ -265,6 +262,9 @@ struct DomainValueCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
+            // Header bands share one height, so values line up right under
+            // them; the spare row height goes below the value and note.
+            Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .horizonSurface(cornerRadius: 18)
