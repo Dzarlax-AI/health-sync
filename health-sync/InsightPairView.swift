@@ -22,6 +22,14 @@ struct InsightPairView: View {
 
     private var insight: TodayInsight? { slot == "overall" ? snapshot.primary : snapshot.domain(slot)?.insight }
 
+    /// A ternary of literals would pick `String` and skip localization, so the
+    /// keys are resolved explicitly.
+    static func stateNote(_ state: String) -> LocalizedStringKey {
+        if state == "failed" { return "AI refresh failed" }
+        if ["cold", "generating"].contains(state) { return "AI insight is updating" }
+        return "Previous context"
+    }
+
     private func generationDate(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -54,8 +62,7 @@ struct InsightPairView: View {
                                    let date = generationDate(generatedAt) {
                                     Text(date, style: .time).font(.dsCaption)
                                 }
-                                Text(snapshot.state(for: slot) == "failed" ? "AI refresh failed" :
-                                     ["cold", "generating"].contains(snapshot.state(for: slot)) ? "AI insight is updating" : "Previous context")
+                                Text(Self.stateNote(snapshot.state(for: slot)))
                             }.font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                         }
                         if aiExpanded {

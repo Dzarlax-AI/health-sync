@@ -17,17 +17,10 @@ struct SleepStageLegend: View {
         }
     }
 
-    /// Visible name of a stage series key. The unstaged band is "Unspecified
-    /// sleep", never "Asleep", which is the word of the Sleep tab itself.
-    static func label(for stage: String) -> LocalizedStringKey {
-        switch stage {
-        case "Deep": return "Deep"
-        case "Core": return "Core"
-        case "REM": return "REM"
-        case SleepNight.unspecifiedStage: return "Unspecified sleep"
-        default: return "Awake"
-        }
-    }
+    /// Visible name of a stage series key: the server catalog's short name,
+    /// with the local string as a fallback. The unstaged band is never called
+    /// "Asleep", which is the word of the Sleep tab itself.
+    static func label(for stage: String) -> String { SleepStageName.localized(stage) }
 
     static func color(for stage: String) -> Color {
         switch stage {
@@ -42,7 +35,7 @@ struct SleepStageLegend: View {
     private func item(_ stage: String) -> some View {
         HStack(spacing: 6) {
             Circle().fill(Self.color(for: stage)).frame(width: 8, height: 8)
-            Text(Self.label(for: stage))
+            Text(verbatim: Self.label(for: stage))
                 .font(.dsCaption)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(nightStyle ? Color.dsSleepNightTextSecondary : Color.dsHorizonTextSecondary)

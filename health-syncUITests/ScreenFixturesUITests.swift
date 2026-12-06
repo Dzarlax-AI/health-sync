@@ -31,7 +31,16 @@ final class ScreenFixturesUITests: XCTestCase {
         why.tap()
         XCTAssertTrue(app.staticTexts["Fixture sleep duration"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Synthetic data."].exists)
-        capture("Explanation sheet", app)
+        // Summary leads; the technical equation stays behind "More details".
+        XCTAssertTrue(app.staticTexts["You slept a bit longer than usual. Keep your usual bedtime tonight."].exists
+                      || app.descendants(matching: .any)["explanation-summary"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Tonight's gap"].exists)
+        capture("Explanation sheet collapsed", app)
+        let more = app.descendants(matching: .any)["explanation-more-details"].firstMatch
+        XCTAssertTrue(more.exists)
+        more.tap()
+        XCTAssertTrue(app.staticTexts["Tonight's gap"].waitForExistence(timeout: 5))
+        capture("Explanation sheet expanded", app)
     }
 
     @MainActor

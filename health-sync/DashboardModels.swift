@@ -623,6 +623,13 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
     /// nil when the server leaves the scale to the client.
     var axisMin: Double? = nil
     var axisMax: Double? = nil
+    /// Catalog fields for plain-language copy; all optional on older servers.
+    var shortName: String? = nil
+    var plain: String? = nil
+    var goodWhen: String? = nil
+    /// `lower_better | higher_better | target_band | neutral`.
+    var goodDirection: String? = nil
+    var unitLabel: String? = nil
 
     var unitMetadata: MetricUnitMetadata {
         MetricUnitMetadata(metric: name, units: units, status: unitStatus)
@@ -675,6 +682,11 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
         self.variantLabel = try? c.decode(String.self, forKey: AnyKey("variant_label"))
         self.axisMin = try? c.decode(Double.self, forKey: AnyKey("axis_min"))
         self.axisMax = try? c.decode(Double.self, forKey: AnyKey("axis_max"))
+        self.shortName = try? c.decode(String.self, forKey: AnyKey("short_name"))
+        self.plain = try? c.decode(String.self, forKey: AnyKey("plain"))
+        self.goodWhen = try? c.decode(String.self, forKey: AnyKey("good_when"))
+        self.goodDirection = try? c.decode(String.self, forKey: AnyKey("good_direction"))
+        self.unitLabel = try? c.decode(String.self, forKey: AnyKey("unit_label"))
     }
 
     private struct AnyKey: CodingKey, Hashable {
