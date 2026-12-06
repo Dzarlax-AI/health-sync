@@ -55,14 +55,11 @@ struct TrendsView: View {
     private var readinessCard: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             if isLoading && history.isEmpty {
-                ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 160)
+                DashboardLoadingBlock(minHeight: 160)
             } else if let err = loadError {
                 DashboardErrorBlock(error: err, minHeight: 160) { Task { await load() } }
             } else if history.isEmpty {
-                Text("No readiness data yet.")
-                    .font(.dsBodySm)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+                DashboardEmptyBlock(message: "No readiness data yet.", symbol: "chart.xyaxis.line", minHeight: 160)
             } else {
                 readinessSummary
 

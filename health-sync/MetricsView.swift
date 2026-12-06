@@ -1,13 +1,11 @@
 import SwiftUI
 
 struct MetricsView: View {
-    var openConnection: () -> Void = {}
     @State private var metrics: [MetricSummary] = []
     @State private var search: String = ""
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
-    @State private var missingConfiguration = false
     @State private var loadGeneration = UUID()
 
     private var filtered: [MetricSummary] {
@@ -43,31 +41,16 @@ struct MetricsView: View {
                 .ignoresSafeArea()
 
                 if isLoading && metrics.isEmpty {
-                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    DashboardLoadingBlock().frame(maxHeight: .infinity)
                 } else if let err = loadError, metrics.isEmpty {
-                    VStack(spacing: .dsSpacing) {
-                        Image(systemName: missingConfiguration ? "server.rack" : "exclamationmark.triangle")
-                            .font(.largeTitle).foregroundStyle(Color.dsHorizonTextSecondary)
-                        Text(missingConfiguration ? "Connect your server to browse metrics." : "Couldn't load metrics")
-                            .font(.dsBody).multilineTextAlignment(.center)
-                        if !missingConfiguration {
-                            Text(verbatim: err.message).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
-                                .multilineTextAlignment(.center)
-                            if let detail = err.detail {
-                                Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        if missingConfiguration {
-                            Button("Connect server", action: openConnection)
-                                .buttonStyle(DSSecondaryButtonStyle())
-                                .accessibilityIdentifier("metrics-connect-server")
-                        } else {
-                            Button("Retry") { Task { await load() } }
-                                .buttonStyle(DSSecondaryButtonStyle())
-                                .accessibilityIdentifier("metrics-retry")
-                        }
-                    }.padding(.dsSpacing)
+                    if err.kind == .missingConfig {
+                        DashboardNotConfiguredBlock(message: "Connect your server to browse metrics.",
+                                                    connectIdentifier: "metrics-connect-server")
+                            .padding(.dsSpacing)
+                    } else {
+                        DashboardErrorBlock(error: err, retryIdentifier: "metrics-retry") { Task { await load() } }
+                            .padding(.dsSpacing)
+                    }
                 } else if filtered.isEmpty {
                     emptyState
                 } else {
@@ -106,16 +89,9 @@ struct MetricsView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: .dsSpacingSm) {
-            Image(systemName: metrics.isEmpty ? "waveform.path.ecg" : "magnifyingglass")
-                .font(.system(size: 40))
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-            Text(metrics.isEmpty ? "No metrics yet." : "No matching metrics.")
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        DashboardEmptyBlock(message: metrics.isEmpty ? "No metrics yet." : "No matching metrics.",
+                            symbol: metrics.isEmpty ? "waveform.path.ecg" : "magnifyingglass")
+            .frame(maxHeight: .infinity)
     }
 
     private func metricRow(_ metric: MetricSummary, hasNameCollision: Bool) -> some View {
@@ -178,7 +154,6 @@ struct MetricsView: View {
         isLoading = true
         defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
-        missingConfiguration = false
         do {
             let loaded = try await ServerClient.shared.listMetrics()
             guard generation == loadGeneration, !Task.isCancelled else { return }
@@ -186,7 +161,6 @@ struct MetricsView: View {
             lastLoadedAt = Date()
         } catch {
             guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }
-            if mapped.kind == .missingConfig { missingConfiguration = true }
             loadError = mapped
         }
     }

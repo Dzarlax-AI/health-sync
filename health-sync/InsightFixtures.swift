@@ -40,15 +40,20 @@ enum InsightFixtures {
             let deep = 0.5 + Double(index % 5) * 0.12
             let rem = 1.1 + Double(index % 7) * 0.15
             let core = 3.5 + Double(index % 9) * 0.2
-            let unspecified = index % 11 == 0 || index == days - 1 ? 0.4 : 0
+            // Like the server: a source without stage tracking reports only
+            // unspecified sleep and the stage fields are omitted. The last
+            // night is staged with a short unspecified band.
+            let unstaged = index % 11 == 0 && index != days - 1
+            let unspecified = unstaged ? deep + rem + core : (index == days - 1 ? 0.4 : 0)
             return SleepNight(date: date.formatted(.iso8601.year().month().day().dateSeparator(.dash)),
-                              asleepHours: deep + rem + core + unspecified,
+                              asleepHours: deep + rem + core + (unstaged ? 0 : unspecified),
                               awakeHours: 0.2 + Double(index % 4) * 0.15,
-                              deepHours: deep, remHours: rem, coreHours: core,
+                              deepHours: unstaged ? nil : deep, remHours: unstaged ? nil : rem,
+                              coreHours: unstaged ? nil : core,
                               unspecifiedHours: unspecified,
                               efficiency: index == days - 1 ? 95 : 86 + Double(index % 9),
                               efficiencyEligible: true, efficiencyReason: "eligible",
-                              stagesMeasured: unspecified == 0, source: "Apple Watch")
+                              stagesMeasured: !unstaged, source: unstaged ? "RingConn" : "Apple Watch")
         }
     }
 

@@ -4,14 +4,19 @@ import Charts
 /// Presentation of the server's `/api/sleep/nights` rows. Every number comes
 /// from the server; a missing value renders as "—" or is hidden.
 extension SleepNight {
-    /// Stage segments in stack order (Deep → Core → REM → Asleep → Awake),
-    /// skipping stages the server did not report for this night. The
+    /// Chart series key of the unstaged band. It is a stable identifier, not
+    /// the label: the legend shows "Unspecified sleep", so the band no longer
+    /// reuses the word of the Sleep tab and the "Sleep time" card.
+    static let unspecifiedStage = "Unspecified"
+
+    /// Stage segments in stack order (Deep → Core → REM → Unspecified →
+    /// Awake), skipping stages the server did not report for this night. The
     /// unspecified band sits next to Awake so it reads as "still real sleep,
     /// just not classified" rather than mixed in with the stage stack.
     var stageSegments: [(stage: String, hours: Double)] {
         let all: [(String, Double?)] = [
             ("Deep", deepHours), ("Core", coreHours), ("REM", remHours),
-            ("Asleep", unspecifiedHours), ("Awake", awakeHours),
+            (Self.unspecifiedStage, unspecifiedHours), ("Awake", awakeHours),
         ]
         return all.compactMap { stage, hours in hours.map { (stage, $0) } }
     }
@@ -20,6 +25,23 @@ extension SleepNight {
 
     /// True only when the server explicitly says stages were not measured.
     var stagesNotMeasured: Bool { stagesMeasured == false }
+
+    /// Stage rows of the "Sleep structure" card: only the values the server
+    /// sent. A source without stage tracking gets no Deep/REM/Core rows (the
+    /// server omits them), so the card never shows "—" stages next to the
+    /// "stages not measured" hint.
+    var structureStages: [(key: String, hours: Double)] {
+        let all: [(String, Double?)] = [
+            ("Deep", deepHours), ("REM", remHours), ("Core", coreHours),
+            (Self.unspecifiedStage, hasUnspecified ? unspecifiedHours : nil), ("Awake", awakeHours),
+        ]
+        return all.compactMap { key, hours in hours.map { (key, $0) } }
+    }
+
+    /// The newest night of a server series, whatever order it arrived in.
+    static func latest(in nights: [SleepNight]) -> SleepNight? {
+        nights.max { $0.date < $1.date }
+    }
 
     /// The server-selected device, verbatim; nil when absent or blank.
     var displayedSource: String? {
@@ -71,6 +93,9 @@ struct SleepView: View {
     @State private var todayInsights = TodayInsightsController()
     @State private var loadGeneration = UUID()
     @State private var nights: [SleepNight] = []
+    /// The latest night on the server, loaded independently of the trend
+    /// range so a short range without data does not hide last night.
+    @State private var lastNight: SleepNight?
     @State private var days: Int = 30
     @State private var isLoading = false
     @State private var loadError: DashboardError?
@@ -86,23 +111,12 @@ struct SleepView: View {
 
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
-                            if let loadError, !nights.isEmpty {
+                            if let loadError, hasData {
                                 SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                             }
-                            if nights.isEmpty {
-                                DomainPageHeader(title: String(localized: "Sleep"))
-                                    .domainHero(.sleep)
-                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
-                            }
-                            if isLoading && nights.isEmpty {
-                                ProgressView().accessibilityLabel("Loading").padding(.top, 60)
-                            } else if let err = loadError, nights.isEmpty {
-                                DashboardErrorBlock(error: err) { Task { await load() } }
-                            } else if nights.isEmpty {
-                                emptyState("No sleep data yet.", isError: false)
-                            } else if let last = nights.last {
+                            if let last = lastNight {
                                 VStack(spacing: .dsSpacingLg) {
                                     DomainPageHeader(title: String(localized: "Sleep"), date: last.date)
                                     DomainGauge(value: SleepPresentation.efficiencyText(last.efficiency),
@@ -117,6 +131,17 @@ struct SleepView: View {
                                     sourceCard(last)
                                 }
                                 chartCard
+                            } else {
+                                DomainPageHeader(title: String(localized: "Sleep"))
+                                    .domainHero(.sleep)
+                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+                                if isLoading {
+                                    DashboardLoadingBlock()
+                                } else if let err = loadError {
+                                    DashboardErrorBlock(error: err) { Task { await load() } }
+                                } else {
+                                    DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
+                                }
                             }
                         }
                         .frame(width: contentWidth, alignment: .leading)
@@ -181,13 +206,10 @@ struct SleepView: View {
             .frame(height: 24)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .leading), count: dynamicTypeSize >= .xxxLarge ? 1 : 2), alignment: .leading, spacing: .dsSpacingSm) {
-                sleepStageLabel("Deep", value: n.deepHours, color: .dsSleep)
-                sleepStageLabel("REM", value: n.remHours, color: .dsCardio)
-                sleepStageLabel("Core", value: n.coreHours, color: .dsSleepStageCore)
-                if n.hasUnspecified {
-                    sleepStageLabel("Asleep", value: n.unspecifiedHours, color: .dsSleepUnspecified)
+                ForEach(n.structureStages, id: \.key) { stage in
+                    sleepStageLabel(SleepStageLegend.label(for: stage.key), value: stage.hours,
+                                    color: SleepStageLegend.color(for: stage.key))
                 }
-                sleepStageLabel("Awake", value: n.awakeHours, color: .dsSleepStageAwake)
             }
         }
         .padding(.dsSpacing)
@@ -241,7 +263,7 @@ struct SleepView: View {
                 "Deep":   Color.dsSleep,
                 "Core":   Color.dsSleepStageCore,
                 "REM":    Color.dsCardio,
-                "Asleep": Color.dsSleepUnspecified,
+                SleepNight.unspecifiedStage: Color.dsSleepUnspecified,
                 "Awake":  Color.dsSleepStageAwake,
             ])
             .chartLegend(.hidden)
@@ -272,6 +294,13 @@ struct SleepView: View {
                 }
             ))
             .accessibilityIdentifier("sleep-trend-chart")
+            .overlay {
+                // Last night exists, but this range has no nights: keep the
+                // range picker so a longer range can still be chosen.
+                if nights.isEmpty && !isLoading {
+                    DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz", minHeight: 160)
+                }
+            }
 
             VStack(alignment: .leading, spacing: .dsSpacingSm) {
                 if dynamicTypeSize.isAccessibilitySize,
@@ -304,7 +333,7 @@ struct SleepView: View {
         return out
     }
 
-    // MARK: - Empty / error
+    // MARK: - Source
 
     /// Tiny "data from <device>" footer under the last-night card. The device
     /// is the server's selection (`source`), shown verbatim.
@@ -359,25 +388,18 @@ struct SleepView: View {
         return "applewatch"
     }
 
-    private func emptyState(_ message: LocalizedStringKey, isError: Bool) -> some View {
-        VStack(spacing: .dsSpacingSm) {
-            Image(systemName: isError ? "exclamationmark.triangle" : "moon.zzz")
-                .font(.system(size: 40))
-                .accessibilityHidden(true)
-                .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
-            Text(message)
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 240)
-    }
-
     // MARK: - Load
+
+    private var hasData: Bool { lastNight != nil || !nights.isEmpty }
+
+    /// Window that `lastNight` is looked up in. The latest night is the newest
+    /// night the server returns there, independent of the selected trend range.
+    static let lastNightLookbackDays = 90
 
     private func load() async {
         if InsightFixtures.enabled {
             nights = InsightFixtures.sleepNights(days: days)
+            lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: Self.lastNightLookbackDays))
             return
         }
         let generation = UUID()
@@ -387,15 +409,19 @@ struct SleepView: View {
         defer { if generation == loadGeneration { isLoading = false } }
         loadError = nil
 
-        let cal = Calendar(identifier: .gregorian)
-        let now = Date()
-        let to = isoDate(now)
-        let from = isoDate(cal.date(byAdding: .day, value: -(days - 1), to: now) ?? now)
+        let range = MetricDateWindow.endingToday(days: days)
+        let lookback = MetricDateWindow.endingToday(days: Self.lastNightLookbackDays)
 
         do {
-            let series = try await ServerClient.shared.sleepNights(from: from, to: to)
+            async let rangeTask = ServerClient.shared.sleepNights(from: range.from, to: range.to)
+            let sameWindow = range == lookback
+            async let latestTask: [SleepNight] = sameWindow
+                ? [] : ServerClient.shared.sleepNights(from: lookback.from, to: lookback.to)
+            let series = try await rangeTask
+            let latest = sameWindow ? series : try await latestTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
             nights = series
+            lastNight = SleepNight.latest(in: latest)
             isLoading = false
             lastLoadedAt = Date()
         } catch {
@@ -403,15 +429,6 @@ struct SleepView: View {
                   let mapped = DashboardError.make(error) else { return }
             loadError = mapped
         }
-    }
-
-    // MARK: - Formatting
-
-    private func isoDate(_ date: Date) -> String {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = .current
-        let c = cal.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }
 

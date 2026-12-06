@@ -751,10 +751,18 @@ struct SectionChart: Decodable, Sendable, Hashable {
     let agg: String?
     let label: String
     let unit: String?
+    /// Legacy light-theme hex; mapped to a DS token, never drawn as sRGB.
     let color: String?
+    /// Semantic colour token (`heart`, `sleep`, …) when the server sends one.
+    var colorToken: String? = nil
     let type: String?
     let stacked: Bool?
     let virtual: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case metric, agg, label, unit, color, type, stacked, virtual
+        case colorToken = "color_token"
+    }
 }
 
 struct SectionExplain: Decodable, Sendable, Hashable {

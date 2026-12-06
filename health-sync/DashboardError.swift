@@ -104,32 +104,136 @@ struct DashboardError: Equatable, Sendable {
     }
 }
 
-/// Error state with the technical detail as a secondary caption and a Retry
-/// action. Dynamic text is rendered verbatim: it is never a localization key.
-struct DashboardErrorBlock: View {
-    let error: DashboardError
+extension DashboardError {
+    /// Failures that only a change in Settings can fix: retrying the same
+    /// request cannot help, so the UI offers the way to Settings instead.
+    var needsSettings: Bool {
+        switch kind {
+        case .missingConfig, .invalidURL, .unauthorized: return true
+        default: return false
+        }
+    }
+}
+
+/// Opens the server connection fields in Settings. ContentView installs it;
+/// without it (previews, pushed screens outside the tab view) the shared
+/// blocks fall back to Retry only.
+struct OpenServerSettingsAction {
+    let action: @MainActor () -> Void
+    @MainActor func callAsFunction() { action() }
+}
+
+extension EnvironmentValues {
+    @Entry var openServerSettings: OpenServerSettingsAction?
+}
+
+/// Shared "no server yet" state for every dashboard tab: a neutral icon, one
+/// sentence and a "Connect server" action that opens Settings.
+struct DashboardNotConfiguredBlock: View {
+    var message: LocalizedStringKey = "Connect a server to see your health data."
     var minHeight: CGFloat = 240
-    let retry: () -> Void
+    var connectIdentifier = "dashboard-connect-server"
+    @Environment(\.openServerSettings) private var openServerSettings
+
+    var body: some View {
+        DashboardStateBlock(symbol: "server.rack", minHeight: minHeight) {
+            Text(message)
+        } actions: {
+            if let openServerSettings {
+                Button("Connect server", systemImage: "server.rack") { openServerSettings() }
+                    .buttonStyle(DSPrimaryButtonStyle())
+                    .accessibilityIdentifier(connectIdentifier)
+            }
+        }
+    }
+}
+
+/// Shared empty state: neutral icon and one sentence of chrome.
+struct DashboardEmptyBlock: View {
+    let message: LocalizedStringKey
+    var symbol = "tray"
+    var minHeight: CGFloat = 240
+
+    var body: some View {
+        DashboardStateBlock(symbol: symbol, minHeight: minHeight) {
+            Text(message)
+        } actions: {
+            EmptyView()
+        }
+    }
+}
+
+/// Shared loading state for a whole page or card.
+struct DashboardLoadingBlock: View {
+    var minHeight: CGFloat = 240
+
+    var body: some View {
+        ProgressView()
+            .accessibilityLabel("Loading")
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+    }
+}
+
+/// Layout shared by the empty, not-configured and error blocks so they keep
+/// one icon size, font and spacing on every screen.
+struct DashboardStateBlock<Message: View, Actions: View>: View {
+    let symbol: String
+    var tint: Color = .dsHorizonTextSecondary
+    var minHeight: CGFloat = 240
+    @ViewBuilder let message: () -> Message
+    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         VStack(spacing: .dsSpacingSm) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 40))
-                .foregroundStyle(Color.dsDanger)
-            Text(verbatim: error.message)
+            Image(systemName: symbol)
+                .font(.largeTitle)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            message()
                 .font(.dsBodySm)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
                 .multilineTextAlignment(.center)
-            if let detail = error.detail {
-                Text(verbatim: detail)
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            Button("Retry", action: retry)
-                .buttonStyle(DSSecondaryButtonStyle())
-                .accessibilityIdentifier("dashboard-error-retry")
+                .fixedSize(horizontal: false, vertical: true)
+            actions()
         }
         .frame(maxWidth: .infinity, minHeight: minHeight)
+    }
+}
+
+/// Error state with the technical detail as a secondary caption. A missing
+/// configuration renders the shared not-configured block; other settings
+/// failures offer "Open Settings" instead of a Retry that cannot help.
+/// Dynamic text is rendered verbatim: it is never a localization key.
+struct DashboardErrorBlock: View {
+    let error: DashboardError
+    var minHeight: CGFloat = 240
+    var retryIdentifier = "dashboard-error-retry"
+    var connectIdentifier = "dashboard-connect-server"
+    let retry: () -> Void
+    @Environment(\.openServerSettings) private var openServerSettings
+
+    var body: some View {
+        if error.kind == .missingConfig {
+            DashboardNotConfiguredBlock(minHeight: minHeight, connectIdentifier: connectIdentifier)
+        } else {
+            DashboardStateBlock(symbol: "exclamationmark.triangle", tint: .dsDanger, minHeight: minHeight) {
+                VStack(spacing: .dsSpacingXs) {
+                    Text(verbatim: error.message)
+                    if let detail = error.detail {
+                        Text(verbatim: detail).font(.dsCaption)
+                    }
+                }
+            } actions: {
+                if error.needsSettings, let openServerSettings {
+                    Button("Open Settings") { openServerSettings() }
+                        .buttonStyle(DSSecondaryButtonStyle())
+                        .accessibilityIdentifier("dashboard-open-settings")
+                } else {
+                    Button("Retry", action: retry)
+                        .buttonStyle(DSSecondaryButtonStyle())
+                        .accessibilityIdentifier(retryIdentifier)
+                }
+            }
+        }
     }
 }

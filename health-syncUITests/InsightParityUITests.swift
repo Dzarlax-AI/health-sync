@@ -100,6 +100,9 @@ final class InsightParityUITests: XCTestCase {
         let app = launch(extra: ["--insights-server-unavailable"])
         XCTAssertTrue(element("server-insight-overall", app).waitForExistence(timeout: 5))
         XCTAssertFalse(element("today-ring-energy", app).exists)
+        // The failed briefing is visible with a retry instead of vanishing.
+        XCTAssertTrue(app.buttons["dashboard-error-retry"].exists)
+        XCTAssertTrue(app.buttons["today-sync-status"].exists)
         capture("Briefing unavailable", app)
         app.terminate()
     }
