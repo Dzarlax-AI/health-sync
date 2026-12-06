@@ -42,9 +42,8 @@ struct MetricDateWindow: Hashable {
     }
 
     var caption: String {
-        let format = Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt)
         guard let start = Self.date(from), let end = Self.date(to) else { return "" }
-        return from == to ? start.formatted(format) : "\(start.formatted(format)) – \(end.formatted(format))"
+        return DisplayFormat.dayRange(from: start, to: end)
     }
 }
 
@@ -166,12 +165,6 @@ struct MetricStatsPresentation: Equatable {
     /// - Sub-100 floats → 1 decimal place.
     /// - Larger floats → 0 decimals.
     static func format(_ v: Double) -> String {
-        if v == v.rounded() && abs(v) < 1_000_000 {
-            return String(format: "%.0f", v)
-        }
-        if abs(v) < 100 {
-            return String(format: "%.1f", v)
-        }
-        return String(format: "%.0f", v)
+        DisplayFormat.number(v)
     }
 }

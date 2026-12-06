@@ -11,7 +11,7 @@ enum ReadinessPresentation {
 
     static func dateCaption(_ value: String) -> String {
         guard let date = MetricDateWindow.date(value) else { return String(localized: "Date unavailable") }
-        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt))
+        return DisplayFormat.day(date)
     }
 
     /// Describes the server's `change` across the range. When the server did
@@ -23,7 +23,9 @@ enum ReadinessPresentation {
         }
         let delta = change.delta
         if delta == 0 { return String(localized: "Unchanged from the start of this range") }
-        let direction = delta > 0 ? String(localized: "higher") : String(localized: "lower")
-        return String(localized: "\(abs(delta)) points \(direction) than the start of this range")
+        // Whole-sentence keys keep agreement correct in ru/sr.
+        return delta > 0
+            ? String(localized: "\(abs(delta)) points higher than the start of this range")
+            : String(localized: "\(abs(delta)) points lower than the start of this range")
     }
 }

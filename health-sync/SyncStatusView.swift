@@ -142,7 +142,7 @@ struct SyncStatusView: View {
             VStack(alignment: .leading, spacing: .dsSpacingSm) {
                 if let accepted = channel.lastAcceptedAt {
                     LabeledContent("Last accepted") {
-                        Text(accepted, style: .relative)
+                        RelativeTimeText(date: accepted)
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsHorizonTextSecondary)
                     }
@@ -164,7 +164,7 @@ struct SyncStatusView: View {
 
                 if let pendingSince = channel.pendingSince {
                     LabeledContent("Pending since") {
-                        Text(pendingSince, style: .relative)
+                        RelativeTimeText(date: pendingSince)
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsWarn)
                     }
@@ -172,7 +172,7 @@ struct SyncStatusView: View {
 
                 if let retryAt = channel.retryAt {
                     LabeledContent("Retry") {
-                        Text(retryAt, style: .relative)
+                        RelativeTimeText(date: retryAt)
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsWarn)
                     }
@@ -255,20 +255,17 @@ struct SyncStatusView: View {
             Image(systemName: historyIcon(entry))
                 .foregroundStyle(historyColor(entry))
             VStack(alignment: .leading, spacing: .dsSpacingXs) {
-                Text(entry.date, style: .relative)
+                RelativeTimeText(date: entry.date)
                     .font(.dsBodySm)
                     .foregroundStyle(Color.dsHorizonText)
                 if let error = entry.error {
-                    Text(verbatim: error)
+                    Text(verbatim: SyncFailurePresentation.historyMessage(error))
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsDanger)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if entry.points > 0 {
-                    Text(String.localizedStringWithFormat(
-                        NSLocalizedString("Accepted items: %lld", comment: "Acknowledged item count in sync history"),
-                        entry.points
-                    ))
+                    Text(String(localized: "Accepted items: \(entry.points)"))
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 } else {
@@ -344,7 +341,7 @@ struct SyncStatusView: View {
                 Text(failureTitle(failure.code))
                     .font(.dsBodySm.weight(.medium))
                     .foregroundStyle(Color.dsDanger)
-                Text(verbatim: failure.message)
+                Text(verbatim: failure.localizedMessage)
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -398,8 +395,7 @@ struct SyncStatusView: View {
     }
 
     private func uploadCount(_ count: Int, isWorkout: Bool) -> String {
-        let key = isWorkout ? "%lld workouts" : "%lld samples"
-        return String.localizedStringWithFormat(NSLocalizedString(key, comment: "Accepted upload volume by channel"), count)
+        isWorkout ? String(localized: "\(count) workouts") : String(localized: "\(count) samples")
     }
 
     private func statusBadge(_ status: SyncStatus) -> LocalizedStringKey {
@@ -489,7 +485,7 @@ struct SyncRefreshBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let lastLoadedAt {
-                    Text("Last updated \(lastLoadedAt, style: .relative)")
+                    RelativeTimeText(date: lastLoadedAt) { Text("Last updated \($0)") }
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }

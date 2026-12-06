@@ -100,15 +100,16 @@ struct ServerDerivedValuesTests {
         let stats = MetricStatsPresentation(
             summary: MetricDataSummary(last: 12_000, avg: 8_500.4, min: 42.26, max: 12_000),
             unit: "steps")
-        #expect(stats.last == "12000 steps")
-        #expect(stats.avg == "8500 steps")
-        #expect(stats.min == "42.3 steps")
-        #expect(stats.max == "12000 steps")
+        // Grouping and the decimal separator follow the app locale.
+        #expect(stats.last == "\(DisplayFormat.number(12_000)) steps")
+        #expect(stats.avg == "\(DisplayFormat.number(8_500)) steps")
+        #expect(stats.min == "\(DisplayFormat.number(42.3)) steps")
+        #expect(stats.max == stats.last)
         let missing = MetricStatsPresentation(summary: nil, unit: "kg")
         #expect(missing == MetricStatsPresentation(summary: MetricDataSummary(), unit: ""))
         #expect([missing.last, missing.avg, missing.min, missing.max].allSatisfy { $0 == "—" })
         let partial = MetricStatsPresentation(summary: MetricDataSummary(avg: 3.5), unit: "")
-        #expect(partial.avg == "3.5")
+        #expect(partial.avg == DisplayFormat.number(3.5))
         #expect(partial.last == "—")
     }
 

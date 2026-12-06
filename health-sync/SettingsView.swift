@@ -249,7 +249,7 @@ struct SettingsView: View {
                     HStack(alignment: .top, spacing: .dsSpacingSm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color.dsDanger)
-                        Text(error)
+                        Text(verbatim: SyncFailurePresentation.historyMessage(error))
                             .font(.dsBodySm)
                             .foregroundStyle(Color.dsDanger)
                         Spacer(minLength: 0)
@@ -304,7 +304,7 @@ struct SettingsView: View {
                     Text("Last accepted")
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
-                    Text(acceptedAt, style: .relative)
+                    RelativeTimeText(date: acceptedAt)
                         .font(.dsBodySm)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 } else {
@@ -324,8 +324,7 @@ struct SettingsView: View {
     }
 
     private func uploadCount(_ count: Int, isWorkout: Bool) -> String {
-        let key = isWorkout ? "%lld workouts" : "%lld samples"
-        return String.localizedStringWithFormat(NSLocalizedString(key, comment: "Accepted upload volume by channel"), count)
+        isWorkout ? String(localized: "\(count) workouts") : String(localized: "\(count) samples")
     }
 
     @ViewBuilder
@@ -708,7 +707,7 @@ struct SettingsView: View {
                 // sleep-history job can begin.
                 _ = await engine.syncAfterConnectionTest()
             case .failed(let failure):
-                connectionState = .failed(failure.message)
+                connectionState = .failed(failure.localizedMessage)
             }
         }
     }
@@ -987,7 +986,7 @@ struct NotificationPreferencesView: View {
                         : !prefs.apnsPushEnabled
                             ? String(localized: "Off")
                             : prefs.activePushDevicesCount > 0
-                                ? String(localized: "\(prefs.activePushDevicesCount) device(s)")
+                                ? String(localized: "\(prefs.activePushDevicesCount) devices")
                                 : String(localized: "No iOS devices")
                 )
                 Divider().padding(.leading, .dsSpacing)
@@ -1067,7 +1066,7 @@ struct NotificationPreferencesView: View {
                     .font(.dsBody)
                     .foregroundStyle(Color.dsHorizonText)
                 Spacer()
-                Text(verbatim: String(format: "%02d:00", value.wrappedValue))
+                Text(verbatim: DisplayFormat.hour(value.wrappedValue))
                     .font(.dsMono)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
