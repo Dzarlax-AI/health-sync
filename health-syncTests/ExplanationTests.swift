@@ -163,6 +163,68 @@ struct ExplanationTests {
     }
 
     @Test
+    func briefingCarriesEnergyAndSleepScoreKeys() throws {
+        let with = try JSONDecoder().decode(BriefingResponse.self, from: Data(#"""
+        {"date":"2026-12-05",
+         "energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,
+                        "action_verdict":"moderate","verdict_reason":"x","explanation_key":"energy"},
+         "sleep_quality":{"explanation_key":"sleep_score","score_pct":81}}
+        """#.utf8))
+        #expect(with.energyBank?.explanationKey == "energy")
+        #expect(with.energyExplanationKey == "energy")
+        #expect(with.sleepQuality?.explanationKey == "sleep_score")
+        #expect(with.sleepScoreExplanationKey == "sleep_score")
+        #expect(with.sleepQuality?.scorePct == 81)
+        // Only the briefing's own night is explainable.
+        #expect(with.sleepScoreExplanationKey(forNight: "2026-12-05") == "sleep_score")
+        #expect(with.sleepScoreExplanationKey(forNight: "2026-12-04") == nil)
+
+        // Older server: the fields are absent and the entry points hide.
+        let without = try JSONDecoder().decode(BriefingResponse.self, from: Data(#"""
+        {"date":"2026-12-05",
+         "energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,
+                        "action_verdict":"moderate","verdict_reason":"x"}}
+        """#.utf8))
+        #expect(without.energyBank != nil)
+        #expect(without.energyExplanationKey == nil)
+        #expect(without.sleepQuality == nil)
+        #expect(without.sleepScoreExplanationKey == nil)
+        #expect(without.sleepScoreExplanationKey(forNight: "2026-12-05") == nil)
+
+        // Null, blank and a malformed object never fail the briefing.
+        let odd = try JSONDecoder().decode(BriefingResponse.self, from: Data(#"""
+        {"date":"2026-12-05",
+         "energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,
+                        "action_verdict":"moderate","verdict_reason":"x","explanation_key":" "},
+         "sleep_quality":"nope"}
+        """#.utf8))
+        #expect(odd.energyExplanationKey == nil)
+        #expect(odd.sleepScoreExplanationKey == nil)
+        let nulled = try JSONDecoder().decode(BriefingResponse.self,
+            from: Data(#"{"date":"2026-12-05","sleep_quality":{"explanation_key":null}}"#.utf8))
+        #expect(nulled.sleepScoreExplanationKey == nil)
+        #expect(nulled.sleepQuality?.scorePct == nil)
+    }
+
+    @Test
+    func contributionItemLinksOnlyWithKey() throws {
+        let r = try ExplanationFixtures.decode(#"""
+        {"blocks":[{"type":"contributions","items":[
+          {"label":"HRV","text":"+8.4","explanation_key":"hrv"},
+          {"label":"Resting HR","text":"-2.1","explanation_key":"resting_hr"},
+          {"label":"Sleep","text":"+6.0"},
+          {"label":"Blank","text":"0","explanation_key":""},
+          {"label":"Null","text":"0","explanation_key":null}]}]}
+        """#)
+        #expect(r.blocks[0].items.map(\.explanationKey) == ["hrv", "resting_hr", nil, nil, nil])
+        // The row renders in both shapes.
+        _ = ExplanationBlockView(block: r.blocks[0]).body
+        // Rows from older servers decode exactly as before.
+        let legacy = try ExplanationFixtures.decode(ExplanationFixtures.readiness)
+        #expect(legacy.blocks.flatMap(\.items).allSatisfy { $0.explanationKey == nil })
+    }
+
+    @Test
     func barGeometryClampsToScale() {
         #expect(ExplanationBarGeometry.fraction(value: 12.5, scale: 25) == 0.5)
         #expect(ExplanationBarGeometry.fraction(value: -50, scale: 25) == -1)

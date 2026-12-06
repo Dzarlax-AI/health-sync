@@ -70,6 +70,14 @@ struct ExplanationTerm: Decodable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// Entry-point keys are open strings from the server; blank means absent.
+enum ExplanationKey {
+    static func normalized(_ key: String?) -> String? {
+        guard let key, !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return key
+    }
+}
+
 struct ExplanationItem: Decodable, Sendable, Equatable {
     let label: String?
     let text: String
@@ -77,16 +85,23 @@ struct ExplanationItem: Decodable, Sendable, Equatable {
     let value: Double?
     let detail: String?
     let tone: ExplanationTone
+    /// Another explanation this row links to (`hrv`, `resting_hr`, …).
+    /// Missing, null or blank means the row is not a link.
+    let explanationKey: String?
 
-    enum CodingKeys: String, CodingKey { case label, text, value, detail, tone }
+    enum CodingKeys: String, CodingKey {
+        case label, text, value, detail, tone
+        case explanationKey = "explanation_key"
+    }
 
     init(label: String? = nil, text: String = "", value: Double? = nil,
-         detail: String? = nil, tone: ExplanationTone = .neutral) {
+         detail: String? = nil, tone: ExplanationTone = .neutral, explanationKey: String? = nil) {
         self.label = label
         self.text = text
         self.value = value
         self.detail = detail
         self.tone = tone
+        self.explanationKey = ExplanationKey.normalized(explanationKey)
     }
 
     init(from decoder: Decoder) throws {
@@ -98,7 +113,8 @@ struct ExplanationItem: Decodable, Sendable, Equatable {
                   text: (try? c.decodeIfPresent(String.self, forKey: .text)) ?? "",
                   value: try? c.decodeIfPresent(Double.self, forKey: .value),
                   detail: try? c.decodeIfPresent(String.self, forKey: .detail),
-                  tone: ExplanationTone(raw: try? c.decodeIfPresent(String.self, forKey: .tone)))
+                  tone: ExplanationTone(raw: try? c.decodeIfPresent(String.self, forKey: .tone)),
+                  explanationKey: try? c.decodeIfPresent(String.self, forKey: .explanationKey))
     }
 }
 

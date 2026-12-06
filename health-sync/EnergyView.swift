@@ -100,6 +100,9 @@ struct EnergyView: View {
                                 fraction: data.briefing?.energyBank.flatMap { $0.capacity > 0 ? Double($0.current) / Double($0.capacity) : nil },
                                 appearance: appearance)
                         .accessibilityIdentifier("energy-current")
+                    if let key = data.briefing?.energyExplanationKey {
+                        ExplanationWhyButton(key: key, date: data.briefing?.date, subject: String(localized: "Energy"))
+                    }
                 }.domainHero(appearance)
                 if let bank = data.briefing?.energyBank {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0)),
