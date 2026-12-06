@@ -98,6 +98,18 @@ nonisolated struct SleepCandidateCapture: Sendable {
         sourceID.hasPrefix("hk-device-v1-")
     }
 
+    /// Sleep written by Apple Watch and iPhone uses a per-device bundle
+    /// (`com.apple.health.<UUID>`) and carries no HealthKit device identifier.
+    /// Such a bundle already names one device, so it is a verified source.
+    static let firstPartyBundlePrefix = "com.apple.health."
+
+    /// A bundle whose samples may be identified by the bundle alone: one the
+    /// writer lists, or a first-party per-device Apple Health bundle.
+    static func isVerifiedBundle(_ bundle: String, listed: Set<String>) -> Bool {
+        listed.contains(bundle) ||
+            (bundle.hasPrefix(firstPartyBundlePrefix) && bundle.count > firstPartyBundlePrefix.count)
+    }
+
     static func sourceID(bundle: String, device: String?, verifiedBundleOnly: Bool) -> String? {
         guard !bundle.isEmpty else { return nil }
         if let device, !device.isEmpty { return "hk-device-v1-" + digest([bundle, device]) }

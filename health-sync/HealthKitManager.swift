@@ -1205,7 +1205,7 @@ actor HealthKitManager: HealthDataFetching {
         let grouped = Dictionary(grouping: samples, by: { $0.sourceRevision.source.bundleIdentifier })
         let conflictingBundles = Set(grouped.compactMap { bundle, rows in
             let devices = Set(rows.compactMap { $0.device?.localIdentifier }.filter { !$0.isEmpty })
-            return verifiedBundles.contains(bundle) && devices.count > 1 ? bundle : nil
+            return SleepCandidateCapture.isVerifiedBundle(bundle, listed: verifiedBundles) && devices.count > 1 ? bundle : nil
         })
         let intervals = samples.compactMap { sample -> SleepCandidateCapture.Sample? in
             let kind: SleepCandidateStage.Kind
@@ -1221,7 +1221,7 @@ actor HealthKitManager: HealthDataFetching {
             guard sample.startDate < sample.endDate else { return nil }
             let source = sample.sourceRevision.source
             let bundle = source.bundleIdentifier
-            let verifiedBundle = verifiedBundles.contains(bundle)
+            let verifiedBundle = SleepCandidateCapture.isVerifiedBundle(bundle, listed: verifiedBundles)
             let device = verifiedBundle ? nil : sample.device?.localIdentifier
             guard !conflictingBundles.contains(bundle),
                   let sourceID = SleepCandidateCapture.sourceID(bundle: bundle, device: device,
