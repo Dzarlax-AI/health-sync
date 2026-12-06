@@ -919,6 +919,32 @@ private struct DSToggleRow: View {
     }
 }
 
+/// Toggle row whose title and subtitle are server-localized text shown as-is
+/// (never looked up in the strings catalog).
+private struct DSVerbatimToggleRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.dsBody)
+                    .foregroundStyle(Color.dsHorizonText)
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                }
+            }
+        }
+        .toggleStyle(DSSwitchStyle(onColor: .dsAccent, thumbOnColor: .dsAccentForeground))
+        .padding(.horizontal, .dsSpacing)
+        .padding(.vertical, 12)
+    }
+}
+
 /// Custom track colours are needed because iOS applies `.tint` to a native
 /// switch's off-track. Keep the interaction a Button rather than a bare tap
 /// gesture: it preserves an actionable accessibility element and announces
@@ -987,6 +1013,7 @@ struct NotificationPreferencesView: View {
     @State private var daytimeEnabled = false
     @State private var daytimeStartHour = 9
     @State private var daytimeEndHour = 21
+    @State private var ruleModel = DaytimeRuleToggleModel()
 
     var body: some View {
         ScrollView {
@@ -1012,6 +1039,7 @@ struct NotificationPreferencesView: View {
                         channelsCard(prefs)
                         pushCategoriesCard
                         scheduleCard
+                        daytimeRulesCard
                     }
                     .disabled(isSaving)
 
@@ -1020,7 +1048,7 @@ struct NotificationPreferencesView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .buttonStyle(DSPrimaryButtonStyle())
-                    .disabled(isSaving)
+                    .disabled(isSaving || ruleModel.isBusy)
 
                     if let saveNotice {
                         Text(verbatim: saveNotice)
@@ -1111,6 +1139,51 @@ struct NotificationPreferencesView: View {
         .dsCard()
     }
 
+    /// Per-rule daytime toggles. Titles and descriptions come from the server
+    /// verbatim; the card is absent when an older server sends no rules.
+    @ViewBuilder
+    private var daytimeRulesCard: some View {
+        if !ruleModel.rules.isEmpty {
+            VStack(alignment: .leading, spacing: .dsSpacing) {
+                SectionHeader(title: "Daytime update types")
+                VStack(spacing: 0) {
+                    ForEach(Array(ruleModel.rules.enumerated()), id: \.element.id) { index, rule in
+                        if index > 0 { Divider().padding(.leading, .dsSpacing) }
+                        DSVerbatimToggleRow(
+                            title: rule.title,
+                            subtitle: rule.description,
+                            isOn: Binding(
+                                get: { ruleModel.isEnabled(rule.id) },
+                                set: { newValue in
+                                    Task {
+                                        await ruleModel.set(rule.id, enabled: newValue) {
+                                            try await ServerClient.shared.updateNotificationPreferences($0)
+                                        }
+                                    }
+                                }
+                            )
+                        )
+                        .accessibilityIdentifier("daytime-rule-\(rule.id)")
+                    }
+                }
+                Text("Choose which daytime updates you get. They only apply while daytime updates are on.")
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .padding(.horizontal, .dsSpacing)
+                    .padding(.bottom, 12)
+                if let message = ruleModel.errorMessage {
+                    Text(verbatim: message)
+                        .font(.dsBodySm)
+                        .foregroundStyle(Color.dsDangerText)
+                        .padding(.horizontal, .dsSpacing)
+                        .padding(.bottom, 12)
+                }
+            }
+            .dsCard()
+            .disabled(!daytimeEnabled || ruleModel.isBusy)
+        }
+    }
+
     private func hourStepperRow(label: LocalizedStringKey, value: Binding<Int>) -> some View {
         Stepper(value: value, in: 0...23) {
             HStack {
@@ -1129,6 +1202,7 @@ struct NotificationPreferencesView: View {
 
     private func apply(_ loaded: NotificationPreferencesResponse) {
         prefs = loaded
+        ruleModel.load(loaded.daytimeRules)
         pushMorningReport = loaded.pushMorningReport
         pushEveningReport = loaded.pushEveningReport
         pushCheckins = loaded.pushCheckins
@@ -1157,6 +1231,12 @@ struct NotificationPreferencesView: View {
 
     private func save() async {
         guard !isSaving else { return }
+        // Serialized with rule toggles: rejected while a rule update is in
+        // flight, and holds the gate so toggles cannot start mid-save.
+        _ = await ruleModel.runExclusive { await performSave() }
+    }
+
+    private func performSave() async {
         isSaving = true
         saveNotice = nil
         saveIsError = false
