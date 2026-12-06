@@ -47,6 +47,9 @@ nonisolated struct SleepCandidateCapture: Sendable {
     let queryEnd: Date
     let episodes: [Episode]
     let ambiguousSourceCount: Int
+    /// The rejected bundles behind `ambiguousSourceCount`, each with why it
+    /// was rejected, sorted and capped. Shown in hidden diagnostics only.
+    let rejectedSources: [String]
     let observedSourceIDs: Set<String>
     /// Bundle-only source IDs (`hk-source-v1-`) of first-party Apple Health
     /// bundles. Each such bundle names one device, so these sources are
@@ -54,11 +57,15 @@ nonisolated struct SleepCandidateCapture: Sendable {
     let firstPartySourceIDs: Set<String>
     var confirmedDeletedIntervalIDs: Set<String>
 
+    static let maximumRejectedSources = 8
+
     init(queryStart: Date, queryEnd: Date, samples: [Sample], ambiguousSourceCount: Int = 0,
+         rejectedSources: [String] = [],
          confirmedDeletedIntervalIDs: Set<String> = [], firstPartySourceIDs: Set<String> = []) {
         self.queryStart = queryStart
         self.queryEnd = queryEnd
         self.ambiguousSourceCount = ambiguousSourceCount
+        self.rejectedSources = Array(rejectedSources.sorted().prefix(Self.maximumRejectedSources))
         observedSourceIDs = Set(samples.map(\.sourceID))
         self.firstPartySourceIDs = firstPartySourceIDs
         self.confirmedDeletedIntervalIDs = confirmedDeletedIntervalIDs
