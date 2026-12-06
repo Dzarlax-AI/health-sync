@@ -788,6 +788,129 @@ struct SleepCandidateTests {
         #expect(loaded.nights.count == 1)
     }
 
+    @Test func firstPartyAppleHealthNightsAreQueuedRevisedAndWithdrawnUnderTheAutomaticWriter() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let markers = EnrollmentMarkers()
+        let config = config(key: "first-party")
+        let token = SleepCandidateAuthorization.automatic(for: config, now: now)
+        #expect(token.revisionBound && token.observeConfirmedDeletions)
+        let watch = "com.apple.health.3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: watch, device: nil,
+            verifiedBundleOnly: SleepCandidateCapture.isVerifiedBundle(watch, listed: [])))
+        #expect(source.hasPrefix("hk-source-v1-"))
+        #expect(!SleepCandidateCapture.isDeviceBound(source))
+        let floor = SleepCandidateAuthorization.historyFloor
+        let origin = floor.addingTimeInterval(22 * 3600)
+        let core = sample("watch-core", .core, hours: 5, source: source, origin: origin)
+        let deep = sample("watch-deep", .deep, offset: 5, hours: 1, source: source, origin: origin)
+        let bed = sample("watch-in-bed", .inBed, hours: 6, source: source, origin: origin)
+        func read(_ rows: [SleepCandidateCapture.Sample], firstParty: Bool = true) -> SleepCandidateCapture {
+            .init(queryStart: floor.addingTimeInterval(-86_400), queryEnd: floor.addingTimeInterval(4 * 86_400),
+                  samples: rows, firstPartySourceIDs: firstParty ? [source] : [])
+        }
+        let store = SleepCandidateJournal(directory: dir, enroll: markers.check)
+        var clock = floor.addingTimeInterval(4 * 86_400)
+        var pages: [SleepChangePage] = []
+        func page(_ number: UInt8, _ deleted: [String] = []) -> SleepChangePage {
+            .init(anchor: Data([number]), additions: [], deletedIDs: deleted)
+        }
+        func run(_ input: SleepCandidateCapture, _ next: [SleepChangePage]) async throws -> SleepCandidateLedger {
+            pages = next
+            clock = clock.addingTimeInterval(60)
+            let readStart = clock
+            let delivery = SleepCandidateDelivery(journal: SleepCandidateJournal(directory: dir, enroll: markers.check),
+                                                  transport: CandidateTransport(), readChanges: { _, _ in
+                pages.removeFirst()
+            }) { _ in token }
+            await delivery.captureWithDeletionEvidence(input, configuration: config, authorization: token,
+                sampleReadStartedAt: readStart, notBefore: token.notBefore, clock: { clock }) { true }
+            return try store.load(endpoint: config.endpoint, authorization: token)
+        }
+        func sent(_ ledger: SleepCandidateLedger) throws -> [SourcedSleepCandidate] {
+            try ledger.pending.flatMap { try $0.packet.candidates() }
+        }
+
+        var ledger = try await run(read([core, bed]), [page(1)])
+        #expect(ledger.review.incomplete == 0)
+        #expect(ledger.isDeviceBound(source))
+        let first = try #require(try sent(ledger).first)
+        #expect(try sent(ledger).count == 1)
+        #expect(first.sourceID == source)
+        #expect(first.candidate.revision == 1)
+        #expect(first.candidate.coverage?.sourceID == source)
+        #expect(!ledger.activeDeletionIDs(now: clock, readableSources: [source]).isEmpty)
+
+        // A stored first-party night is revised like a device-bound one.
+        ledger = try await run(read([core, deep, bed]), [page(2)])
+        let revision = try #require(try sent(ledger).last)
+        #expect(revision.candidate.id == first.candidate.id)
+        #expect(revision.candidate.revision == 2)
+        #expect(revision.candidate.coverage != nil)
+
+        // Confirmed deletion of every asleep interval withdraws it. The capture
+        // no longer carries the first-party mark: the journal remembers it.
+        ledger = try await run(read([bed], firstParty: false), [page(3, ["watch-core", "watch-deep"]), page(4)])
+        #expect(ledger.nights.count == 1)
+        ledger = try await run(read([bed], firstParty: false), [page(5)])
+        #expect(ledger.nights.isEmpty)
+        let withdrawal = try #require(try sent(ledger).last)
+        #expect(withdrawal.sourceID == source)
+        #expect(withdrawal.candidate.id == first.candidate.id)
+        #expect(withdrawal.candidate.withdrawal != nil)
+        #expect(withdrawal.candidate.revision == 3)
+    }
+
+    @Test func thirdPartyBundleOnlySourcesStayIneligibleWhenRevisionBound() throws {
+        let listed = "example.listed.source"
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: listed, device: nil,
+            verifiedBundleOnly: SleepCandidateCapture.isVerifiedBundle(listed, listed: [listed])))
+        #expect(!SleepCandidateCapture.isFirstPartyBundle(listed))
+        let later = now.addingTimeInterval(2 * 86_400)
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        // A first-party mark only covers bundle-only IDs, never another source.
+        let watch = try #require(SleepCandidateCapture.sourceID(bundle: "com.apple.health.watch", device: nil,
+                                                                verifiedBundleOnly: true))
+        let input = SleepCandidateCapture(queryStart: now.addingTimeInterval(-40 * 86_400),
+            queryEnd: now.addingTimeInterval(40 * 86_400),
+            samples: [sample("ring", .core, hours: 6, source: source)], firstPartySourceIDs: [watch])
+        try ledger.collect(input, revisionBound: true, boundedWithdrawals: true, observedAt: later)
+        #expect(ledger.nights.isEmpty)
+        #expect(ledger.pending.isEmpty)
+        #expect(ledger.review.incomplete == 1)
+        #expect(!ledger.isDeviceBound(source))
+        #expect(ledger.isDeviceBound(watch))
+        // Without a mark from the capture even the first-party ID is not accepted.
+        var unmarked = SleepCandidateLedger(enrollment: UUID())
+        try unmarked.collect(capture([sample("watch", .core, hours: 6, source: watch)]),
+                             revisionBound: true, boundedWithdrawals: true, observedAt: later)
+        #expect(unmarked.nights.isEmpty)
+        #expect(unmarked.review.incomplete == 1)
+    }
+
+    @Test func ledgersWithoutFirstPartySourcesStillDecode() throws {
+        let device = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch",
+                                                                 verifiedBundleOnly: false))
+        let watch = try #require(SleepCandidateCapture.sourceID(bundle: "com.apple.health.watch", device: nil,
+                                                                verifiedBundleOnly: true))
+        var ledger = SleepCandidateLedger(enrollment: UUID())
+        try ledger.collect(capture([sample("core", .core, hours: 6, source: device)]), revisionBound: true,
+                           observedAt: now.addingTimeInterval(2 * 86_400))
+        ledger.noteFirstPartySources([watch, device])
+        #expect(ledger.firstPartySourceIDs == [watch])
+        var object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(ledger)) as? [String: Any])
+        #expect(object["firstPartySourceIDs"] != nil)
+        let roundTrip = try JSONDecoder().decode(SleepCandidateLedger.self,
+                                                 from: JSONSerialization.data(withJSONObject: object))
+        #expect(roundTrip.isDeviceBound(watch))
+        object.removeValue(forKey: "firstPartySourceIDs")
+        let older = try JSONDecoder().decode(SleepCandidateLedger.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(older.firstPartySourceIDs == nil)
+        #expect(!older.isDeviceBound(watch))
+        #expect(older.isDeviceBound(device))
+        #expect(older.nights.count == 1)
+    }
+
     private func sample(_ id: String, _ kind: SleepCandidateStage.Kind, offset: Double = 0, hours: Double,
                         zone: String? = "UTC", source: String = "first", origin: Date? = nil) -> SleepCandidateCapture.Sample {
         let start = (origin ?? now).addingTimeInterval(offset * 3600)

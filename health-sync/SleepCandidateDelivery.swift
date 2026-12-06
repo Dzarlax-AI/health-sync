@@ -58,6 +58,8 @@ final class SleepCandidateDelivery {
 
         do {
             var ledger = try journal.load(endpoint: configuration.endpoint, authorization: authorization)
+            // Known before deletion evidence is matched against stored nights.
+            ledger.noteFirstPartySources(capture.firstPartySourceIDs)
             var captured = capture
             let scope = configuration.fingerprint
             let fresh = SleepDeletionEvidence(fingerprint: scope, now: sampleReadStartedAt)
