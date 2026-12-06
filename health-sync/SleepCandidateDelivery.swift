@@ -108,7 +108,7 @@ final class SleepCandidateDelivery {
                               configuration: SyncConfiguration, authorization: SleepCandidateAuthorization,
                               initial: Bool, notBefore requested: Date?, observedAt: Date = Date()) throws {
         let notBefore = [requested, authorization.notBefore, ledger.historyFloor].compactMap { $0 }.max()
-        try ledger.collect(capture, notBefore: notBefore, revisionBound: authorization.revisionBound,
+        let evictedForReread = try ledger.collect(capture, notBefore: notBefore, revisionBound: authorization.revisionBound,
                            boundedWithdrawals: authorization.revisionBound && authorization.observeConfirmedDeletions,
                            observedAt: observedAt, earlyObservations: authorization.earlyObservations,
                            // The one-time history read may add nights older than the
@@ -120,7 +120,8 @@ final class SleepCandidateDelivery {
         if initial {
             ledger.initialReadAttemptedAt = observedAt
             let nights = ledger.nights
-            ledger.initialReadComplete = capture.episodes.contains { episode in
+            // Nights evicted by the queue bound are derived again by a later read.
+            ledger.initialReadComplete = !evictedForReread && capture.episodes.contains { episode in
                 guard let window = episode.coverage(), capture.contains(window),
                       notBefore.map({ window.start >= $0 }) ?? true else { return false }
                 return nights.contains {

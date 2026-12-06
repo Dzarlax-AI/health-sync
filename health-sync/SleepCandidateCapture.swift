@@ -119,7 +119,8 @@ nonisolated struct SleepCandidateCapture: Sendable {
     }
 
     static func isFirstPartyBundle(_ bundle: String) -> Bool {
-        bundle.hasPrefix(firstPartyBundlePrefix) && bundle.count > firstPartyBundlePrefix.count
+        bundle.hasPrefix(firstPartyBundlePrefix) &&
+            UUID(uuidString: String(bundle.dropFirst(firstPartyBundlePrefix.count))) != nil
     }
 
     static func sourceID(bundle: String, device: String?, verifiedBundleOnly: Bool) -> String? {

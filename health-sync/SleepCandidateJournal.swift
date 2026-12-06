@@ -133,8 +133,27 @@ struct SleepCandidateLedger: Codable {
     /// `hk-source-v1-` ID, so the device-bound property cannot be read from the
     /// ID and is recorded here. Optional: older journals decode without it.
     private(set) var firstPartySourceIDs: Set<String>?
+    /// The source eligibility rules this journal was built under. Version 2
+    /// accepts first-party Apple Health sources. Older journals (nil) could
+    /// mark the history read complete while every Apple night was rejected.
+    private(set) var eligibilityVersion: Int?
+    static let currentEligibilityVersion = 2
 
-    init(enrollment: UUID) { self.enrollment = enrollment }
+    init(enrollment: UUID) {
+        self.enrollment = enrollment
+        eligibilityVersion = Self.currentEligibilityVersion
+    }
+
+    /// A journal built under older eligibility rules repeats the one-time
+    /// history read once, so nights rejected before are read again.
+    /// Returns whether the ledger changed.
+    mutating func upgradeEligibility() -> Bool {
+        guard (eligibilityVersion ?? 0) < Self.currentEligibilityVersion else { return false }
+        initialReadComplete = false
+        initialReadAttemptedAt = nil
+        eligibilityVersion = Self.currentEligibilityVersion
+        return true
+    }
 
     /// Revision-bound coverage, deletion evidence and withdrawals apply only to
     /// sources that name one device.
@@ -168,10 +187,13 @@ struct SleepCandidateLedger: Codable {
     }
 
     // A successful read that omits samples does not establish deletion.
+    /// Returns true when the queue bound evicted new nights so that the
+    /// history read derives them again.
+    @discardableResult
     mutating func collect(_ capture: SleepCandidateCapture, notBefore: Date? = nil,
                           revisionBound: Bool = false, boundedWithdrawals: Bool = false,
                           observedAt: Date = Date(), earlyObservations: Bool = false,
-                          boundedHistory: Bool? = nil) throws {
+                          boundedHistory: Bool? = nil) throws -> Bool {
         noteFirstPartySources(capture.firstPartySourceIDs)
         let floor = observedAt.addingTimeInterval(-SleepDeletionEvidence.retention)
         if boundedWithdrawals {
@@ -372,7 +394,7 @@ struct SleepCandidateLedger: Codable {
         try enqueue(changed.filter(Self.isNewNight))
         try enqueue(changed.filter { !Self.isNewNight($0) })
         try enqueue(observations, early: true)
-        boundPending()
+        return boundPending()
     }
 
     private static func isNewNight(_ input: SourcedSleepCandidate) -> Bool {
@@ -387,8 +409,8 @@ struct SleepCandidateLedger: Codable {
     /// early observations. Revisions are dropped only above a hard bound.
     /// Withdrawals are never dropped: their night has left the journal, so
     /// nothing could regenerate them; they are bounded by the withdrawal proofs.
-    private mutating func boundPending() {
-        guard pending.count > Self.maximumPending else { return }
+    private mutating func boundPending() -> Bool {
+        guard pending.count > Self.maximumPending else { return false }
         var excess = pending.count - Self.maximumPending
         var forgotten: Set<String> = []
         var index = pending.startIndex
@@ -409,13 +431,14 @@ struct SleepCandidateLedger: Codable {
             initialReadComplete = false
         }
         var over = pending.count - Self.maximumRetainedPending
-        guard over > 0 else { return }
+        guard over > 0 else { return !forgotten.isEmpty }
         pending.removeAll { item in
             guard over > 0, let parts = try? item.packet.candidates(),
                   parts.allSatisfy({ $0.candidate.withdrawal == nil }) else { return false }
             over -= 1
             return true
         }
+        return !forgotten.isEmpty
     }
 
     /// The candidate IDs of a packet that holds only first revisions of
@@ -482,9 +505,10 @@ final class SleepCandidateJournal {
         let name = Self.partition(endpoint, authorization.profileID)
         let url = directory.appending(path: name + ".json")
         do {
-            let ledger = try JSONDecoder().decode(SleepCandidateLedger.self, from: Data(contentsOf: url))
+            var ledger = try JSONDecoder().decode(SleepCandidateLedger.self, from: Data(contentsOf: url))
             guard ledger.enrollment == authorization.enrollment,
                   try enroll(name, authorization.enrollment, false) else { throw Failure.requiresReconciliation }
+            if ledger.upgradeEligibility() { try save(ledger, endpoint: endpoint, authorization: authorization) }
             return ledger
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             guard authorization.allowNewJournal else { throw Failure.requiresReconciliation }

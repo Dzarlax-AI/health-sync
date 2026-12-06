@@ -911,6 +911,111 @@ struct SleepCandidateTests {
         #expect(older.nights.count == 1)
     }
 
+    @Test func firstPartyBundlesMustEndInAUUID() {
+        #expect(SleepCandidateCapture.isFirstPartyBundle("com.apple.health.3F2504E0-4F89-11D3-9A0C-0305E82C3301"))
+        #expect(SleepCandidateCapture.isFirstPartyBundle("com.apple.health.3f2504e0-4f89-11d3-9a0c-0305e82c3301"))
+        #expect(!SleepCandidateCapture.isFirstPartyBundle("com.apple.health."))
+        #expect(!SleepCandidateCapture.isFirstPartyBundle("com.apple.health.watch"))
+        #expect(!SleepCandidateCapture.isFirstPartyBundle("com.apple.health.3F2504E0-4F89-11D3-9A0C-0305E82C3301.extra"))
+        #expect(!SleepCandidateCapture.isFirstPartyBundle("com.apple.healthkit.3F2504E0-4F89-11D3-9A0C-0305E82C3301"))
+        #expect(!SleepCandidateCapture.isVerifiedBundle("com.apple.health.watch", listed: []))
+        #expect(SleepCandidateCapture.isVerifiedBundle("com.apple.health.watch", listed: ["com.apple.health.watch"]))
+    }
+
+    @Test func olderJournalsRepeatTheHistoryReadOnceSoAppleNightsAreSent() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let uploader = CandidateTransport()
+        let configuration = config(key: "upgrade")
+        let today = (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        let clock = Date(timeIntervalSince1970: today + 3600)
+        let token = SleepCandidateAuthorization.automatic(for: configuration, now: clock)
+        let delivery = SleepCandidateDelivery(journal: store, transport: uploader) { _ in token }
+        func send() async { await delivery.deliver(configuration: configuration, clock: { clock }, isCurrent: { true }) }
+        let ring = try #require(SleepCandidateCapture.sourceID(bundle: "example.ring", device: "ring", verifiedBundleOnly: false))
+        let bundle = "com.apple.health.3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+        let watch = try #require(SleepCandidateCapture.sourceID(bundle: bundle, device: nil,
+            verifiedBundleOnly: SleepCandidateCapture.isVerifiedBundle(bundle, listed: [])))
+        let ringNight = sample("ring-night", .core, hours: 6, source: ring, origin: clock.addingTimeInterval(-2 * 86_400))
+        // Outside the ordinary 7-day lookback and after the history floor.
+        let watchNight = sample("watch-night", .core, hours: 6, source: watch, origin: clock.addingTimeInterval(-10 * 86_400))
+        #expect(watchNight.stage.start > SleepCandidateAuthorization.historyFloor)
+
+        // Before first-party sources were eligible, one device-bound night
+        // completed the history read while every Apple night was rejected.
+        delivery.capture(.init(queryStart: clock.addingTimeInterval(-30 * 86_400), queryEnd: clock, samples: [ringNight]),
+                         configuration: configuration, authorization: token, initial: true)
+        await send()
+        #expect(uploader.requests.count == 1)
+        let file = dir.appending(path: SleepCandidateJournal.partition(configuration.endpoint, token.profileID) + ".json")
+        var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(object["initialReadComplete"] as? Bool == true)
+        #expect(object["eligibilityVersion"] as? Int == SleepCandidateLedger.currentEligibilityVersion)
+        object.removeValue(forKey: "eligibilityVersion")
+        object.removeValue(forKey: "firstPartySourceIDs")
+        try JSONSerialization.data(withJSONObject: object).write(to: file)
+
+        // Loading the old journal reopens the history read once.
+        #expect(delivery.needsInitialRead(configuration, authorization: token, now: clock))
+        let upgraded = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(upgraded.eligibilityVersion == SleepCandidateLedger.currentEligibilityVersion)
+        #expect(!upgraded.initialReadComplete && upgraded.initialReadAttemptedAt == nil)
+        let history = SleepCandidateCapture(queryStart: clock.addingTimeInterval(-30 * 86_400), queryEnd: clock,
+                                            samples: [ringNight, watchNight], firstPartySourceIDs: [watch])
+        delivery.capture(history, configuration: configuration, authorization: token, initial: true,
+                         notBefore: SleepCandidateAuthorization.historyReadStart(cutoff: clock, floor: token.notBefore))
+        await send()
+        #expect(uploader.requests.count == 2)
+        let sent = try #require(uploader.requests.last).packet.candidates()
+        #expect(sent.map(\.sourceID) == [watch])
+        #expect(sent.first?.candidate.stages.map(\.id) == ["watch-night"])
+        var ledger = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(ledger.pending.isEmpty)
+        #expect(ledger.lastAcceptance?.packetID == uploader.requests.last?.packet.id)
+        #expect(ledger.initialReadComplete)
+        #expect(!delivery.needsInitialRead(configuration, authorization: token, now: clock.addingTimeInterval(2 * 86_400)))
+
+        // The next ordinary sync sends nothing more.
+        let ordinary = SleepCandidateCapture(queryStart: clock.addingTimeInterval(-7 * 86_400), queryEnd: clock,
+                                             samples: [ringNight], firstPartySourceIDs: [])
+        delivery.capture(ordinary, configuration: configuration, authorization: token)
+        await send()
+        #expect(uploader.requests.count == 2)
+        ledger = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(ledger.pending.isEmpty)
+        #expect(ledger.initialReadComplete)
+    }
+
+    @Test func historyReadThatEvictsNightsForARereadStaysIncomplete() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SleepCandidateJournal(directory: dir, enroll: EnrollmentMarkers().check)
+        let configuration = config(key: "evict")
+        let token = authorization()
+        let delivery = SleepCandidateDelivery(journal: store, transport: CandidateTransport()) { _ in token }
+        let source = try #require(SleepCandidateCapture.sourceID(bundle: "example.synthetic.source", device: "watch", verifiedBundleOnly: false))
+        func wide(_ rows: [SleepCandidateCapture.Sample]) -> SleepCandidateCapture {
+            .init(queryStart: now.addingTimeInterval(-40 * 86_400), queryEnd: now.addingTimeInterval(200 * 86_400), samples: rows)
+        }
+        let rows = (0..<(SleepCandidateLedger.maximumPending + 1)).map {
+            sample("night-\($0)", .core, offset: Double($0) * 24, hours: 6, source: source)
+        }
+        for row in rows.dropLast() {
+            delivery.capture(wide([row]), configuration: configuration, authorization: token)
+        }
+        #expect(try store.load(endpoint: configuration.endpoint, authorization: token).pending.count
+                == SleepCandidateLedger.maximumPending)
+        // The history read adds one night; the bound evicts the oldest for a reread.
+        delivery.capture(wide(rows), configuration: configuration, authorization: token, initial: true)
+        let ledger = try store.load(endpoint: configuration.endpoint, authorization: token)
+        #expect(ledger.pending.count == SleepCandidateLedger.maximumPending)
+        #expect(!ledger.nights.contains { $0.input.candidate.stages.map(\.id) == ["night-0"] })
+        #expect(ledger.nights.count == SleepCandidateLedger.maximumPending)
+        #expect(!ledger.initialReadComplete)
+        #expect(ledger.initialReadAttemptedAt != nil)
+    }
+
     private func sample(_ id: String, _ kind: SleepCandidateStage.Kind, offset: Double = 0, hours: Double,
                         zone: String? = "UTC", source: String = "first", origin: Date? = nil) -> SleepCandidateCapture.Sample {
         let start = (origin ?? now).addingTimeInterval(offset * 3600)
