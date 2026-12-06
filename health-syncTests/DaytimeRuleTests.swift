@@ -132,4 +132,108 @@ struct DaytimeRuleTests {
         await model.set("missing", enabled: false) { _ in calls += 1; throw ServerError.missingConfig }
         #expect(calls == 0)
     }
+
+    @Test
+    func overlappingToggleIsRejectedWhileInFlight() async throws {
+        let model = DaytimeRuleToggleModel()
+        model.load([sleepRule, verdictRule])
+        var flipped = sleepRule
+        flipped.enabled = false
+        let reply = try response(rules: [flipped, verdictRule])
+        var release: CheckedContinuation<Void, Never>?
+        var secondCalls = 0
+
+        let first = Task { @MainActor in
+            await model.set("sleep_analysis_update", enabled: false) { _ in
+                await withCheckedContinuation { release = $0 }
+                return reply
+            }
+        }
+        while release == nil { await Task.yield() }
+        #expect(model.isBusy)
+
+        let accepted = await model.set("verdict_change", enabled: false) { _ in
+            secondCalls += 1
+            return reply
+        }
+        #expect(accepted == false)
+        #expect(secondCalls == 0)
+        #expect(model.isEnabled("verdict_change") == true)
+
+        release?.resume()
+        #expect(await first.value == true)
+        #expect(model.isBusy == false)
+    }
+
+    @Test
+    func successAppliesOnlyRequestedRuleButAdoptsServerOrderAndTitles() async throws {
+        let model = DaytimeRuleToggleModel()
+        model.load([sleepRule, verdictRule])
+        // Snapshot is stale for verdict (says off) and reorders/retitles.
+        let staleVerdict = DaytimeRulePreference(
+            id: "verdict_change", title: "Renamed", description: "Verdict desc", enabled: false)
+        var flipped = sleepRule
+        flipped.enabled = false
+        let reply = try response(rules: [staleVerdict, flipped])
+
+        await model.set("sleep_analysis_update", enabled: false) { _ in reply }
+
+        #expect(model.rules.map(\.id) == ["verdict_change", "sleep_analysis_update"])
+        #expect(model.rules.first?.title == "Renamed")
+        #expect(model.isEnabled("verdict_change") == true)
+        #expect(model.isEnabled("sleep_analysis_update") == false)
+    }
+
+    @Test
+    func saveGateIsRejectedWhileRuleInFlightAndBlocksToggles() async throws {
+        let model = DaytimeRuleToggleModel()
+        model.load([sleepRule])
+        var release: CheckedContinuation<Void, Never>?
+        let reply = try response(rules: nil)
+        let toggle = Task { @MainActor in
+            await model.set("sleep_analysis_update", enabled: false) { _ in
+                await withCheckedContinuation { release = $0 }
+                return reply
+            }
+        }
+        while release == nil { await Task.yield() }
+        var ran = false
+        let result: Void? = await model.runExclusive { ran = true }
+        #expect(result == nil)
+        #expect(ran == false)
+        release?.resume()
+        await toggle.value
+
+        // Save holds the gate: a toggle during save is rejected.
+        var rejected = true
+        _ = await model.runExclusive {
+            rejected = await model.set("sleep_analysis_update", enabled: true) { _ in reply } == false
+        }
+        #expect(rejected)
+        #expect(model.isEnabled("sleep_analysis_update") == false)
+    }
+
+    @Test
+    func requestConfigurationSnapshotRejectsChangedServer() throws {
+        func cfg(_ host: String, _ key: String) -> ServerClient.ClientConfiguration {
+            let base = URL(string: "https://\(host)")!
+            return ServerClient.ClientConfiguration(
+                base: base, key: key,
+                fingerprint: UserDefaultsSyncConfiguration.fingerprint(endpoint: base, apiKey: key))
+        }
+        let original = cfg("a.example", "k1")
+        // Unchanged: the captured snapshot is used.
+        let same = try ServerClient.resolveRequestConfiguration(captured: original, current: { cfg("a.example", "k1") })
+        #expect(same.base == original.base)
+        // Server URL or key changed meanwhile: abort, never send to the new server.
+        #expect(throws: ServerError.self) {
+            try ServerClient.resolveRequestConfiguration(captured: original, current: { cfg("b.example", "k1") })
+        }
+        #expect(throws: ServerError.self) {
+            try ServerClient.resolveRequestConfiguration(captured: original, current: { cfg("a.example", "k2") })
+        }
+        // No snapshot: live configuration.
+        let live = try ServerClient.resolveRequestConfiguration(captured: nil, current: { cfg("b.example", "k1") })
+        #expect(live.base.host == "b.example")
+    }
 }

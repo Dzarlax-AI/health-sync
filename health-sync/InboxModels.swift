@@ -381,6 +381,11 @@ struct NotificationPreferencesRequest: Encodable, Equatable, Sendable {
 /// Optimistic per-rule toggle state for the daytime rules section. Each flip
 /// is applied locally, sent as a single-id partial map and rolled back if the
 /// server rejects it.
+///
+/// All preference mutations (a rule toggle or the page-level save) go through
+/// one single-flight gate: while one is in flight `isBusy` is true, the UI
+/// disables the rows and the Save button, and overlapping calls are rejected.
+/// That removes response-ordering problems between concurrent updates.
 @MainActor @Observable
 final class DaytimeRuleToggleModel {
     typealias Update = (NotificationPreferencesRequest) async throws -> NotificationPreferencesResponse
@@ -388,6 +393,7 @@ final class DaytimeRuleToggleModel {
     private(set) var rules: [DaytimeRulePreference] = []
     private(set) var pending: Set<String> = []
     private(set) var errorMessage: String?
+    private(set) var isBusy = false
 
     func load(_ rules: [DaytimeRulePreference]?) {
         self.rules = rules ?? []
@@ -398,32 +404,53 @@ final class DaytimeRuleToggleModel {
         rules.first { $0.id == id }?.enabled ?? false
     }
 
-    func set(_ id: String, enabled: Bool, using update: Update) async {
-        guard let index = rules.firstIndex(where: { $0.id == id }),
-              rules[index].enabled != enabled else { return }
-        let previous = rules[index].enabled
-        rules[index].enabled = enabled
-        pending.insert(id)
-        errorMessage = nil
-        defer { pending.remove(id) }
-        do {
-            let updated = try await update(NotificationPreferencesRequest(daytimeRules: [id: enabled]))
-            if let serverRules = updated.daytimeRules {
-                // Keep the optimistic value of other toggles still in flight.
-                let inFlight = pending.subtracting([id])
-                let local = Dictionary(rules.map { ($0.id, $0.enabled) }, uniquingKeysWith: { first, _ in first })
-                rules = serverRules.map { rule in
-                    var rule = rule
-                    if inFlight.contains(rule.id), let value = local[rule.id] { rule.enabled = value }
-                    return rule
+    /// Runs `body` only if no other preference mutation is in flight.
+    /// Returns nil (without running) when the gate is taken.
+    func runExclusive<T>(_ body: () async -> T) async -> T? {
+        guard !isBusy else { return nil }
+        isBusy = true
+        defer { isBusy = false }
+        return await body()
+    }
+
+    /// Returns false when the call was rejected (another update is in flight,
+    /// unknown rule, or no change).
+    @discardableResult
+    func set(_ id: String, enabled: Bool, using update: Update) async -> Bool {
+        guard !isBusy,
+              let index = rules.firstIndex(where: { $0.id == id }),
+              rules[index].enabled != enabled else { return false }
+        _ = await runExclusive {
+            let previous = rules[index].enabled
+            rules[index].enabled = enabled
+            pending.insert(id)
+            errorMessage = nil
+            defer { pending.remove(id) }
+            do {
+                let updated = try await update(NotificationPreferencesRequest(daytimeRules: [id: enabled]))
+                if let serverRules = updated.daytimeRules {
+                    // Adopt server order/titles, but only the requested rule's
+                    // value from this snapshot; other rules keep their
+                    // confirmed local value.
+                    let local = Dictionary(rules.map { ($0.id, $0.enabled) }, uniquingKeysWith: { first, _ in first })
+                    rules = serverRules.map { rule in
+                        var rule = rule
+                        if rule.id == id {
+                            rule.enabled = enabled
+                        } else if let value = local[rule.id] {
+                            rule.enabled = value
+                        }
+                        return rule
+                    }
                 }
+            } catch {
+                if let index = rules.firstIndex(where: { $0.id == id }) {
+                    rules[index].enabled = previous
+                }
+                errorMessage = error.localizedDescription
             }
-        } catch {
-            if let index = rules.firstIndex(where: { $0.id == id }) {
-                rules[index].enabled = previous
-            }
-            errorMessage = error.localizedDescription
         }
+        return true
     }
 }
 

@@ -69,10 +69,24 @@ final class ServerClient {
     private var cachedLangFingerprint: String?
     private let healthInboxContractHeader = "X-Health-Inbox-Contract"
 
-    private struct ClientConfiguration: Sendable, Equatable {
+    struct ClientConfiguration: Sendable, Equatable {
         let base: URL
         let key: String
         let fingerprint: String
+    }
+
+    /// Picks the configuration a request is sent with. A snapshot captured
+    /// before an unrelated await (e.g. the server-language fetch) is honoured
+    /// only if the live configuration still matches it; otherwise the request
+    /// is aborted instead of going to a different server.
+    static func resolveRequestConfiguration(
+        captured: ClientConfiguration?,
+        current: () throws -> ClientConfiguration
+    ) throws -> ClientConfiguration {
+        let live = try current()
+        guard let captured else { return live }
+        guard captured.fingerprint == live.fingerprint else { throw ServerError.configurationChanged }
+        return captured
     }
 
     init() {
@@ -170,13 +184,13 @@ final class ServerClient {
         try await send(type, method: "POST", path: path, body: body, inboxContract: inboxContract)
     }
 
-    private func put<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> T {
-        try await send(type, method: "PUT", path: path, body: body, query: query, inboxContract: inboxContract)
+    private func put<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false, configuration: ClientConfiguration? = nil) async throws -> T {
+        try await send(type, method: "PUT", path: path, body: body, query: query, inboxContract: inboxContract, configuration: configuration)
     }
 
-    private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> T {
+    private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false, configuration: ClientConfiguration? = nil) async throws -> T {
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
-        let requestConfiguration = try config()
+        let requestConfiguration = try Self.resolveRequestConfiguration(captured: configuration, current: config)
         var req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -571,9 +585,12 @@ final class ServerClient {
     }
 
     func updateNotificationPreferences(_ body: NotificationPreferencesRequest) async throws -> NotificationPreferencesResponse {
+        // Snapshot the configuration before awaiting the language fetch so a
+        // server/key change meanwhile cannot redirect this write.
+        let snapshot = try config()
         let lang = await serverLang()
         return try await put(NotificationPreferencesResponse.self, path: "/api/notifications/preferences", body: body,
-                             query: [URLQueryItem(name: "lang", value: lang)])
+                             query: [URLQueryItem(name: "lang", value: lang)], configuration: snapshot)
     }
 
     /// Registers an APNs device binding against an explicit (endpoint, apiKey)

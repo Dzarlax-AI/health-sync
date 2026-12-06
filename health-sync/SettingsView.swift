@@ -1048,7 +1048,7 @@ struct NotificationPreferencesView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .buttonStyle(DSPrimaryButtonStyle())
-                    .disabled(isSaving)
+                    .disabled(isSaving || ruleModel.isBusy)
 
                     if let saveNotice {
                         Text(verbatim: saveNotice)
@@ -1180,7 +1180,7 @@ struct NotificationPreferencesView: View {
                 }
             }
             .dsCard()
-            .disabled(!daytimeEnabled)
+            .disabled(!daytimeEnabled || ruleModel.isBusy)
         }
     }
 
@@ -1231,6 +1231,12 @@ struct NotificationPreferencesView: View {
 
     private func save() async {
         guard !isSaving else { return }
+        // Serialized with rule toggles: rejected while a rule update is in
+        // flight, and holds the gate so toggles cannot start mid-save.
+        _ = await ruleModel.runExclusive { await performSave() }
+    }
+
+    private func performSave() async {
         isSaving = true
         saveNotice = nil
         saveIsError = false
