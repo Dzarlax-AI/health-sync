@@ -43,6 +43,11 @@ final class ScreenFixturesUITests: XCTestCase {
         XCTAssertTrue(equationTerms.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(equationTerms.containing(NSPredicate(format: "label CONTAINS %@", "Tonight's gap")).firstMatch.exists)
         capture("Explanation sheet expanded", app)
+        let link = app.buttons["explanation-link-hrv"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["explanation-page-hrv"].firstMatch.waitForExistence(timeout: 5))
+        capture("Explanation linked page", app)
     }
 
     @MainActor

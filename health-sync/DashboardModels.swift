@@ -34,6 +34,8 @@ struct BriefingResponse: Decodable, Sendable {
     let sleep: SleepAnalysis?
     let metricCards: [MetricCard]?
     let energyBank: EnergyBank?
+    /// Optional; carries the "Why?" key for the sleep score.
+    let sleepQuality: SleepQuality?
 
     /// Planned: Gemini-generated narrative. Currently absent from API
     /// (server change required); decoded as nil until backend exposes it.
@@ -58,6 +60,7 @@ struct BriefingResponse: Decodable, Sendable {
         case correlation, insights, alerts, sleep
         case metricCards = "metric_cards"
         case energyBank = "energy_bank"
+        case sleepQuality = "sleep_quality"
         case aiInsight = "ai_insight"
     }
 }
@@ -102,6 +105,27 @@ struct HeadlineMetricDelta: Decodable, Sendable {
     }
 }
 
+/// `sleep_quality` of the briefing. Only the explanation entry point is read;
+/// a malformed object decodes to nil key rather than failing the briefing.
+struct SleepQuality: Decodable, Sendable {
+    let explanationKey: String?
+
+    enum CodingKeys: String, CodingKey { case explanationKey = "explanation_key" }
+
+    init(explanationKey: String? = nil) { self.explanationKey = explanationKey }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        self.init(explanationKey: ExplanationKey.normalized(try? c?.decodeIfPresent(String.self, forKey: .explanationKey)))
+    }
+}
+
+extension BriefingResponse {
+    /// "Why?" keys; nil hides the entry point (older servers).
+    var energyExplanationKey: String? { ExplanationKey.normalized(energyBank?.explanationKey) }
+    var sleepScoreExplanationKey: String? { ExplanationKey.normalized(sleepQuality?.explanationKey) }
+}
+
 struct EnergyBank: Decodable, Sendable {
     let capacity: Int
     let current: Int
@@ -127,9 +151,12 @@ struct EnergyBank: Decodable, Sendable {
     /// surface via the Today card's imputed banner instead — chip
     /// renderer filters them out.
     let flagDetails: [FlagDetail]?
+    /// Optional "Why?" key (`energy`); absent on older servers.
+    let explanationKey: String?
 
     enum CodingKeys: String, CodingKey {
         case capacity, current, strain, stress, components
+        case explanationKey = "explanation_key"
         case drainSoFar    = "drain_so_far"
         case actionVerdict = "action_verdict"
         case verdictLabel  = "verdict_label"

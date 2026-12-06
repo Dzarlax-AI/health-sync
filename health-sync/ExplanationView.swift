@@ -34,6 +34,11 @@ enum ExplanationBarGeometry {
     }
 }
 
+private extension EnvironmentValues {
+    /// Date of the explanation being shown, passed on to linked explanations.
+    @Entry var explanationDate: String? = nil
+}
+
 struct ExplanationBlocksView: View {
     let blocks: [ExplanationBlock]
 
@@ -176,29 +181,52 @@ private struct ExplanationEquationView: View {
 private struct ExplanationContributionsView: View {
     let items: [ExplanationItem]
     let scale: Double?
+    @Environment(\.explanationDate) private var date
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        if let label = item.label, !label.isEmpty {
-                            Text(verbatim: label).font(.dsBodySm.weight(.medium)).foregroundStyle(Color.dsText)
+                if let key = item.explanationKey {
+                    NavigationLink {
+                        ExplanationPage(key: key, date: date)
+                    } label: {
+                        HStack(alignment: .center, spacing: .dsSpacingSm) {
+                            row(item)
+                            Image(systemName: "chevron.right")
+                                .font(.dsCaption.weight(.semibold))
+                                .foregroundStyle(Color.dsTextSecondary)
+                                .accessibilityHidden(true)
                         }
-                        Spacer(minLength: .dsSpacingSm)
-                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.textColor)
+                        .contentShape(Rectangle())
                     }
-                    if item.value != nil {
-                        SignedBar(fraction: ExplanationBarGeometry.fraction(value: item.value, scale: scale),
-                                  color: item.tone.color)
-                    }
-                    if let detail = item.detail, !detail.isEmpty {
-                        Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("Shows the explanation"))
+                    .accessibilityIdentifier("explanation-link-\(key)")
+                } else {
+                    row(item)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
+    }
+
+    private func row(_ item: ExplanationItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                if let label = item.label, !label.isEmpty {
+                    Text(verbatim: label).font(.dsBodySm.weight(.medium)).foregroundStyle(Color.dsText)
+                }
+                Spacer(minLength: .dsSpacingSm)
+                Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.textColor)
+            }
+            if item.value != nil {
+                SignedBar(fraction: ExplanationBarGeometry.fraction(value: item.value, scale: scale),
+                          color: item.tone.color)
+            }
+            if let detail = item.detail, !detail.isEmpty {
+                Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -357,8 +385,9 @@ final class ExplanationLoader {
     }
 }
 
-struct ExplanationSheet: View {
-    @Environment(\.dismiss) private var dismiss
+/// Loading, error and loaded states of one explanation; shared by the sheet
+/// and by pushed (linked) explanations.
+struct ExplanationContent: View {
     @State private var loader: ExplanationLoader
 
     init(key: String, date: String? = nil) {
@@ -366,38 +395,30 @@ struct ExplanationSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: .dsSpacingLg) {
-                    switch loader.phase {
-                    case .loading:
-                        ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity).padding(.top, 60)
-                    case .failed:
-                        VStack(spacing: .dsSpacing) {
-                            Text("Couldn't load the explanation.")
-                                .font(.dsBodySm)
-                                .foregroundStyle(Color.dsTextSecondary)
-                            Button("Try again") { Task { await loader.load() } }
-                        }
-                        .frame(maxWidth: .infinity).padding(.top, 60)
-                    case .loaded(let response):
-                        header(response)
-                        ExplanationBlocksView(blocks: response.blocks)
+        ScrollView {
+            VStack(alignment: .leading, spacing: .dsSpacingLg) {
+                switch loader.phase {
+                case .loading:
+                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity).padding(.top, 60)
+                case .failed:
+                    VStack(spacing: .dsSpacing) {
+                        Text("Couldn't load the explanation.")
+                            .font(.dsBodySm)
+                            .foregroundStyle(Color.dsTextSecondary)
+                        Button("Try again") { Task { await loader.load() } }
                     }
-                }
-                .padding(.dsSpacing)
-            }
-            .background(Color.dsBackground)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    .frame(maxWidth: .infinity).padding(.top, 60)
+                case .loaded(let response):
+                    header(response)
+                    ExplanationBlocksView(blocks: response.blocks)
                 }
             }
+            .padding(.dsSpacing)
         }
+        .environment(\.explanationDate, loader.date)
+        .background(Color.dsBackground)
+        .navigationBarTitleDisplayMode(.inline)
         .task { await loader.load() }
-        .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("explanation-sheet")
     }
 
     @ViewBuilder
@@ -417,12 +438,49 @@ struct ExplanationSheet: View {
     }
 }
 
+/// A linked explanation pushed inside the sheet's navigation stack.
+struct ExplanationPage: View {
+    let key: String
+    var date: String?
+
+    var body: some View {
+        ExplanationContent(key: key, date: date)
+            .accessibilityIdentifier("explanation-page-\(key)")
+    }
+}
+
+struct ExplanationSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let key: String
+    var date: String?
+
+    init(key: String, date: String? = nil) {
+        self.key = key
+        self.date = date
+    }
+
+    var body: some View {
+        NavigationStack {
+            ExplanationContent(key: key, date: date)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("explanation-sheet")
+    }
+}
+
 // MARK: - Entry points
 
 /// "Why?" button opening the explanation sheet for a server-announced key.
 struct ExplanationWhyButton: View {
     let key: String
     var date: String?
+    /// Names what is explained, for VoiceOver ("Why? Energy").
+    var subject: String?
     @State private var isPresented = false
 
     var body: some View {
@@ -438,33 +496,48 @@ struct ExplanationWhyButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(subject.map { "\(String(localized: "Why?")) \($0)" } ?? String(localized: "Why?"))
         .accessibilityIdentifier("explanation-why-\(key)")
         .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date) }
     }
 }
 
 /// Sleep entry point: asks the comparison endpoint whether the night is
-/// explainable and only then shows "Why?".
+/// explainable, and the briefing whether the sleep score is, and only then
+/// shows "Why?".
 struct SleepExplanationEntry: View {
     let date: String
     @State private var key: String?
+    @State private var scoreKey: String?
 
     var body: some View {
         // A stack, not a Group: an empty Group has no lifecycle of its own,
         // so the `.task` below would never run and "Why?" never appeared.
         VStack(spacing: 0) {
-            if let key, !key.isEmpty {
+            if key != nil || scoreKey != nil {
                 HStack {
+                    if let scoreKey {
+                        Text("Sleep score")
+                            .font(.dsBodySm.weight(.semibold))
+                            .foregroundStyle(Color.dsHorizonText)
+                        ExplanationWhyButton(key: scoreKey, date: date, subject: String(localized: "Sleep score"))
+                    }
                     Spacer(minLength: 0)
-                    ExplanationWhyButton(key: key, date: date)
+                    if let key {
+                        ExplanationWhyButton(key: key, date: date)
+                    }
                 }
             }
         }
         .task(id: date) {
             key = nil
-            let response = try? await ServerClient.shared.sleepComparison(date: date)
+            scoreKey = nil
+            async let comparison = try? await ServerClient.shared.sleepComparison(date: date)
+            async let briefing = try? await ServerClient.shared.healthBriefing()
+            let (cmp, brief) = await (comparison, briefing)
             guard !Task.isCancelled else { return }
-            key = response?.explanationKey
+            key = cmp?.explanationKey
+            scoreKey = brief?.sleepScoreExplanationKey
         }
     }
 }

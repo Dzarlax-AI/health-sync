@@ -168,7 +168,7 @@ struct UIStatesContentTests {
     @Test func explanationFixtureDecodesBlocks() throws {
         let response = try ExplanationScreenFixtures.explanation(key: ExplanationScreenFixtures.sleepKey, date: nil)
         #expect(response.title == "Fixture sleep duration")
-        #expect(response.blocks.map(\.kind) == [.summary, .equation, .changes, .facts, .notes])
+        #expect(response.blocks.map(\.kind) == [.summary, .equation, .contributions, .changes, .facts, .notes])
         #expect(response.blocks.filter(\.isTechnical).count == 1)
         #expect(ExplanationScreenFixtures.comparison().explanationKey == ExplanationScreenFixtures.sleepKey)
     }

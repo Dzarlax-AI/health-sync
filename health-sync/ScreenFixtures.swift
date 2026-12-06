@@ -83,6 +83,9 @@ enum ExplanationScreenFixtures {
          "blocks":[
           {"type":"summary","level":1,"tone":"positive","text":"You slept a bit longer than usual.","action":"Keep your usual bedtime tonight."},
           {"type":"equation","level":3,"terms":[{"label":"Usual","text":"6 h 40 min"},{"label":"Tonight's gap","text":"+25 min","tone":"positive"},{"label":"Result","text":"7 h 05 min","result":true}]},
+          {"type":"contributions","level":2,"title":"What shaped it","scale":30,"items":[
+            {"label":"Usual sleep","text":"+25 min","value":25,"tone":"positive","explanation_key":"hrv"},
+            {"label":"Bedtime","text":"On time","tone":"neutral"}]},
           {"type":"changes","level":2,"items":[{"label":"Compared with usual","text":"+25 min","value":25,"tone":"positive"}]},
           {"type":"facts","items":[
             {"label":"Sleep","text":"7 h 05 min"},

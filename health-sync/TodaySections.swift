@@ -114,6 +114,28 @@ struct TodayHeroBlock: View {
                 .frame(width: contentWidth, alignment: .center)
             }
 
+            if let key = briefing.energyExplanationKey {
+                HStack(spacing: .dsSpacingSm) {
+                    if let energy = briefing.energyBank {
+                        Text("Energy \(energy.current)")
+                            .font(.dsBodySm.weight(.semibold))
+                            .foregroundStyle(Color.dsHorizonText)
+                    }
+                    ExplanationWhyButton(key: key, date: briefing.date, subject: String(localized: "Energy"))
+                }
+                .frame(width: contentWidth, alignment: .center)
+            }
+
+            if let key = briefing.sleepScoreExplanationKey {
+                HStack(spacing: .dsSpacingSm) {
+                    Text("Sleep score")
+                        .font(.dsBodySm.weight(.semibold))
+                        .foregroundStyle(Color.dsHorizonText)
+                    ExplanationWhyButton(key: key, date: briefing.date, subject: String(localized: "Sleep score"))
+                }
+                .frame(width: contentWidth, alignment: .center)
+            }
+
             if let todayInsights {
                 InsightPairView(snapshot: todayInsights, stale: insightsStale)
                     .id("\(insightsIdentity?.uuidString ?? "")-\(todayInsights.date)-overall")
