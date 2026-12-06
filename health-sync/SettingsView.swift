@@ -3,6 +3,7 @@ import UserNotifications
 
 struct SettingsView: View {
     var connectionRequest: UUID? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("health-sync.config-revision") private var configRevision = 0
     @AppStorage("backgroundSync") private var backgroundSync = true
@@ -56,6 +57,7 @@ struct SettingsView: View {
                 .padding(.bottom, .dsTabBarClearance)
             }
             .scrollDismissesKeyboard(.immediately)
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .background(Color.dsHorizonBackground)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
@@ -138,9 +140,17 @@ struct SettingsView: View {
 
     private func informationRow(_ title: LocalizedStringKey, systemImage: String) -> some View {
         HStack(spacing: .dsSpacing) {
-            Label(title, systemImage: systemImage)
-                .font(.dsBody)
-                .foregroundStyle(Color.dsHorizonText)
+            // The leading glyph is dropped at accessibility sizes so the
+            // title keeps the row width instead of breaking per syllable.
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Text(title)
+                } else {
+                    Label(title, systemImage: systemImage)
+                }
+            }
+            .font(.dsBody)
+            .foregroundStyle(Color.dsHorizonText)
             Spacer(minLength: .dsSpacingSm)
             Image(systemName: "chevron.right")
                 .font(.dsCaption.weight(.semibold))
@@ -192,26 +202,29 @@ struct SettingsView: View {
 
     private func accountRow(label: LocalizedStringKey, value: String, trailing: String?) -> some View {
         let visibleTrailing = trailing == value ? nil : trailing
-        return HStack(spacing: .dsSpacing) {
+        return DSAdaptiveRow {
             Text(label)
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-            Spacer()
-            Text(value)
-                .font(.dsMono)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-            if let trailing = visibleTrailing {
-                Text(trailing)
-                    .font(.dsCaption.weight(.medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.dsAccent.opacity(0.10))
-                    .foregroundStyle(Color.dsAccent)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+        } trailing: {
+            HStack(spacing: .dsSpacing) {
+                Text(value)
+                    .font(.dsMono)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                if let trailing = visibleTrailing {
+                    Text(trailing)
+                        .font(.dsCaption.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.dsAccent.opacity(0.10))
+                        .foregroundStyle(Color.dsAccent)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                }
             }
         }
         .padding(.horizontal, .dsSpacing)
         .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 
     private func loadAccount(expectedProbeID: UUID? = nil) async {
@@ -232,13 +245,14 @@ struct SettingsView: View {
             SectionHeader(title: "HealthKit upload")
 
             VStack(alignment: .leading, spacing: .dsSpacing) {
-                HStack(alignment: .top, spacing: .dsSpacing) {
+                DSAdaptiveRow(alignment: .top) {
                     Text("Upload status")
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
-                    Spacer(minLength: 0)
+                } trailing: {
                     syncStatusBadge
                 }
+                .accessibilityElement(children: .combine)
 
                 channelReceiptRow(title: "Metrics", channel: visibleSyncState.metrics, isWorkout: false)
                 channelReceiptRow(title: "Workouts", channel: visibleSyncState.workouts, isWorkout: true)
@@ -249,9 +263,10 @@ struct SettingsView: View {
                     HStack(alignment: .top, spacing: .dsSpacingSm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color.dsDanger)
+                            .accessibilityHidden(true)
                         Text(verbatim: SyncFailurePresentation.historyMessage(error))
                             .font(.dsBodySm)
-                            .foregroundStyle(Color.dsDanger)
+                            .foregroundStyle(Color.dsDangerText)
                         Spacer(minLength: 0)
                     }
                 }
@@ -267,14 +282,16 @@ struct SettingsView: View {
                 HStack(spacing: .dsSpacing) {
                     Image(systemName: "clock.arrow.circlepath")
                         .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .frame(width: 20)
+                        .frame(minWidth: 20)
+                        .accessibilityHidden(true)
                     Text("Recent activity & re-sync")
                         .font(.dsBody)
                         .foregroundStyle(Color.dsHorizonText)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.dsCaption.weight(.semibold))
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, .dsSpacing)
                 .padding(.vertical, 14)
@@ -295,7 +312,7 @@ struct SettingsView: View {
     private func channelReceiptRow(title: LocalizedStringKey,
                                    channel: SyncChannelSnapshot,
                                    isWorkout: Bool) -> some View {
-        HStack(alignment: .top, spacing: .dsSpacingSm) {
+        DSAdaptiveRow(alignment: .top, spacing: .dsSpacingSm) {
             VStack(alignment: .leading, spacing: .dsSpacingXs) {
                 Text(title)
                     .font(.dsBodySm.weight(.medium))
@@ -313,7 +330,7 @@ struct SettingsView: View {
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
-            Spacer(minLength: 0)
+        } trailing: {
             if channel.acceptedCount > 0 {
                 Text(uploadCount(channel.acceptedCount, isWorkout: isWorkout))
                     .font(.dsCaption)
@@ -382,21 +399,28 @@ struct SettingsView: View {
             SectionHeader(title: "Server connection")
 
             VStack(alignment: .leading, spacing: .dsSpacing) {
-                HStack(alignment: .top, spacing: .dsSpacing) {
-                    Image(systemName: "server.rack")
-                        .foregroundStyle(Color.dsAccent)
-                        .frame(width: 22)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(serverSummaryTitle)
-                            .font(.dsBody)
-                            .foregroundStyle(Color.dsHorizonText)
-                        Text(serverSummarySubtitle)
-                            .font(.dsCaption)
-                            .foregroundStyle(Color.dsHorizonTextSecondary)
-                            .lineLimit(2)
+                // At accessibility sizes the badge moves below the summary,
+                // so the title and host are not squeezed into a narrow column.
+                DSAdaptiveRow(alignment: .top) {
+                    HStack(alignment: .top, spacing: .dsSpacing) {
+                        Image(systemName: "server.rack")
+                            .foregroundStyle(Color.dsAccent)
+                            .frame(minWidth: 22)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(serverSummaryTitle)
+                                .font(.dsBody)
+                                .foregroundStyle(Color.dsHorizonText)
+                                .accessibilityIdentifier("settings-server-summary")
+                            Text(serverSummarySubtitle)
+                                .font(.dsCaption)
+                                .foregroundStyle(Color.dsHorizonTextSecondary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        }
                     }
-                    Spacer(minLength: 0)
+                } trailing: {
                     connectionBadge
+                        .accessibilityIdentifier("settings-connection-badge")
                 }
 
                 Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
@@ -525,7 +549,7 @@ struct SettingsView: View {
                     case .untrustedRelayURL:
                         Text("Untrusted push relay configuration on this server.")
                             .font(.dsCaption)
-                            .foregroundStyle(Color.dsDanger)
+                            .foregroundStyle(Color.dsDangerText)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, .dsSpacing)
@@ -548,14 +572,16 @@ struct SettingsView: View {
                         HStack(spacing: .dsSpacing) {
                             Image(systemName: "bell.badge")
                                 .foregroundStyle(Color.dsHorizonTextSecondary)
-                                .frame(width: 20)
+                                .frame(minWidth: 20)
+                                .accessibilityHidden(true)
                             Text("Notification preferences")
                                 .font(.dsBody)
                                 .foregroundStyle(Color.dsHorizonText)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .foregroundStyle(Color.dsHorizonTextSecondary)
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.dsCaption.weight(.semibold))
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, .dsSpacing)
                         .padding(.vertical, 14)
@@ -644,7 +670,7 @@ struct SettingsView: View {
                 DSStatusBadge(text: "Missing", status: .warn)
             }
         case .testing:
-            ProgressView().scaleEffect(0.8)
+            ProgressView().accessibilityLabel("Loading").scaleEffect(0.8)
         case .ok:
             DSStatusBadge(text: "Connected", status: .good)
         case .failed(let msg):
@@ -749,6 +775,7 @@ struct SectionHeader: View {
         Text(title)
             .font(.dsSubhead)
             .foregroundStyle(Color.dsHorizonText)
+            .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, .dsSpacing)
             .padding(.top, .dsSpacing)
     }
@@ -764,10 +791,13 @@ private struct DSTextField: View {
             Text(label)
                 .font(.dsCaption)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
-            TextField(placeholder, text: $text)
+                .accessibilityHidden(true)
+            // The visible caption is the field's label; the placeholder is
+            // only a prompt, so VoiceOver no longer reads it as the name.
+            TextField(text: $text, prompt: Text(placeholder)) { Text(label) }
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-                .accessibilityIdentifier("server-url-field")
+                .accessibilityLabel(Text(label))
         }
         .padding(.horizontal, .dsSpacing)
         .padding(.vertical, .dsSpacingSm)
@@ -784,10 +814,11 @@ private struct DSSecureField: View {
             Text(label)
                 .font(.dsCaption)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
-            SecureField(placeholder, text: $text)
+                .accessibilityHidden(true)
+            SecureField(text: $text, prompt: Text(placeholder)) { Text(label) }
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-                .accessibilityIdentifier("server-api-key-field")
+                .accessibilityLabel(Text(label))
         }
         .padding(.horizontal, .dsSpacing)
         .padding(.vertical, .dsSpacingSm)
@@ -800,15 +831,20 @@ private struct DSPickerRow: View {
     let options: [(Int, LocalizedStringKey)]
 
     var body: some View {
-        HStack {
+        DSAdaptiveRow {
             Text(label)
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-            Spacer()
-            Picker("", selection: $selection) {
+                .accessibilityHidden(true)
+        } trailing: {
+            // The visible caption is drawn separately; the hidden label
+            // still names the control for VoiceOver.
+            Picker(selection: $selection) {
                 ForEach(options, id: \.0) { value, title in
                     Text(title).tag(value)
                 }
+            } label: {
+                Text(label)
             }
             .labelsHidden()
         }
@@ -868,8 +904,9 @@ private struct DSSwitchStyle: ToggleStyle {
                     Capsule()
                         .fill(configuration.isOn ? onColor : Color.dsSurface3)
                         .overlay(
+                            // The off track needs 3:1 against the card.
                             Capsule().strokeBorder(
-                                configuration.isOn ? Color.clear : Color.dsHorizonBorder,
+                                configuration.isOn ? Color.clear : Color.dsHorizonTextSecondary,
                                 lineWidth: 1
                             )
                         )
@@ -920,7 +957,7 @@ struct NotificationPreferencesView: View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
                 if isLoading && prefs == nil {
-                    ProgressView()
+                    ProgressView().accessibilityLabel("Loading")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, .dsSpacingXl)
                 } else if let loadError, prefs == nil {
@@ -954,7 +991,7 @@ struct NotificationPreferencesView: View {
                     if let saveNotice {
                         Text(verbatim: saveNotice)
                             .font(.dsBodySm)
-                            .foregroundStyle(saveIsError ? Color.dsDanger : Color.dsGood)
+                            .foregroundStyle(saveIsError ? Color.dsDangerText : Color.dsGoodText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -962,6 +999,7 @@ struct NotificationPreferencesView: View {
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Color.dsHorizonBackground)
         .navigationTitle("Notification preferences")
         .navigationBarTitleDisplayMode(.inline)
@@ -1004,17 +1042,18 @@ struct NotificationPreferencesView: View {
     }
 
     private func statusRow(label: LocalizedStringKey, value: String) -> some View {
-        HStack {
+        DSAdaptiveRow {
             Text(label)
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-            Spacer()
+        } trailing: {
             Text(verbatim: value)
                 .font(.dsBodySm)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
         }
         .padding(.horizontal, .dsSpacing)
         .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 
     private var pushCategoriesCard: some View {

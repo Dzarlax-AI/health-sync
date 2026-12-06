@@ -117,7 +117,7 @@ struct EnergyView: View {
                 } else if data.briefingFailed || data.briefing != nil {
                     Text("Current energy is unavailable").foregroundStyle(Color.dsHorizonTextSecondary)
                 } else {
-                    ProgressView().tint(appearance.accent).frame(maxWidth: .infinity)
+                    ProgressView().accessibilityLabel("Loading").tint(appearance.accent).frame(maxWidth: .infinity)
                 }
                 historySection
                 if data.briefing?.energyBank == nil {
@@ -178,19 +178,35 @@ struct EnergyView: View {
                 if points.isEmpty {
                     Text("Energy history is not available yet").font(.dsBodySm)
                 } else {
-                    Chart(points) { point in
-                        BarMark(x: .value("Date", point.date), y: .value("Energy", point.currentEOD))
+                    let plotted = points.compactMap { point in
+                        MetricDateWindow.date(point.date).map { (id: point.date, date: $0, value: point.currentEOD) }
+                    }
+                    Chart(plotted, id: \.id) { point in
+                        BarMark(x: .value("Date", point.date, unit: .day, calendar: MetricDateWindow.calendar),
+                                y: .value("Energy", point.value), width: .ratio(0.8))
                             .foregroundStyle(appearance.accent)
                     }
-                    .chartXAxis(.hidden)
+                    .chartXAxis {
+                        dashboardDateAxis(ticks: DashboardChartAxis.ticks(plotted.map(\.date),
+                                                                          accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                                                          centered: true))
+                    }
                     .chartYAxis {
                         AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
                             AxisGridLine().foregroundStyle(Color.dsHorizonBorder)
                             AxisValueLabel().foregroundStyle(Color.dsHorizonTextSecondary)
                         }
                     }
+                    .chartYScale(domain: Self.historyDomain(points))
+                    .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
                     .frame(height: 180)
-                    .accessibilityLabel("Daily energy snapshots")
+                    .dashboardChartAccessibility(DashboardChartAccessibility(
+                        title: String(localized: "Daily energy snapshots"),
+                        series: [.init(name: String(localized: "Energy"),
+                                       points: plotted.map { ($0.date, Double($0.value)) })],
+                        isContinuous: false
+                    ))
+                    .accessibilityIdentifier("energy-history-chart")
                     DisclosureGroup {
                       ForEach(points.reversed()) { point in
                         HStack {
@@ -211,11 +227,19 @@ struct EnergyView: View {
             } else if data.historyFailed {
                 Text("Energy history could not be loaded").font(.dsBodySm)
             } else {
-                ProgressView()
+                ProgressView().accessibilityLabel("Loading")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing).domainSurface(appearance)
+    }
+
+    /// Zero (or the lowest server value, if negative) up to the server's
+    /// capacity, so the bars fill the card instead of a symmetric range.
+    static func historyDomain(_ points: [EnergyHistoryPoint]) -> ClosedRange<Int> {
+        let lower = min(0, points.map(\.currentEOD).min() ?? 0)
+        let upper = max(points.map(\.capacity).max() ?? 0, points.map(\.currentEOD).max() ?? 0, lower + 1)
+        return lower...upper
     }
 
     private func displayDate(_ raw: String) -> String {

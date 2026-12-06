@@ -107,8 +107,18 @@ struct DomainSurface: ViewModifier {
 extension View {
     /// Keep foreground below the system inset. The stationary page backdrop
     /// spans the whole window, avoiding a second, discontinuous landscape crop.
+    /// Content dissolves over a short top edge instead of being cut hard
+    /// under the floating back button; the clip keeps the status bar inset
+    /// itself untouched, which a system scroll-edge material would repaint.
     func domainScrollViewport(_ appearance: DomainAppearance) -> some View {
         clipped()
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, Color.dsHorizonBackground], startPoint: .top, endPoint: .bottom)
+                        .frame(height: DomainScrollEdge.fadeHeight)
+                    Rectangle()
+                }
+            }
     }
 
     func domainSurface(_ appearance: DomainAppearance) -> some View {
@@ -119,6 +129,11 @@ extension View {
     }
 }
 
+enum DomainScrollEdge {
+    /// Matches the pages' resting top padding, so nothing fades at rest.
+    static let fadeHeight: CGFloat = .dsSpacing
+}
+
 struct DomainPageHeader: View {
     let title: String
     var date: String?
@@ -126,6 +141,7 @@ struct DomainPageHeader: View {
         VStack(spacing: 4) {
             Text(title).font(.system(.title, design: .rounded).weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
+                .accessibilityAddTraits(.isHeader)
             if let date, DisplayFormat.isoDay(date) != nil {
                 Text(verbatim: DisplayFormat.day(date, style: .header))
                     .font(.dsBodySm).foregroundStyle(Color.dsHorizonText)

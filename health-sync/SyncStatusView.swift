@@ -32,6 +32,7 @@ struct SyncStatusView: View {
             .padding(.dsSpacing)
         }
         .background(Color.dsHorizonBackground)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle("Data & sync")
         .navigationBarTitleDisplayMode(.inline)
         .task { engine.refreshConfiguration() }
@@ -166,7 +167,7 @@ struct SyncStatusView: View {
                     LabeledContent("Pending since") {
                         RelativeTimeText(date: pendingSince)
                             .font(.dsBodySm)
-                            .foregroundStyle(Color.dsWarn)
+                            .foregroundStyle(Color.dsWarnText)
                     }
                 }
 
@@ -174,7 +175,7 @@ struct SyncStatusView: View {
                     LabeledContent("Retry") {
                         RelativeTimeText(date: retryAt)
                             .font(.dsBodySm)
-                            .foregroundStyle(Color.dsWarn)
+                            .foregroundStyle(Color.dsWarnText)
                     }
                 }
             }
@@ -261,7 +262,7 @@ struct SyncStatusView: View {
                 if let error = entry.error {
                     Text(verbatim: SyncFailurePresentation.historyMessage(error))
                         .font(.dsCaption)
-                        .foregroundStyle(Color.dsDanger)
+                        .foregroundStyle(Color.dsDangerText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if entry.points > 0 {
@@ -325,6 +326,7 @@ struct SyncStatusView: View {
             }
             .padding(.dsSpacing)
             .background(Color.dsHorizonBackground)
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .navigationTitle("Re-sync")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -340,7 +342,7 @@ struct SyncStatusView: View {
             VStack(alignment: .leading, spacing: .dsSpacingXs) {
                 Text(failureTitle(failure.code))
                     .font(.dsBodySm.weight(.medium))
-                    .foregroundStyle(Color.dsDanger)
+                    .foregroundStyle(Color.dsDangerText)
                 Text(verbatim: failure.localizedMessage)
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
@@ -450,9 +452,9 @@ struct SyncStatusView: View {
 
     private func statusColor(_ status: SyncStatus) -> Color {
         switch badgeStatus(status) {
-        case .good: return .dsGood
-        case .warn: return .dsWarn
-        case .danger: return .dsDanger
+        case .good: return .dsGoodText
+        case .warn: return .dsWarnText
+        case .danger: return .dsDangerText
         case .neutral: return .dsHorizonTextSecondary
         }
     }

@@ -40,7 +40,7 @@ struct SectionDetailView: View {
                     DomainPageHeader(title: pageTitle).domainHero(appearance)
                 }
                 if isLoading && section == nil {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 200)
                 } else if let err = loadError, section == nil {
                     errorBlock(err)
                 } else if let s = section {
@@ -152,14 +152,18 @@ struct SectionDetailView: View {
             Text(c.label)
                 .font(.system(.title3, design: .rounded).weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
+                .accessibilityAddTraits(.isHeader)
 
-            if c.virtual == true {
-                readinessChartView(color: parseColor(c.color))
-            } else if c.stacked == true {
-                sleepStagesChartView()
-            } else if let metric = c.metric {
-                metricChartView(metric: metric, series: pointsByChart[c] ?? [], color: parseColor(c.color), isBar: c.type == "bar")
+            Group {
+                if c.virtual == true {
+                    readinessChartView(title: c.label, unit: c.unit, color: parseColor(c.color))
+                } else if c.stacked == true {
+                    sleepStagesChartView(title: c.label, unit: c.unit)
+                } else if let metric = c.metric {
+                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], color: parseColor(c.color), isBar: c.type == "bar")
+                }
             }
+            .accessibilityIdentifier("section-chart-\(c.metric ?? (c.stacked == true ? "sleep-stages" : "readiness"))")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
@@ -167,7 +171,7 @@ struct SectionDetailView: View {
     }
 
     @ViewBuilder
-    private func readinessChartView(color: Color) -> some View {
+    private func readinessChartView(title: String, unit: String?, color: Color) -> some View {
         let points = readinessHistory.compactMap { point -> (id: String, date: Date, score: Int)? in
             guard let date = Self.chartDate(point.date) else { return nil }
             return (point.id, date, point.score)
@@ -187,25 +191,24 @@ struct SectionDetailView: View {
             }
             .chartYScale(domain: 0...100)
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                AxisMarks(position: .leading, values: [0, 50, 100]) { _ in
                     AxisGridLine().foregroundStyle(Color.dsHorizonBorder)
                     AxisValueLabel().foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                }
-            }
+            .chartXAxis { dashboardDateAxis(ticks: xTicks(points.map(\.date)), style: xStyle) }
+            .dashboardYAxisUnit(unit)
+            .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 160)
+            .dashboardChartAccessibility(DashboardChartAccessibility(
+                title: title, unit: unit,
+                series: [.init(name: String(localized: "Score"), points: points.map { ($0.date, Double($0.score)) })]
+            ))
         }
     }
 
     @ViewBuilder
-    private func sleepStagesChartView() -> some View {
+    private func sleepStagesChartView(title: String, unit: String?) -> some View {
         let points = stagePoints
         if points.isEmpty {
             chartPlaceholder
@@ -229,21 +232,22 @@ struct SectionDetailView: View {
                     AxisValueLabel().foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                }
-            }
+            .chartXAxis { dashboardDateAxis(ticks: xTicks(points.map(\.date), centered: true), style: xStyle) }
+            .dashboardYAxisUnit(stageUnit(unit))
+            .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 180)
+            .dashboardChartAccessibility(DashboardChartAccessibility(
+                title: title, unit: stageUnit(unit),
+                series: SleepStageName.series(points.map { ($0.date, $0.stage, $0.hours) }),
+                isContinuous: false,
+                latestDescription: latestNightDescription(points)
+            ))
             SleepStageLegend(hasUnspecified: points.contains { $0.stage == "Asleep" && $0.hours > 0 })
         }
     }
 
     @ViewBuilder
-    private func metricChartView(metric: String, series: [DataPoint], color: Color, isBar: Bool) -> some View {
+    private func metricChartView(title: String, unit: String?, metric: String, series: [DataPoint], color: Color, isBar: Bool) -> some View {
         let points = series.compactMap { point -> (id: String, date: Date, qty: Double)? in
             guard let date = Self.chartDate(point.date) else { return nil }
             return (point.date, date, point.qty)
@@ -273,28 +277,50 @@ struct SectionDetailView: View {
                     AxisValueLabel().foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 3)) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.dsHorizonBorder)
-                    AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)) } }
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                }
-            }
+            .chartXAxis { dashboardDateAxis(ticks: xTicks(points.map(\.date), centered: isBar), style: xStyle) }
             .chartPlotStyle { plot in plot.clipped() }
             .dsChartYScale(domain: DashboardChartScale.domain(
                 for: metric,
                 values: points.map(\.qty),
                 isBar: isBar
             ))
+            .dashboardYAxisUnit(unit)
+            .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 160)
+            .dashboardChartAccessibility(DashboardChartAccessibility(
+                title: title, unit: unit,
+                series: [.init(name: title, points: points.map { ($0.date, $0.qty) })],
+                isContinuous: !isBar
+            ))
         }
+    }
+
+    /// The server's unit for the stage chart, or the localized "Hours".
+    private func stageUnit(_ unit: String?) -> String {
+        guard let unit, !unit.trimmingCharacters(in: .whitespaces).isEmpty else { return String(localized: "Hours") }
+        return unit
+    }
+
+    private func xTicks(_ dates: [Date], centered: Bool = false) -> [Date] {
+        DashboardChartAxis.ticks(dates, accessibilitySize: dynamicTypeSize.isAccessibilitySize, centered: centered)
+    }
+
+    private var xStyle: DisplayFormat.DayStyle {
+        dynamicTypeSize.isAccessibilitySize ? .numeric : .short
+    }
+
+    /// "Deep 1h 20m, Core 3h 5m, …" for the newest plotted night.
+    private func latestNightDescription(_ points: [SleepStageChartPoint]) -> String? {
+        guard let last = points.map(\.date).max() else { return nil }
+        return points.filter { $0.date == last }
+            .map { "\(SleepStageName.localized($0.stage)) \(SleepPresentation.hours($0.hours))" }
+            .joined(separator: ", ")
     }
 
     private var chartPlaceholder: some View {
         Group {
             if isLoading {
-                ProgressView()
+                ProgressView().accessibilityLabel("Loading")
             } else {
                 Text("No data in this range.")
                     .font(.dsCaption)

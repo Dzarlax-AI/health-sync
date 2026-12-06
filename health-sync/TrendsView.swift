@@ -4,6 +4,7 @@ import Charts
 struct TrendsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 42
+    @ScaledMetric(relativeTo: .headline) private var rowIconWidth: CGFloat = 24
     @State private var history: [ReadinessPoint] = []
     @State private var change: ReadinessChange?
     @State private var days: Int = 30
@@ -54,7 +55,7 @@ struct TrendsView: View {
     private var readinessCard: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             if isLoading && history.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+                ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 160)
             } else if let err = loadError {
                 DashboardErrorBlock(error: err, minHeight: 160) { Task { await load() } }
             } else if history.isEmpty {
@@ -69,6 +70,7 @@ struct TrendsView: View {
                     VStack(alignment: .leading, spacing: .dsSpacingXs) {
                         Text("Readiness history")
                             .font(.dsSubhead)
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(Color.dsHorizonText)
                         Text("Last \(days) days")
                             .font(.dsCaption)
@@ -109,7 +111,14 @@ struct TrendsView: View {
                             .foregroundStyle(Color.dsHorizonTextSecondary)
                     }
                 }
+                .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
                 .frame(height: 218)
+                .dashboardChartAccessibility(DashboardChartAccessibility(
+                    title: String(localized: "Readiness history"),
+                    series: [.init(name: String(localized: "Readiness"),
+                                   points: chartPoints.map { ($0.date, Double($0.score)) })]
+                ))
+                .accessibilityIdentifier("readiness-history-chart")
 
                 HStack {
                     Text(rangeStartLabel)
@@ -224,6 +233,7 @@ struct TrendsView: View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             Text("Explore your data")
                 .font(.dsHeading.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(Color.dsHorizonText)
                 .padding(.horizontal, .dsSpacing)
                 .padding(.top, .dsSpacing)
@@ -245,10 +255,12 @@ struct TrendsView: View {
     /// charts + "How it works") page.
     private func navigationRow(_ entry: SectionCatalogueEntry) -> some View {
         NavigationLink(destination: SectionDetailView(sectionKey: entry.key)) {
-            HStack(spacing: .dsSpacing) {
+            HStack(alignment: .firstTextBaseline, spacing: .dsSpacing) {
+                // A scaled column keeps a large glyph from covering the text.
                 Image(systemName: sfSymbol(for: entry.icon))
-                    .frame(width: 24)
+                    .frame(width: rowIconWidth)
                     .foregroundStyle(tint(for: entry.key))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title).font(.dsSubhead).foregroundStyle(Color.dsHorizonText)
                     Text(entry.subtitle).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
@@ -256,7 +268,8 @@ struct TrendsView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.dsCaption.weight(.semibold))
+                    .accessibilityHidden(true)
             }
             .padding(.dsSpacing)
             .contentShape(Rectangle())
@@ -334,6 +347,7 @@ private struct TrendsPageHeader: View {
         VStack(alignment: .leading, spacing: .dsSpacingXs) {
             Text("Trends")
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(Color.dsHorizonText)
             Text("Your health over time")
                 .font(.dsBody)

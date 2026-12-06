@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 
 struct MetricDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let metric: String
     let displayName: String?
     let unit: String
@@ -64,7 +65,7 @@ struct MetricDetailView: View {
                     .accessibilityIdentifier("metric-refresh-error")
                 }
                 if isLoading && points.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 220)
+                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, minHeight: 220)
                 } else if let err = loadError, points.isEmpty {
                     DashboardErrorBlock(error: err, minHeight: 200) { Task { await load() } }
                 } else if points.isEmpty {
@@ -89,6 +90,7 @@ struct MetricDetailView: View {
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .background(Color.dsHorizonBackground)
         .navigationTitle(Text(verbatim: displayName ?? metric))
         .navigationBarTitleDisplayMode(.inline)
@@ -102,7 +104,7 @@ struct MetricDetailView: View {
     // MARK: - Range picker
 
     private var rangePicker: some View {
-        Picker("", selection: $days) {
+        Picker("Chart range", selection: $days) {
             Text("7d").tag(7)
             Text("30d").tag(30)
             Text("90d").tag(90)
@@ -118,11 +120,12 @@ struct MetricDetailView: View {
             return (point.date, date, point.qty)
         }
         return VStack(alignment: .leading, spacing: .dsSpacingSm) {
-            HStack(alignment: .firstTextBaseline) {
+            DSAdaptiveRow(alignment: .firstTextBaseline) {
                 Text("Daily values")
                     .font(.dsBody.weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText)
-                Spacer()
+                    .accessibilityAddTraits(.isHeader)
+            } trailing: {
                 if !displayUnit.isEmpty {
                     Text(displayUnit)
                         .font(.dsCaption)
@@ -159,12 +162,11 @@ struct MetricDetailView: View {
             }
             }
             .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(Color.dsHorizonBorder)
-                AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: .short)) } }
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-            }
+                dashboardDateAxis(
+                    ticks: DashboardChartAxis.ticks(chartPoints.map(\.date),
+                                                    accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                                    centered: isSum)
+                )
             }
             .chartPlotStyle { plot in plot.clipped() }
             .dsChartYScale(domain: DashboardChartScale.domain(
@@ -172,7 +174,14 @@ struct MetricDetailView: View {
             values: chartPoints.map(\.qty),
             isBar: isSum
             ))
+            .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)
+            .dashboardChartAccessibility(DashboardChartAccessibility(
+                title: displayName ?? metric, unit: displayUnit,
+                series: [.init(name: displayName ?? metric, points: chartPoints.map { ($0.date, $0.qty) })],
+                isContinuous: !isSum
+            ))
+            .accessibilityIdentifier("metric-detail-chart")
         }
         .padding(.dsSpacing)
         .dsDetailCard()
@@ -206,11 +215,11 @@ struct MetricDetailView: View {
     }
 
     private func statsRow(label: LocalizedStringKey, value: String) -> some View {
-        HStack {
+        DSAdaptiveRow {
             Text(label)
                 .font(.dsBody)
                 .foregroundStyle(Color.dsHorizonText)
-            Spacer()
+        } trailing: {
             Text(value)
                 .font(.dsMono)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
@@ -225,6 +234,7 @@ struct MetricDetailView: View {
         VStack(spacing: .dsSpacingSm) {
             Image(systemName: isError ? "exclamationmark.triangle" : "chart.xyaxis.line")
                 .font(.system(size: 40))
+                .accessibilityHidden(true)
                 .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
             Text(message)
                 .font(.dsBodySm)

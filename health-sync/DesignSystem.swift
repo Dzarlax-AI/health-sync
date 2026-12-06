@@ -67,9 +67,11 @@ extension Color {
         light: UIColor(hex: "#1A1A1E").withAlphaComponent(0.7),
         dark:  UIColor(hex: "#F5F5F5").withAlphaComponent(0.7)
     )
+    // 0.65 / 0.6 keep small tertiary text at 4.5:1 or better on the
+    // light and dark surfaces (0.5 measured 3.3:1 on white).
     static let dsTextTertiary = dsDynamic(
-        light: UIColor(hex: "#1A1A1E").withAlphaComponent(0.5),
-        dark:  UIColor(hex: "#F5F5F5").withAlphaComponent(0.5)
+        light: UIColor(hex: "#1A1A1E").withAlphaComponent(0.65),
+        dark:  UIColor(hex: "#F5F5F5").withAlphaComponent(0.6)
     )
 
     // Accent — graphite on light, off-white on dark (CSS --accent inverted)
@@ -112,6 +114,13 @@ extension Color {
         light: UIColor(hex: "#fef2f2"),
         dark:  UIColor(red: 220/255, green: 38/255, blue: 38/255, alpha: 0.15)
     )
+
+    // Text-safe status colours. The fills above are for icons, bars and
+    // chips; as caption text they measure about 3.1:1. These reach 4.5:1 on
+    // white, the Horizon surfaces and their own tinted backgrounds.
+    static let dsGoodText = dsDynamic(lightHex: "#15803d", darkHex: "#22c55e")
+    static let dsWarnText = dsDynamic(lightHex: "#b45309", darkHex: "#f59e0b")
+    static let dsDangerText = dsDynamic(lightHex: "#b91c1c", darkHex: "#fca5a5")
 
     // Health categories — slightly brightened on dark so they read on #1A1D21
     static let dsHeart    = dsDynamic(lightHex: "#e11d48", darkHex: "#fb7185")
@@ -541,9 +550,9 @@ struct DSStatusBadge: View {
 
     private var fgColor: Color {
         switch status {
-        case .good:    return .dsGood
-        case .warn:    return .dsWarn
-        case .danger:  return .dsDanger
+        case .good:    return .dsGoodText
+        case .warn:    return .dsWarnText
+        case .danger:  return .dsDangerText
         case .neutral: return .dsTextSecondary
         }
     }
@@ -551,26 +560,69 @@ struct DSStatusBadge: View {
 
 // MARK: - Primary button style
 
+/// A custom style does not dim itself, so both styles read `isEnabled`: a
+/// disabled button gets a neutral fill and secondary text, and keeps a 44 pt
+/// minimum target at every text size.
 struct DSPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.dsBody.weight(.medium))
-            .foregroundStyle(Color.dsAccentForeground)
+            .foregroundStyle(isEnabled ? Color.dsAccentForeground : Color.dsTextSecondary)
             .padding(.horizontal, .dsSpacingLg)
             .padding(.vertical, 12)
-            .background(Color.dsAccent.opacity(configuration.isPressed ? 0.8 : 1))
+            .frame(minHeight: 44)
+            .background(isEnabled
+                        ? Color.dsAccent.opacity(configuration.isPressed ? 0.8 : 1)
+                        : Color.dsSurface2)
             .clipShape(RoundedRectangle(cornerRadius: .dsRadius))
+            .contentShape(RoundedRectangle(cornerRadius: .dsRadius))
     }
 }
 
 struct DSSecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.dsBody.weight(.medium))
-            .foregroundStyle(Color.dsAccent.opacity(configuration.isPressed ? 0.5 : 1))
+            .foregroundStyle(isEnabled
+                             ? Color.dsAccent.opacity(configuration.isPressed ? 0.5 : 1)
+                             : Color.dsTextSecondary)
             .padding(.horizontal, .dsSpacingLg)
             .padding(.vertical, 12)
-            .background(Color.dsSurface2.opacity(configuration.isPressed ? 0.5 : 1))
+            .frame(minHeight: 44)
+            .background(Color.dsSurface2.opacity(configuration.isPressed || !isEnabled ? 0.5 : 1))
             .clipShape(RoundedRectangle(cornerRadius: .dsRadius))
+            .contentShape(RoundedRectangle(cornerRadius: .dsRadius))
+    }
+}
+
+// MARK: - Adaptive row
+
+/// A leading label and a trailing value side by side. At accessibility text
+/// sizes the two stack, so neither column wraps one syllable per line.
+struct DSAdaptiveRow<Leading: View, Trailing: View>: View {
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = .dsSpacing
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                leading
+                trailing
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: alignment, spacing: spacing) {
+                leading
+                Spacer(minLength: 0)
+                trailing
+            }
+        }
     }
 }
