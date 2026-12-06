@@ -481,24 +481,50 @@ struct ExplanationWhyButton: View {
     var date: String?
     /// Names what is explained, for VoiceOver ("Why? Energy").
     var subject: String?
+    /// Icon-only form for tight spots such as under the Today rings.
+    var compact = false
     @State private var isPresented = false
 
     var body: some View {
         Button { isPresented = true } label: {
-            Label("Why?", systemImage: "questionmark.circle")
-                .font(.dsCaption.weight(.semibold))
-                .foregroundStyle(Color.dsAccent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Color.dsSurface2))
-                // Compact capsule, 44 pt tap target.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            if compact {
+                // Quiet inline "?" next to a caption: caption-sized, secondary
+                // colour, with a ~28 pt tap target that does not shift layout.
+                Image(systemName: "questionmark.circle")
+                    .font(.caption)
+                    .imageScale(.small)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .padding(8)
+                    .contentShape(Rectangle())
+                    .padding(-8)
+            } else {
+                Label("Why?", systemImage: "questionmark.circle")
+                    .labelStyle(WhyLabelStyle(compact: false))
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(Color.dsAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.dsSurface2))
+                    // Compact capsule, 44 pt tap target.
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(subject.map { "\(String(localized: "Why?")) \($0)" } ?? String(localized: "Why?"))
         .accessibilityIdentifier("explanation-why-\(key)")
         .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date) }
+    }
+}
+
+private struct WhyLabelStyle: LabelStyle {
+    let compact: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if compact {
+            configuration.icon
+        } else {
+            HStack(spacing: 4) { configuration.icon; configuration.title }
+        }
     }
 }
 

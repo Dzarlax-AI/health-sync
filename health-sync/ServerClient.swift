@@ -721,7 +721,7 @@ final class ServerClient {
                 SectionDetail(label: "HRV", value: "48 ms", trend: "stable", note: nil),
                 SectionDetail(label: "Resting heart rate", value: "56 bpm", trend: "stable", note: nil)
             ], charts: [
-                SectionChart(metric: nil, agg: nil, label: "Recovery history", unit: "%", color: nil, type: "line", stacked: false, virtual: true)
+                SectionChart(metric: nil, agg: nil, label: "Recovery history", unit: nil, color: nil, type: "line", stacked: false, virtual: true)
             ], explains: [])
         }
         let lang = await serverLang()

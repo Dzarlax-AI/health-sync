@@ -99,7 +99,7 @@ struct SectionDetailView: View {
         VStack(spacing: .dsSpacingLg) {
             DomainPageHeader(title: pageTitle, date: recoveryBriefing?.date)
             if sectionKey == "recovery" {
-                DomainGauge(value: recoveryBriefing?.recoveryPct.map { "\($0)%" } ?? "—", label: "Recovery", fraction: recoveryBriefing?.recoveryPct.map { Double($0) / 100 }, appearance: appearance)
+                DomainGauge(value: recoveryBriefing?.recoveryPct.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: recoveryBriefing?.recoveryPct.map { Double($0) / 100 }, appearance: appearance)
                     .accessibilityIdentifier("domain-hero-recovery")
             } else if let first = section.details.first {
                 DomainGauge(value: first.value, label: Text(verbatim: first.label), fraction: nil, appearance: appearance)
@@ -159,7 +159,7 @@ struct SectionDetailView: View {
 
             Group {
                 if c.virtual == true {
-                    readinessChartView(title: c.label, unit: c.unit, color: chartColor(c))
+                    readinessChartView(title: c.label, unit: nil, color: chartColor(c))
                 } else if c.stacked == true {
                     sleepStagesChartView(title: c.label, unit: c.unit)
                 } else if let metric = c.metric {

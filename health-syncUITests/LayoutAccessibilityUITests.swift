@@ -36,7 +36,7 @@ final class LayoutAccessibilityUITests: XCTestCase {
         app.tabBars.buttons["Trends"].tap()
         let readiness = element("readiness-history-chart", app)
         scrollToElement(readiness, in: app)
-        XCTAssertEqual(readiness.label, "Readiness history")
+        XCTAssertEqual(readiness.label, "Recovery history")
         XCTAssertTrue((readiness.value as? String ?? "").contains("latest"))
         app.terminate()
     }
