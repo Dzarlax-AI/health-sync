@@ -50,7 +50,11 @@ struct SyncStatusSummaryTests {
         calendar.timeZone = .gmt
         let noon = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 12)))
         #expect(SyncStatusSummary.retryTiming(noon.addingTimeInterval(-10), now: noon, calendar: calendar) == .soon)
-        #expect(SyncStatusSummary.retryTiming(noon.addingTimeInterval(30), now: noon, calendar: calendar) == .soon)
+        #expect(SyncStatusSummary.retryTiming(noon, now: noon, calendar: calendar) == .soon)
+        // Still ahead, even by seconds: eligibility wording, not "at the next check".
+        #expect(SyncStatusSummary.retryTiming(noon.addingTimeInterval(30), now: noon, calendar: calendar) == .inMinutes(1))
+        #expect(SyncStatusSummary.nextAttemptText(noon.addingTimeInterval(30), now: noon)
+                != String(localized: "At the next check"))
         #expect(SyncStatusSummary.retryTiming(noon.addingTimeInterval(60), now: noon, calendar: calendar) == .inMinutes(1))
         #expect(SyncStatusSummary.retryTiming(noon.addingTimeInterval(9 * 60 + 5), now: noon, calendar: calendar) == .inMinutes(10))
         let later = noon.addingTimeInterval(2 * 3600)

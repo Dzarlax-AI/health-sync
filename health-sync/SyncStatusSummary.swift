@@ -111,7 +111,9 @@ struct SyncStatusSummary: Equatable {
 
     static func retryTiming(_ retryAt: Date, now: Date, calendar: Calendar = .current) -> RetryTiming {
         let seconds = retryAt.timeIntervalSince(now)
-        if seconds <= 45 { return .soon }
+        // Only a retry that is already due is "soon"; while retryAt is still
+        // ahead, the text must name it as the earliest moment.
+        if seconds <= 0 { return .soon }
         if seconds < 3600 { return .inMinutes(max(1, Int((seconds / 60).rounded(.up)))) }
         if calendar.isDate(retryAt, inSameDayAs: now) { return .today(retryAt) }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
