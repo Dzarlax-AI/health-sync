@@ -169,37 +169,58 @@ struct TodayView: View {
             )
                 .frame(width: width, alignment: .leading)
             pendingCheckinSection(width: width)
-            TodayHeroBlock(
-                briefing: briefing,
-                history: history,
-                expandedStressFlag: $expandedStressFlag,
-                contentWidth: width,
-                selection: $selection,
-                aiResponse: aiBriefing.response,
-                aiGenerating: aiBriefing.generating,
-                todayInsights: todayInsights.response,
-                insightsStale: todayInsights.isStale,
-                insightsIdentity: todayInsights.contentIdentity
-            )
-            if let alerts = briefing.alerts, !alerts.isEmpty {
-                TodayAlertsBlock(alerts: alerts)
+            if let snapshot = verdictSnapshot, let verdict = snapshot.verdict {
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
                     .frame(width: width)
-            }
-            if let todaySnapshot = todayInsights.response, !todaySnapshot.domains.isEmpty {
-                TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection)
-                    .frame(width: width)
-            }
-            if todayInsights.response == nil, briefing.dailyDecision == nil, !aiBriefing.disabled {
-                TodayAIInsightBlock(
-                    response: aiBriefing.response,
-                    generating: aiBriefing.generating
+                TodayHeroBlock(
+                    briefing: briefing,
+                    history: history,
+                    expandedStressFlag: $expandedStressFlag,
+                    contentWidth: width,
+                    selection: $selection,
+                    aiResponse: nil,
+                    aiGenerating: false,
+                    todayInsights: nil,
+                    showsNarrative: false
                 )
-                .frame(width: width)
-            }
-            if todayInsights.response?.domains.isEmpty != false,
-               let sections = briefing.sections, !sections.isEmpty {
-                TodayOverviewBlock(sections: sections, selection: $selection)
+                verdictSections(snapshot: snapshot, width: width)
+                if let alerts = briefing.alerts, !alerts.isEmpty {
+                    TodayAlertsBlock(alerts: alerts)
+                        .frame(width: width)
+                }
+            } else {
+                TodayHeroBlock(
+                    briefing: briefing,
+                    history: history,
+                    expandedStressFlag: $expandedStressFlag,
+                    contentWidth: width,
+                    selection: $selection,
+                    aiResponse: aiBriefing.response,
+                    aiGenerating: aiBriefing.generating,
+                    todayInsights: todayInsights.response,
+                    insightsStale: todayInsights.isStale,
+                    insightsIdentity: todayInsights.contentIdentity
+                )
+                if let alerts = briefing.alerts, !alerts.isEmpty {
+                    TodayAlertsBlock(alerts: alerts)
+                        .frame(width: width)
+                }
+                if let todaySnapshot = todayInsights.response, !todaySnapshot.domains.isEmpty {
+                    TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection)
+                        .frame(width: width)
+                }
+                if todayInsights.response == nil, briefing.dailyDecision == nil, !aiBriefing.disabled {
+                    TodayAIInsightBlock(
+                        response: aiBriefing.response,
+                        generating: aiBriefing.generating
+                    )
                     .frame(width: width)
+                }
+                if todayInsights.response?.domains.isEmpty != false,
+                   let sections = briefing.sections, !sections.isEmpty {
+                    TodayOverviewBlock(sections: sections, selection: $selection)
+                        .frame(width: width)
+                }
             }
         } else if let snapshot = todayInsights.response {
             // The briefing (rings, readiness) is missing while the insights
@@ -213,6 +234,10 @@ struct TodayView: View {
                 )
                 .frame(width: width, alignment: .leading)
             }
+            if let verdict = snapshot.verdict {
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                    .frame(width: width)
+            }
             if let loadError {
                 DashboardErrorBlock(error: loadError, minHeight: 160) { Task { await load() } }
                     .frame(width: width)
@@ -221,9 +246,13 @@ struct TodayView: View {
                 DashboardLoadingBlock(minHeight: 160)
                     .frame(width: width)
             }
-            InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
-                .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall")
-            TodayInsightsDomainsBlock(snapshot: snapshot, selection: $selection)
+            if snapshot.usesVerdictLayout {
+                verdictSections(snapshot: snapshot, width: width)
+            } else {
+                InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
+                    .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall")
+                TodayInsightsDomainsBlock(snapshot: snapshot, selection: $selection)
+            }
         } else if isLoading {
             TodayLoadingState()
                 .frame(width: width)
@@ -249,6 +278,25 @@ struct TodayView: View {
             DashboardEmptyBlock(message: "No data yet. Pull to refresh.")
                 .frame(width: width)
         }
+    }
+
+    /// The insights snapshot when it carries a verdict (Today v2). Without
+    /// one — an older server, a failed revision or no snapshot at all —
+    /// Today keeps the previous layout.
+    private var verdictSnapshot: TodayInsightsResponse? {
+        guard let snapshot = todayInsights.response, snapshot.usesVerdictLayout else { return nil }
+        return snapshot
+    }
+
+    /// Below the rings: "What to look at" (only when there is something to
+    /// say), then the always-visible health monitor.
+    @ViewBuilder
+    private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
+        TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
+                           date: snapshot.date, selection: $selection)
+            .frame(width: width)
+        TodayMonitorBlock(tiles: snapshot.monitor, date: snapshot.date)
+            .frame(width: width)
     }
 
     @ViewBuilder

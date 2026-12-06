@@ -78,6 +78,9 @@ struct TodayHeroBlock: View {
     let todayInsights: TodayInsightsResponse?
     var insightsStale = false
     var insightsIdentity: UUID?
+    /// Today v2 puts the verdict above the rings and drops the narrative
+    /// cards below them; the legacy layout keeps both.
+    var showsNarrative = true
 
     var body: some View {
         VStack(spacing: 16) {
@@ -88,9 +91,9 @@ struct TodayHeroBlock: View {
                     NavigationLink { EnergyView() } label: {
                         gauge(value: briefing.energyBank?.current.formatted() ?? "—", score: briefing.energyBank?.current,
                               label: briefing.energyBank == nil ? "Current energy" : "of 100",
-                              title: "Energy", fraction: briefing.energyBank.map { Double($0.current) / 100 }, appearance: .energy)
+                              title: "Energy now", fraction: briefing.energyBank.map { Double($0.current) / 100 }, appearance: .energy)
                     }.accessibilityIdentifier("today-ring-energy")
-                    caption(title: "Energy", appearance: .energy, key: briefing.energyExplanationKey)
+                    caption(title: "Energy now", appearance: .energy, key: briefing.energyExplanationKey)
                     if let morning = briefing.energyBank?.morningLevel {
                         Text("Morning: \(morning)")
                             .font(.caption2).foregroundStyle(Color.dsHorizonTextSecondary)
@@ -102,17 +105,17 @@ struct TodayHeroBlock: View {
                     // percentage); its explanation is the readiness key.
                     NavigationLink { SectionDetailView(sectionKey: "recovery") } label: {
                         gauge(value: briefing.recoveryPct.map { "\($0)" } ?? "—", score: briefing.recoveryPct,
-                              label: "of 100", title: "Recovery",
+                              label: "of 100", title: "Recovery this morning",
                               fraction: briefing.recoveryPct.map { Double($0) / 100 }, appearance: .recovery)
                     }.accessibilityIdentifier("today-ring-recovery")
-                    caption(title: "Recovery", appearance: .recovery,
+                    caption(title: "Recovery this morning", appearance: .recovery,
                             key: ExplanationKey.normalized(briefing.readinessExplanationKey))
                 }
                 VStack(spacing: 2) {
                     let score = briefing.sleepQuality?.scorePct
                     Button { selection = .sleep } label: {
                         if let score {
-                            gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep score",
+                            gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
                                   fraction: Double(score) / 100, appearance: .sleep)
                         } else {
                             gauge(value: briefing.sleep.map { "\(Int($0.efficiency.rounded()))%" } ?? "—", score: nil,
@@ -120,7 +123,7 @@ struct TodayHeroBlock: View {
                                   fraction: briefing.sleep.map { $0.efficiency / 100 }, appearance: .sleep)
                         }
                     }.accessibilityIdentifier("today-ring-sleep")
-                    caption(title: score != nil ? "Sleep score" : "Today sleep ring title", appearance: .sleep,
+                    caption(title: score != nil ? "Sleep last night" : "Today sleep ring title", appearance: .sleep,
                             key: score != nil ? briefing.sleepScoreExplanationKey : nil,
                             subject: String(localized: "Sleep score"))
                 }
@@ -129,7 +132,9 @@ struct TodayHeroBlock: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
 
-            if let todayInsights {
+            if !showsNarrative {
+                EmptyView()
+            } else if let todayInsights {
                 InsightPairView(snapshot: todayInsights, stale: insightsStale)
                     .id("\(insightsIdentity?.uuidString ?? "")-\(todayInsights.date)-overall")
                     .frame(width: contentWidth)
