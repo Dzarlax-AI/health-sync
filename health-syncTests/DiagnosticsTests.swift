@@ -153,6 +153,7 @@ struct DiagnosticsTests {
         let writer = SleepCandidateAuthorization.automatic(for: configuration, now: start)
         var ledger = try journal.load(endpoint: configuration.endpoint, authorization: writer)
         ledger.review.ambiguousSource = 2
+        ledger.review.rejectedSources = ["com.example.ring (no device id)", "com.example.watch (several devices)"]
         ledger.review.reviewedAt = start
         try journal.save(ledger, endpoint: configuration.endpoint, authorization: writer)
         let file = dir.appending(path: SleepCandidateJournal.partition(configuration.endpoint, writer.profileID) + ".json")
@@ -172,6 +173,8 @@ struct DiagnosticsTests {
                                      push: nil)
         let text = DiagnosticsReportBuilder.plainText(input)
         #expect(text.contains("review.ambiguousSource: 2"))
+        #expect(text.contains("review.rejected[0]: com.example.ring (no device id)"))
+        #expect(text.contains("review.rejected[1]: com.example.watch (several devices)"))
         #expect(text.contains("journal file: present"))
         #expect(text.contains("enrollment marker: confirmed"))
     }
@@ -181,5 +184,16 @@ struct DiagnosticsTests {
         let review = try JSONDecoder().decode(SleepCandidateLedger.Review.self, from: Data(legacy.utf8))
         #expect(review.ambiguousSource == 3)
         #expect(review.reviewedAt == nil)
+        #expect(review.rejectedSources == nil)
+    }
+
+    @Test func captureSortsAndCapsRejectedSources() {
+        let names = (0..<12).reversed().map { "com.example.app\(String(format: "%02d", $0)) (no device id)" }
+        let capture = SleepCandidateCapture(queryStart: start, queryEnd: start.addingTimeInterval(3600), samples: [],
+                                            ambiguousSourceCount: names.count, rejectedSources: names)
+        #expect(capture.ambiguousSourceCount == 12)
+        #expect(capture.rejectedSources.count == SleepCandidateCapture.maximumRejectedSources)
+        #expect(capture.rejectedSources.first == "com.example.app00 (no device id)")
+        #expect(capture.rejectedSources == capture.rejectedSources.sorted())
     }
 }

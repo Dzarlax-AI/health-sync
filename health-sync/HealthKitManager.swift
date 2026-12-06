@@ -1202,6 +1202,7 @@ actor HealthKitManager: HealthDataFetching {
         _ samples: [HKCategorySample], from start: Date, to end: Date, verifiedBundles: Set<String>
     ) -> SleepCandidateCapture {
         var unverified = Set<String>()
+        var rejected = Set<String>()
         var firstParty = Set<String>()
         let grouped = Dictionary(grouping: samples, by: { $0.sourceRevision.source.bundleIdentifier })
         let conflictingBundles = Set(grouped.compactMap { bundle, rows in
@@ -1228,6 +1229,8 @@ actor HealthKitManager: HealthDataFetching {
                   let sourceID = SleepCandidateCapture.sourceID(bundle: bundle, device: device,
                                                                verifiedBundleOnly: verifiedBundle) else {
                 unverified.insert(bundle)
+                rejected.insert(conflictingBundles.contains(bundle)
+                    ? "\(bundle) (several devices)" : "\(bundle) (no device id)")
                 return nil
             }
             if device == nil, SleepCandidateCapture.isFirstPartyBundle(bundle) { firstParty.insert(sourceID) }
@@ -1237,7 +1240,8 @@ actor HealthKitManager: HealthDataFetching {
                          zone: sample.metadata?[HKMetadataKeyTimeZone] as? String)
         }
         return .init(queryStart: start, queryEnd: end, samples: intervals,
-                     ambiguousSourceCount: unverified.count, firstPartySourceIDs: firstParty)
+                     ambiguousSourceCount: unverified.count, rejectedSources: Array(rejected),
+                     firstPartySourceIDs: firstParty)
     }
 
     // These are static so coverage semantics remain independently testable

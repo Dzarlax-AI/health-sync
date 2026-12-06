@@ -101,6 +101,9 @@ struct SleepCandidateLedger: Codable {
         var retainedNights: Set<String> = []
         /// When these counters were computed. Optional so older journals decode.
         var reviewedAt: Date? = nil
+        /// Rejected bundles with reasons, for hidden diagnostics. Optional so
+        /// older journals decode.
+        var rejectedSources: [String]? = nil
     }
 
     struct Acceptance: Codable {
@@ -229,6 +232,7 @@ struct SleepCandidateLedger: Codable {
         let matchCounts = Dictionary(grouping: matches.flatMap { $0 }, by: { $0 }).mapValues(\.count)
         var issues = Review(retainedNights: review.retainedNights)
         issues.ambiguousSource = capture.ambiguousSourceCount
+        issues.rejectedSources = capture.rejectedSources
         issues.reviewedAt = observedAt
         for index in previous.indices where matchCounts[index] == nil && covered(previous[index].window) {
             issues.retainedNights.insert(previous[index].input.candidate.id)

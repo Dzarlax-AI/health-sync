@@ -250,6 +250,9 @@ enum DiagnosticsReportBuilder {
         rows.append(Row(label: "review.unknownZone", value: String(review.unknownZone)))
         rows.append(Row(label: "review.incomplete", value: String(review.incomplete)))
         rows.append(Row(label: "review.ambiguousSource", value: String(review.ambiguousSource)))
+        for (index, source) in (review.rejectedSources ?? []).enumerated() {
+            rows.append(Row(label: "review.rejected[\(index)]", value: source))
+        }
         rows.append(Row(label: "review.oversized", value: String(review.oversized)))
         rows.append(Row(label: "review.retainedNights", value: String(review.retainedNights.count)))
         return DiagnosticsSection(title: "Sleep candidates", rows: rows)
