@@ -84,63 +84,40 @@ struct TodayHeroBlock: View {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             layout {
-                NavigationLink { EnergyView() } label: {
-                    ring(value: briefing.energyBank?.current.formatted() ?? "—",
-                         label: briefing.energyBank.map { LocalizedStringKey("of \($0.capacity)") } ?? "Current energy",
-                         title: "Energy", fraction: briefing.energyBank.flatMap { $0.capacity > 0 ? Double($0.current) / Double($0.capacity) : nil }, appearance: .energy)
-                }.accessibilityIdentifier("today-ring-energy")
-                NavigationLink { SectionDetailView(sectionKey: "recovery") } label: {
-                    ring(value: briefing.recoveryPct.map { "\($0)%" } ?? "—", label: "Recovery", title: "Recovery",
-                         fraction: briefing.recoveryPct.map { Double($0) / 100 }, appearance: .recovery)
-                }.accessibilityIdentifier("today-ring-recovery")
-                Button { selection = .sleep } label: {
-                    ring(value: briefing.sleep.map { "\(Int($0.efficiency.rounded()))%" } ?? "—",
-                         label: "Sleep efficiency", title: "Sleep efficiency", fraction: briefing.sleep.map { $0.efficiency / 100 }, appearance: .sleep)
-                }.accessibilityIdentifier("today-ring-sleep")
+                VStack(spacing: 2) {
+                    NavigationLink { EnergyView() } label: {
+                        ring(value: briefing.energyBank?.current.formatted() ?? "—",
+                             label: briefing.energyBank.map { LocalizedStringKey("of \($0.capacity)") } ?? "Current energy",
+                             title: "Energy", fraction: briefing.energyBank.flatMap { $0.capacity > 0 ? Double($0.current) / Double($0.capacity) : nil }, appearance: .energy)
+                    }.accessibilityIdentifier("today-ring-energy")
+                    ringWhy(key: briefing.energyExplanationKey, subject: String(localized: "Energy"))
+                }
+                VStack(spacing: 2) {
+                    // recovery_pct is the 0-100 recovery score (points, not a
+                    // percentage); its explanation is the readiness key.
+                    NavigationLink { SectionDetailView(sectionKey: "recovery") } label: {
+                        ring(value: briefing.recoveryPct.map { "\($0)" } ?? "—", label: "Recovery", title: "Recovery",
+                             fraction: briefing.recoveryPct.map { Double($0) / 100 }, appearance: .recovery)
+                    }.accessibilityIdentifier("today-ring-recovery")
+                    ringWhy(key: ExplanationKey.normalized(briefing.readinessExplanationKey), subject: String(localized: "Recovery"))
+                }
+                VStack(spacing: 2) {
+                    Button { selection = .sleep } label: {
+                        if let score = briefing.sleepQuality?.scorePct {
+                            ring(value: "\(score)", label: "Sleep score", title: "Sleep score",
+                                 fraction: Double(score) / 100, appearance: .sleep)
+                        } else {
+                            ring(value: briefing.sleep.map { "\(Int($0.efficiency.rounded()))%" } ?? "—",
+                                 label: "Sleep efficiency", title: "Sleep efficiency", fraction: briefing.sleep.map { $0.efficiency / 100 }, appearance: .sleep)
+                        }
+                    }.accessibilityIdentifier("today-ring-sleep")
+                    ringWhy(key: briefing.sleepQuality?.scorePct != nil ? briefing.sleepScoreExplanationKey : nil,
+                            subject: String(localized: "Sleep score"))
+                }
             }
             .buttonStyle(.plain)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
-
-            if let key = briefing.readinessExplanationKey, !key.isEmpty {
-                HStack(spacing: .dsSpacingSm) {
-                    if let score = briefing.readinessToday {
-                        Text("Readiness \(score)")
-                            .font(.dsBodySm.weight(.semibold))
-                            .foregroundStyle(Color.dsHorizonText)
-                    }
-                    ExplanationWhyButton(key: key, date: briefing.date)
-                }
-                .frame(width: contentWidth, alignment: .center)
-            }
-
-            if let key = briefing.energyExplanationKey {
-                HStack(spacing: .dsSpacingSm) {
-                    if let energy = briefing.energyBank {
-                        Text("Energy \(energy.current)")
-                            .font(.dsBodySm.weight(.semibold))
-                            .foregroundStyle(Color.dsHorizonText)
-                    }
-                    ExplanationWhyButton(key: key, date: briefing.date, subject: String(localized: "Energy"))
-                }
-                .frame(width: contentWidth, alignment: .center)
-            }
-
-            if let key = briefing.sleepScoreExplanationKey {
-                HStack(spacing: .dsSpacingSm) {
-                    Group {
-                        if let pct = briefing.sleepQuality?.scorePct {
-                            Text("Sleep score \(pct)")
-                        } else {
-                            Text("Sleep score")
-                        }
-                    }
-                    .font(.dsBodySm.weight(.semibold))
-                    .foregroundStyle(Color.dsHorizonText)
-                    ExplanationWhyButton(key: key, date: briefing.date, subject: String(localized: "Sleep score"))
-                }
-                .frame(width: contentWidth, alignment: .center)
-            }
 
             if let todayInsights {
                 InsightPairView(snapshot: todayInsights, stale: insightsStale)
@@ -167,6 +144,15 @@ struct TodayHeroBlock: View {
         .frame(width: contentWidth, alignment: .leading)
     }
 
+    /// A compact "?" under a ring, shown only when the server announces an
+    /// explanation for exactly the number that ring shows.
+    @ViewBuilder
+    private func ringWhy(key: String?, subject: String) -> some View {
+        if let key {
+            ExplanationWhyButton(key: key, date: briefing.date, subject: subject, compact: true)
+        }
+    }
+
     private func ring(value: String, label: LocalizedStringKey, title: LocalizedStringKey,
                       fraction: Double?, appearance: DomainAppearance) -> some View {
         VStack(spacing: 10) {
@@ -179,7 +165,7 @@ struct TodayHeroBlock: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } else {
-                Text(appearance == .sleep ? LocalizedStringKey("Today sleep ring title") : title)
+                Text(appearance == .sleep && briefing.sleepQuality?.scorePct == nil ? LocalizedStringKey("Today sleep ring title") : title)
                     .font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsHorizonText)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("today-ring-caption-\(appearance)")

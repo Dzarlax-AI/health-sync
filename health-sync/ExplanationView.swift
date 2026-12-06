@@ -481,11 +481,14 @@ struct ExplanationWhyButton: View {
     var date: String?
     /// Names what is explained, for VoiceOver ("Why? Energy").
     var subject: String?
+    /// Icon-only form for tight spots such as under the Today rings.
+    var compact = false
     @State private var isPresented = false
 
     var body: some View {
         Button { isPresented = true } label: {
             Label("Why?", systemImage: "questionmark.circle")
+                .labelStyle(WhyLabelStyle(compact: compact))
                 .font(.dsCaption.weight(.semibold))
                 .foregroundStyle(Color.dsAccent)
                 .padding(.horizontal, 10)
@@ -499,6 +502,17 @@ struct ExplanationWhyButton: View {
         .accessibilityLabel(subject.map { "\(String(localized: "Why?")) \($0)" } ?? String(localized: "Why?"))
         .accessibilityIdentifier("explanation-why-\(key)")
         .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date) }
+    }
+}
+
+private struct WhyLabelStyle: LabelStyle {
+    let compact: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if compact {
+            configuration.icon
+        } else {
+            HStack(spacing: 4) { configuration.icon; configuration.title }
+        }
     }
 }
 
