@@ -97,7 +97,7 @@ struct SleepView: View {
                                 DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
                             }
                             if isLoading && nights.isEmpty {
-                                ProgressView().padding(.top, 60)
+                                ProgressView().accessibilityLabel("Loading").padding(.top, 60)
                             } else if let err = loadError, nights.isEmpty {
                                 DashboardErrorBlock(error: err) { Task { await load() } }
                             } else if nights.isEmpty {
@@ -220,6 +220,7 @@ struct SleepView: View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             VStack(alignment: .leading, spacing: .dsSpacingSm) {
                 Text("Trend")
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("sleep-trend-title")
                     .font(.dsBody.weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText)
@@ -230,7 +231,7 @@ struct SleepView: View {
 
             Chart(stagePoints) { p in
                 BarMark(
-                    x: .value("Date", p.date, unit: .day),
+                    x: .value("Date", p.date, unit: .day, calendar: MetricDateWindow.calendar),
                     y: .value("Hours", p.hours),
                     width: .ratio(0.8)
                 )
@@ -245,14 +246,9 @@ struct SleepView: View {
             ])
             .chartLegend(.hidden)
             .chartXAxis {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(Color.dsHorizonBorder)
-                        AxisValueLabel { if let date = value.as(Date.self) { Text(verbatim: DisplayFormat.day(date, style: .short)) } }
-                            .foregroundStyle(Color.dsHorizonTextSecondary)
-                    }
-                }
+                dashboardDateAxis(ticks: DashboardChartAxis.ticks(stagePoints.map(\.date),
+                                                                  accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                                                                  centered: true))
             }
             .chartYAxis {
                 AxisMarks(position: .leading, values: [0, 4, 8, 12]) { _ in
@@ -262,7 +258,20 @@ struct SleepView: View {
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                 }
             }
+            .dashboardYAxisUnit(String(localized: "Hours"))
+            .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)
+            .dashboardChartAccessibility(DashboardChartAccessibility(
+                title: String(localized: "Trend"), unit: String(localized: "Hours"),
+                series: SleepStageName.series(stagePoints.map { ($0.date, $0.stage, $0.hours) }),
+                isContinuous: false,
+                latestDescription: nights.last.map { night in
+                    night.stageSegments
+                        .map { "\(SleepStageName.localized($0.stage)) \(SleepPresentation.hours($0.hours))" }
+                        .joined(separator: ", ")
+                }
+            ))
+            .accessibilityIdentifier("sleep-trend-chart")
 
             VStack(alignment: .leading, spacing: .dsSpacingSm) {
                 if dynamicTypeSize.isAccessibilitySize,
@@ -307,25 +316,35 @@ struct SleepView: View {
         // different from their staged Watch nights. Stays hidden for
         // normal Apple-Watch-with-stages nights.
         let noStages = night.stagesNotMeasured
-        return HStack(spacing: 8) {
+        // Three columns break mid-word at accessibility sizes; stack them.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: .dsSpacingXs))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             if let source = night.displayedSource {
-                Image(systemName: sourceIcon(for: source))
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .frame(width: 18)
-                Text("Source")
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                HStack(spacing: 8) {
+                    Image(systemName: sourceIcon(for: source))
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .frame(minWidth: 18)
+                        .accessibilityHidden(true)
+                    Text("Source")
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                }
                 Text(verbatim: source)
                     .font(.dsCaption.weight(.medium))
                     .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if noStages {
                 Text("· stages not measured")
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
+        .accessibilityElement(children: .combine)
         .padding(.horizontal, .dsSpacing)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -344,6 +363,7 @@ struct SleepView: View {
         VStack(spacing: .dsSpacingSm) {
             Image(systemName: isError ? "exclamationmark.triangle" : "moon.zzz")
                 .font(.system(size: 40))
+                .accessibilityHidden(true)
                 .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
             Text(message)
                 .font(.dsBodySm)
@@ -407,6 +427,7 @@ private struct SleepRangePicker: View {
             ForEach([7, 30, 90], id: \.self) { range in
                 Button("\(range)d") { days = range }
                     .accessibilityIdentifier("sleep-range-\(range)")
+                    .accessibilityAddTraits(range == days ? .isSelected : [])
                     .font(.dsCaption.weight(.semibold))
                     .foregroundStyle(range == days ? Color.dsHorizonBackground : Color.dsHorizonTextSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -416,6 +437,8 @@ private struct SleepRangePicker: View {
         .padding(3)
         .background(Color.dsHorizonSurfaceTint, in: RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.dsHorizonBorder, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Chart range")
         .onChange(of: days) { _, _ in didChange() }
     }
 }

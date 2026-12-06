@@ -24,6 +24,7 @@ struct HealthSupportView: View {
             .padding(.bottom, .dsTabBarClearance)
         }
         .background(Color.dsHorizonBackground)
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle("Setup & support")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("support-scroll")

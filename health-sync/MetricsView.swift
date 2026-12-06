@@ -43,7 +43,7 @@ struct MetricsView: View {
                 .ignoresSafeArea()
 
                 if isLoading && metrics.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let err = loadError, metrics.isEmpty {
                     VStack(spacing: .dsSpacing) {
                         Image(systemName: missingConfiguration ? "server.rack" : "exclamationmark.triangle")
@@ -96,6 +96,7 @@ struct MetricsView: View {
                     }
                 }
             }
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .navigationTitle("Metrics")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))

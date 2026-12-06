@@ -10383,6 +10383,75 @@
           }
         }
       }
+    },
+    "%@ to %@, latest %@": {
+      "comment": "VoiceOver chart summary: first date, last date, latest value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ to %2$@, latest %3$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "с %1$@ по %2$@, последнее значение %3$@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "od %1$@ do %2$@, poslednja vrednost %3$@"
+          }
+        }
+      }
+    },
+    "Loading": {
+      "comment": "Accessibility label for a loading spinner",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Učitavanje"
+          }
+        }
+      }
+    },
+    "Unread message": {
+      "comment": "VoiceOver value for an unread Inbox row",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unread"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не прочитано"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepročitano"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

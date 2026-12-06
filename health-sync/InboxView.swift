@@ -77,7 +77,7 @@ struct TodayPendingCheckinCard: View {
             if let errorMessage {
                 Text(verbatim: errorMessage)
                     .font(.footnote)
-                    .foregroundStyle(Color.dsDanger)
+                    .foregroundStyle(Color.dsDangerText)
             }
         }
         .padding(.dsSpacing)
@@ -172,7 +172,7 @@ struct InboxView: View {
                     }
 
                     if isLoading && page.items.isEmpty {
-                        ProgressView()
+                        ProgressView().accessibilityLabel("Loading")
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, .dsSpacingXl)
                     } else if unavailable {
@@ -219,7 +219,7 @@ struct InboxView: View {
                                 Task { await loadMore() }
                             } label: {
                                 if isLoadingMore {
-                                    ProgressView()
+                                    ProgressView().accessibilityLabel("Loading")
                                         .frame(maxWidth: .infinity)
                                 } else {
                                     Text("Load older")
@@ -238,6 +238,7 @@ struct InboxView: View {
                 await reloadAll()
             }
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -365,6 +366,7 @@ private struct InboxItemRow: View {
                     Circle()
                         .fill(Color.dsAccent)
                         .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
                 }
                 Text(verbatim: item.title)
                     .font(.headline)
@@ -394,6 +396,9 @@ private struct InboxItemRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
         .horizonSurface()
+        // The unread dot is colour only; VoiceOver hears it as a value.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isUnread ? Text("Unread message") : Text(verbatim: ""))
     }
 
     private var promptSubtitle: String {
@@ -435,7 +440,7 @@ struct InboxDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: .dsSpacing) {
                     if isLoading && detail == nil {
-                        ProgressView()
+                        ProgressView().accessibilityLabel("Loading")
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, .dsSpacingXl)
                     } else if let loadError, detail == nil {
@@ -486,6 +491,7 @@ struct InboxDetailView: View {
                 .padding(.vertical, .dsSpacing)
             }
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle(detail?.title ?? String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: itemID) {

@@ -13,6 +13,16 @@ extension ExplanationTone {
         case .neutral:  return .dsTextSecondary
         }
     }
+
+    /// Text-safe variant: the status fills measure about 3.1:1 as small text.
+    var textColor: Color {
+        switch self {
+        case .positive: return .dsGoodText
+        case .negative: return .dsDangerText
+        case .warning:  return .dsWarnText
+        case .info, .neutral: return color
+        }
+    }
 }
 
 /// Signed bar geometry. `scale` is the absolute value that fills half of the
@@ -86,7 +96,7 @@ private struct ExplanationEquationView: View {
                     VStack(spacing: 2) {
                         Text(verbatim: term.text)
                             .font(.system(.title3, design: .rounded).weight(term.isResult ? .bold : .semibold))
-                            .foregroundStyle(term.isResult ? Color.dsText : term.tone.color)
+                            .foregroundStyle(term.isResult ? Color.dsText : term.tone.textColor)
                         Text(verbatim: term.label)
                             .font(.dsCaption)
                             .foregroundStyle(Color.dsTextSecondary)
@@ -118,7 +128,7 @@ private struct ExplanationContributionsView: View {
                             Text(verbatim: label).font(.dsBodySm.weight(.medium)).foregroundStyle(Color.dsText)
                         }
                         Spacer(minLength: .dsSpacingSm)
-                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.color)
+                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.textColor)
                     }
                     if item.value != nil {
                         SignedBar(fraction: ExplanationBarGeometry.fraction(value: item.value, scale: scale),
@@ -168,7 +178,7 @@ private struct ExplanationChangesView: View {
                             Text(verbatim: label).font(.dsBodySm).foregroundStyle(Color.dsText)
                         }
                         Spacer(minLength: .dsSpacingSm)
-                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.color)
+                        Text(verbatim: item.text).font(.dsBodySm.weight(.semibold)).foregroundStyle(item.tone.textColor)
                     }
                     if let detail = item.detail, !detail.isEmpty {
                         Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
@@ -303,7 +313,7 @@ struct ExplanationSheet: View {
                 VStack(alignment: .leading, spacing: .dsSpacingLg) {
                     switch loader.phase {
                     case .loading:
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                        ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity).padding(.top, 60)
                     case .failed:
                         VStack(spacing: .dsSpacing) {
                             Text("Couldn't load the explanation.")
@@ -365,6 +375,9 @@ struct ExplanationWhyButton: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(Capsule().fill(Color.dsSurface2))
+                // Compact capsule, 44 pt tap target.
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("explanation-why-\(key)")

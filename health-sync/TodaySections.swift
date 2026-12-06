@@ -35,7 +35,7 @@ struct TodayPageHeader: View {
                             .overlay(alignment: .topTrailing) {
                                 if inboxUnreadCount > 0 {
                                     Text(verbatim: inboxUnreadCount > 99 ? "99+" : "\(inboxUnreadCount)")
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.caption2.weight(.bold))
                                         .foregroundStyle(Color.dsAccentForeground)
                                         .padding(.horizontal, 4)
                                         .frame(minWidth: 16, minHeight: 16)
@@ -244,8 +244,10 @@ private struct TodayInsightDomainLink: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: isNavigable ? "chevron.right" : "circle.fill")
-                    .font(.system(size: isNavigable ? 13 : 7, weight: .semibold))
+                    .font(isNavigable ? .dsCaption.weight(.semibold) : .system(.caption2).weight(.semibold))
+                    .imageScale(isNavigable ? .medium : .small)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .accessibilityHidden(true)
             }
             Text(dataStateLabel).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
 
@@ -313,8 +315,9 @@ private struct TodayHeaderSyncButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.dsCaption.weight(.bold))
                     .foregroundStyle(tint)
+                    .accessibilityHidden(true)
                 Text(label)
                     .font(.dsCaption.weight(.semibold))
             }
@@ -616,7 +619,8 @@ private struct TodayDailyPlanCard: View {
                             .foregroundStyle(Color.dsAccent)
                         Spacer()
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.dsCaption.weight(.semibold))
+                            .accessibilityHidden(true)
                             .foregroundStyle(Color.dsAccent)
                     }
                     .contentShape(Rectangle())
@@ -634,7 +638,7 @@ private struct TodayDailyPlanCard: View {
             if !hasFreshPlan && (aiGenerating || aiResponse?.generating == true || aiResponse?.freshForDecision == false) {
                 Label("Detailed plan is updating", systemImage: "arrow.trianglehead.2.clockwise")
                     .font(.dsCaption.weight(.medium))
-                    .foregroundStyle(Color.dsWarn)
+                    .foregroundStyle(Color.dsWarnText)
             }
         }
         .padding(.dsSpacing)
@@ -693,7 +697,6 @@ private struct TodayHeroDetails: View {
             if !history.isEmpty {
                 TodayReadinessSparkline(history: history)
                     .frame(height: 56)
-                    .accessibilityLabel("Readiness trend")
             }
         }
     }
@@ -718,6 +721,11 @@ private struct TodayReadinessSparkline: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartYScale(domain: 0...100)
+        .dashboardChartAccessibility(DashboardChartAccessibility(
+            title: String(localized: "Readiness trend"),
+            series: [.init(name: String(localized: "Readiness"),
+                           points: points.map { ($0.date, Double($0.score)) })]
+        ))
     }
 }
 
@@ -819,29 +827,33 @@ private struct TodayStressFlagChip: View {
 
     var body: some View {
         let style = todayStressFlagStyle(detail.key)
-        Text(detail.label)
-            .font(.dsCaption.weight(.medium))
-            .foregroundStyle(style.foreground)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(style.background))
-            .overlay(
-                Capsule().strokeBorder(
-                    style.foreground.opacity(0.4),
-                    style: style.isDashed
-                        ? StrokeStyle(lineWidth: 1, dash: [3, 2])
-                        : StrokeStyle(lineWidth: 0)
-                )
-            )
-            .contentShape(Capsule())
-            .onTapGesture {
-                withAnimation(.snappy) {
-                    expandedStressFlag = (expandedStressFlag == detail.key) ? nil : detail.key
-                }
+        Button {
+            withAnimation(.snappy) {
+                expandedStressFlag = (expandedStressFlag == detail.key) ? nil : detail.key
             }
-            .accessibilityLabel(detail.label)
-            .accessibilityHint(detail.description)
-            .accessibilityAddTraits(.isButton)
+        } label: {
+            Text(detail.label)
+                .font(.dsCaption.weight(.medium))
+                .foregroundStyle(style.foreground)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(style.background))
+                .overlay(
+                    Capsule().strokeBorder(
+                        style.foreground.opacity(0.4),
+                        style: style.isDashed
+                            ? StrokeStyle(lineWidth: 1, dash: [3, 2])
+                            : StrokeStyle(lineWidth: 0)
+                    )
+                )
+                // The visible chip stays compact; the tap target is 44 pt.
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(detail.label)
+        .accessibilityHint(detail.description)
+        .accessibilityAddTraits(expandedStressFlag == detail.key ? .isSelected : [])
     }
 }
 
@@ -854,6 +866,7 @@ struct TodayAlertsBlock: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.dsDanger)
+                        .accessibilityHidden(true)
                     Text(alert.text)
                         .font(.dsBodySm)
                         .foregroundStyle(Color.dsHorizonText)
@@ -866,7 +879,7 @@ struct TodayAlertsBlock: View {
                 VStack(alignment: .leading, spacing: .dsSpacingSm) {
                     Label("Signals to watch", systemImage: "exclamationmark.circle")
                         .font(.dsBodySm.weight(.semibold))
-                        .foregroundStyle(Color.dsWarn)
+                        .foregroundStyle(Color.dsWarnText)
                     ForEach(watchAlerts, id: \.text) { alert in
                         TodayWatchAlert(alert: alert)
                     }
@@ -898,8 +911,12 @@ private struct TodayWatchAlert: View {
                 .lineLimit(expanded ? nil : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !expanded {
-                Button("Show more") {
+                Button {
                     withAnimation(.snappy) { expanded = true }
+                } label: {
+                    Text("Show more")
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .font(.dsCaption.weight(.semibold))
                 .foregroundStyle(Color.dsAccent)
@@ -920,7 +937,7 @@ struct TodayAIInsightBlock: View {
         } else if generating {
             Label("Recommendation is updating", systemImage: "arrow.trianglehead.2.clockwise")
                 .font(.dsCaption.weight(.medium))
-                .foregroundStyle(Color.dsWarn)
+                .foregroundStyle(Color.dsWarnText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.dsSpacing)
                 .todayRecommendationSurface()
@@ -980,7 +997,8 @@ private struct TodayAIInsightExpanded: View {
                             .foregroundStyle(Color.dsAccent)
                         Spacer()
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.dsCaption.weight(.semibold))
+                            .accessibilityHidden(true)
                             .foregroundStyle(Color.dsAccent)
                     }
                     .contentShape(Rectangle())
@@ -1162,7 +1180,8 @@ private struct TodayAIInsightReason: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .padding(.top, 4)
             }
@@ -1330,7 +1349,8 @@ private struct TodayOverviewSectionRow: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.dsCaption.weight(.semibold))
+                    .accessibilityHidden(true)
             }
 
             if !section.summary.isEmpty {
@@ -1354,6 +1374,7 @@ struct TodayEmptyState: View {
         VStack(spacing: .dsSpacingSm) {
             Image(systemName: isError ? "exclamationmark.triangle" : "tray")
                 .font(.system(size: 40))
+                .accessibilityHidden(true)
                 .foregroundStyle(isError ? Color.dsDanger : Color.dsHorizonTextSecondary)
             Text(message)
                 .font(.dsBodySm)
@@ -1373,9 +1394,9 @@ private struct TodayStressFlagStyle {
 private func todayStressFlagStyle(_ key: String) -> TodayStressFlagStyle {
     switch key {
     case "illness_signature":
-        return .init(foreground: .dsDanger, background: .dsDangerBg, isDashed: false)
+        return .init(foreground: .dsDangerText, background: .dsDangerBg, isDashed: false)
     case "recovery_debt":
-        return .init(foreground: .dsWarn, background: .dsWarnBg, isDashed: false)
+        return .init(foreground: .dsWarnText, background: .dsWarnBg, isDashed: false)
     case "parasympathetic_rebound":
         return .init(foreground: .dsCardio, background: .dsCardio.opacity(0.12), isDashed: false)
     case "stale_stress", "calibration_warmup":
@@ -1385,11 +1406,12 @@ private func todayStressFlagStyle(_ key: String) -> TodayStressFlagStyle {
     }
 }
 
+/// Used for caption text, so it takes the text-safe status colours.
 private func todayTrendColor(_ status: String?) -> Color {
     switch status {
-    case "good":    return .dsGood
-    case "warn":    return .dsWarn
-    case "danger":  return .dsDanger
+    case "good":    return .dsGoodText
+    case "warn":    return .dsWarnText
+    case "danger":  return .dsDangerText
     default:        return .dsHorizonTextSecondary
     }
 }
