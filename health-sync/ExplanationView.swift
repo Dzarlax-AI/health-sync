@@ -532,12 +532,24 @@ struct SleepExplanationEntry: View {
         .task(id: date) {
             key = nil
             scoreKey = nil
-            async let comparison = try? await ServerClient.shared.sleepComparison(date: date)
-            async let briefing = try? await ServerClient.shared.healthBriefing()
-            let (cmp, brief) = await (comparison, briefing)
-            guard !Task.isCancelled else { return }
-            key = cmp?.explanationKey
-            scoreKey = brief?.sleepScoreExplanationKey(forNight: date)
+            // Run both requests concurrently and publish each key as soon as
+            // its own request completes, so a slow or failed briefing never
+            // hides the sleep-duration "Why?" (and vice versa).
+            let night = date
+            await withTaskGroup(of: (isComparison: Bool, key: String?).self) { group in
+                group.addTask {
+                    let cmp = try? await ServerClient.shared.sleepComparison(date: night)
+                    return (true, cmp?.explanationKey)
+                }
+                group.addTask {
+                    let brief = try? await ServerClient.shared.healthBriefing()
+                    return (false, brief?.sleepScoreExplanationKey(forNight: night))
+                }
+                for await result in group {
+                    guard !Task.isCancelled else { return }
+                    if result.isComparison { key = result.key } else { scoreKey = result.key }
+                }
+            }
         }
     }
 }
