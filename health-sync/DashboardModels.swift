@@ -45,8 +45,26 @@ struct BriefingResponse: Decodable, Sendable {
     /// readiness. Absent on older servers; the "Why?" entry point then hides.
     let readinessExplanationKey: String?
 
+    /// Optional (server PR #371); each decodes leniently, so an older server
+    /// or a malformed value leaves it nil and the briefing still loads.
+    var todayRaw: Lenient<String>? = nil
+    var readinessLatestRaw: Lenient<DatedValue>? = nil
+    var energyLatestRaw: Lenient<DatedValue>? = nil
+
+    /// The server's calendar day for "today" (`today`), when it sends one.
+    var today: String? { LatestDating.day(todayRaw?.value) }
+    /// "Today" for every dated-value rule: the new field, else `date`.
+    var effectiveToday: String { today ?? date }
+    /// The latest recovery score and its day, whether or not it is today's.
+    var readinessLatest: DatedValue? { readinessLatestRaw?.value }
+    /// The latest energy value and its day, whether or not it is today's.
+    var energyLatest: DatedValue? { energyLatestRaw?.value }
+
     enum CodingKeys: String, CodingKey {
         case date, greeting, overall, headline, sections, highlights
+        case todayRaw = "today"
+        case readinessLatestRaw = "readiness_latest"
+        case energyLatestRaw = "energy_latest"
         case readinessExplanationKey = "readiness_explanation_key"
         case readinessScore      = "readiness_score"
         case readinessLabel      = "readiness_label"
@@ -245,9 +263,13 @@ struct MetricCard: Decodable, Sendable, Identifiable {
     let trend30dPct: Double?
     let trend30dLabel: String?
     let trend30dStatus: String?
+    /// Day the card's value belongs to (server PR #371); nil on older servers.
+    var asOfRaw: Lenient<String>? = nil
+    var asOf: String? { LatestDating.day(asOfRaw?.value) }
 
     enum CodingKeys: String, CodingKey {
         case name, metric, value, unit
+        case asOfRaw = "as_of"
         case trendPct = "trend_pct"
         case trendLabel = "trend_label"
         case trendStatus = "trend_status"
@@ -868,7 +890,7 @@ struct CardData: Decodable, Sendable, Identifiable {
 
 // MARK: - Latest values
 
-struct LatestValue: Decodable, Sendable, Identifiable {
+struct LatestValue: Decodable, Sendable, Identifiable, Hashable {
     var id: String { metric }
     let metric: String
     let value: Double
@@ -1048,6 +1070,14 @@ struct SectionDetail: Decodable, Sendable, Hashable {
     let value: String
     let trend: String?
     let note: String?
+    /// Day the value belongs to (server PR #371); nil on older servers.
+    var asOfRaw: Lenient<String>? = nil
+    var asOf: String? { LatestDating.day(asOfRaw?.value) }
+
+    enum CodingKeys: String, CodingKey {
+        case label, value, trend, note
+        case asOfRaw = "as_of"
+    }
 }
 
 struct SectionChart: Decodable, Sendable, Hashable {

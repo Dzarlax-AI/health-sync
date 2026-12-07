@@ -117,6 +117,8 @@ struct SleepView: View {
     /// The latest night on the server, loaded independently of the trend
     /// range so a short range without data does not hide last night.
     @State private var lastNight: SleepNight?
+    /// The server's "today" (briefing); a night of any other day is dated in the header.
+    @State private var serverToday: String?
     @State private var days: Int = 30
     @State private var isLoading = false
     @State private var loadError: DashboardError?
@@ -139,7 +141,8 @@ struct SleepView: View {
                             }
                             if let last = lastNight {
                                 VStack(spacing: .dsSpacingLg) {
-                                    DomainPageHeader(title: String(localized: "Sleep"), date: last.date)
+                                    DomainPageHeader(title: String(localized: "Sleep"),
+                                                     date: LatestDating.isToday(last.date, today: serverToday) ? nil : last.date)
                                     DomainGauge(value: SleepPresentation.efficiencyText(last.efficiency),
                                                 label: "Sleep efficiency", fraction: SleepPresentation.efficiencyFraction(last.efficiency), appearance: .sleep)
                                         .accessibilityIdentifier("domain-hero-sleep")
@@ -434,13 +437,16 @@ struct SleepView: View {
             async let rangeTask = ServerClient.shared.sleepNights(days: days)
             // The latest lookup only feeds the last-night cards: its failure
             // must not hide a range that loaded.
+            async let todayTask: String? = (try? await ServerClient.shared.healthBriefing())?.effectiveToday
             async let latestTask: SleepNight.LatestLookup = {
                 do { return .loaded(try await ServerClient.shared.latestSleepNight()) }
                 catch { return .failed }
             }()
             let series = try await rangeTask
             let latest = await latestTask
+            let today = await todayTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            if let today { serverToday = today }
             nights = series
             lastNight = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
             isLoading = false

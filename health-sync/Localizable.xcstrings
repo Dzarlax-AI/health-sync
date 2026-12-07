@@ -12233,6 +12233,75 @@
         }
       },
       "comment": "Energy capacity at the start of the day, under the Energy ring"
+    },
+    "Sleep of %@": {
+      "comment": "Today ring caption: the latest night's sleep when today's night has not arrived yet; %@ is its short date",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sleep · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сон за ночь · %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "San · %@"
+          }
+        }
+      }
+    },
+    "Energy of %@": {
+      "comment": "Today ring caption: the latest energy when today's has not arrived yet; %@ is its short date",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energy · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Энергия · %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energija · %@"
+          }
+        }
+      }
+    },
+    "Recovery of %@": {
+      "comment": "Today ring caption: the latest recovery score when today's has not arrived yet; %@ is its short date",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановление · %@"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oporavak · %@"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

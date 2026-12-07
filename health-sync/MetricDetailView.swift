@@ -78,8 +78,13 @@ struct MetricDetailView: View {
                     DashboardErrorBlock(error: err, minHeight: 200) { Task { await load() } }
                 } else if points.isEmpty {
                     VStack(spacing: .dsSpacingSm) {
-                        DashboardEmptyBlock(message: historicalRange == nil ? "No data in this range." : "No records are available for these dates.",
-                                            symbol: "chart.xyaxis.line", minHeight: 200)
+                        if let latest = controller.latest {
+                            // Never an empty block while an older value exists.
+                            latestValueCard(latest)
+                        } else {
+                            DashboardEmptyBlock(message: historicalRange == nil ? "No data in this range." : "No records are available for these dates.",
+                                                symbol: "chart.xyaxis.line", minHeight: 200)
+                        }
                         if let window = controller.displayedWindow {
                             Text(window.caption).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                         }
@@ -209,7 +214,7 @@ struct MetricDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.dsSpacing)
             }
-            statsRow(label: "Latest",  value: stats.last)
+            statsRow(label: "Latest",  value: LatestDating.labeled(stats.last, date: stats.last == MetricStatsPresentation.placeholder ? nil : points.last?.date, today: serverToday))
             Divider().padding(.leading, .dsSpacing)
             statsRow(label: "Average", value: stats.avg)
             Divider().padding(.leading, .dsSpacing)
@@ -220,6 +225,30 @@ struct MetricDetailView: View {
                 Divider().padding(.leading, .dsSpacing)
                 statsRow(label: "Recorded since", value: DisplayFormat.day(range.from))
             }
+        }
+        .dsDetailCard()
+    }
+
+    /// The server's own "today" when it resolved the current period; nil for a
+    /// historical page, where every date is worth showing.
+    private var serverToday: String? {
+        historicalRange == nil ? controller.displayedWindow?.to : nil
+    }
+
+    /// The window has no points: show the newest known value with its day.
+    private func latestValueCard(_ latest: LatestValue) -> some View {
+        let unitText = displayUnit.isEmpty ? latest.unit : displayUnit
+        let number = DisplayFormat.number(latest.value)
+        let text = unitText.isEmpty ? number : "\(number) \(unitText)"
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(historicalRange == nil ? "No data in this range." : "No records are available for these dates.")
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.dsSpacing)
+            Divider().padding(.leading, .dsSpacing)
+            statsRow(label: "Latest", value: LatestDating.labeled(text, date: latest.date, today: serverToday))
+                .accessibilityIdentifier("metric-latest-value")
         }
         .dsDetailCard()
     }

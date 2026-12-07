@@ -95,11 +95,20 @@ struct EnergyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
                 VStack(spacing: 16) {
-                    DomainPageHeader(title: String(localized: "Energy"), date: data.briefing?.date)
-                    DomainGauge(value: data.briefing?.energyBank?.current.formatted() ?? "—", label: "Current energy",
-                                fraction: data.briefing?.energyBank.flatMap { Double($0.current) / 100 },
-                                appearance: appearance)
-                        .accessibilityIdentifier("energy-current")
+                    // Until today's bank exists the gauge shows the latest
+                    // energy the server has, and the header names its day.
+                    let latest = data.briefing?.energyBank == nil ? data.briefing?.energyLatest : nil
+                    DomainPageHeader(title: String(localized: "Energy"), date: latest?.date ?? data.briefing?.date)
+                    if let latest {
+                        DomainGauge(value: latest.wholeNumber.formatted(), label: "Current energy",
+                                    fraction: latest.value / 100, appearance: appearance)
+                            .accessibilityIdentifier("energy-current")
+                    } else {
+                        DomainGauge(value: data.briefing?.energyBank?.current.formatted() ?? "—", label: "Current energy",
+                                    fraction: data.briefing?.energyBank.flatMap { Double($0.current) / 100 },
+                                    appearance: appearance)
+                            .accessibilityIdentifier("energy-current")
+                    }
                     if let key = data.briefing?.energyExplanationKey {
                         ExplanationWhyButton(key: key, date: data.briefing?.date, subject: String(localized: "Energy"))
                     }
@@ -124,6 +133,9 @@ struct EnergyView: View {
                         DomainValueCard(title: "Strain", value: bank.strain.formatted(), icon: "figure.run", appearance: appearance)
                         DomainValueCard(title: "Stress", value: bank.stress.formatted(), icon: "waveform.path.ecg", appearance: appearance)
                     }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
+                } else if data.briefing?.energyLatest != nil {
+                    // The gauge above already shows the latest value and its day.
+                    EmptyView()
                 } else if data.briefingFailed || data.briefing != nil {
                     Text("Current energy is unavailable").foregroundStyle(Color.dsHorizonTextSecondary)
                 } else {

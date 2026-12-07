@@ -256,7 +256,11 @@ enum InsightFixtures {
         if ProcessInfo.processInfo.arguments.contains("--insights-v2") {
             return try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"2026-09-26","sleep":{"nights":1,"total_avg":6.2,"deep_avg":0.8,"rem_avg":1.4,"awake_avg":0.38,"efficiency":92},"sleep_quality":{"score_pct":61,"explanation_key":"sleep_score"},"readiness_today":52,"recovery_pct":52,"readiness_today_label":"Steady","readiness_explanation_key":"readiness","energy_bank":{"explanation_key":"energy","capacity":85,"current":48,"morning_level":60,"drain_so_far":12,"strain":8,"stress":4,"action_verdict":"moderate","verdict_label":"Moderate","verdict_reason":"Synthetic data"}}"#.utf8))
         }
-        return try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"2026-09-26","sleep":{"nights":1,"total_avg":7.3,"deep_avg":0.8,"rem_avg":1.8,"awake_avg":0.38,"efficiency":95},"readiness_today":72,"recovery_pct":84,"readiness_today_label":"Steady","energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,"action_verdict":"moderate","verdict_label":"Moderate","verdict_reason":"Synthetic data"}}"#.utf8))
+        // The Trends date fixture runs on the device day, so the briefing's
+        // `today` follows it (Trends compares the readiness day with it).
+        let today = ProcessInfo.processInfo.arguments.contains("--trends-date-fixture")
+            ? #""today":"\#(MetricDateWindow.iso(Date(), timeZone: .current))","# : ""
+        return try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"2026-09-26",\#(today)"sleep":{"nights":1,"total_avg":7.3,"deep_avg":0.8,"rem_avg":1.8,"awake_avg":0.38,"efficiency":95},"readiness_today":72,"recovery_pct":84,"readiness_today_label":"Steady","energy_bank":{"capacity":85,"current":58,"drain_so_far":27,"strain":12,"stress":8,"action_verdict":"moderate","verdict_label":"Moderate","verdict_reason":"Synthetic data"}}"#.utf8))
     }
 
     static func energyHistory() throws -> EnergyHistoryResponse {

@@ -415,7 +415,13 @@ final class ServerClient {
     }
 
     func latestMetricValues() async throws -> [LatestValue] {
-        try await get([LatestValue]?.self, path: "/api/metrics/latest") ?? []
+        // One malformed row must not hide the others.
+        (try await get([Lenient<LatestValue>]?.self, path: "/api/metrics/latest") ?? []).compactMap(\.value)
+    }
+
+    /// The newest value of one metric and its day; nil when the server has none.
+    func latestMetricValue(name: String) async throws -> LatestValue? {
+        try await latestMetricValues().first { $0.metric == name }
     }
 
     func listMetrics() async throws -> [MetricSummary] {

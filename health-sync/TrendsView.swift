@@ -141,11 +141,11 @@ struct TrendsView: View {
                 .accessibilityLabel("Readiness")
                 .accessibilityValue("\(latestReadinessScore)")
             VStack(alignment: .leading, spacing: 2) {
-                Text(ReadinessPresentation.title(date: history.last?.date ?? "", today: MetricDateWindow.iso(Date(), timeZone: .current)))
+                Text(ReadinessPresentation.title(date: history.last?.date ?? "", today: serverToday))
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .accessibilityIdentifier("readiness-summary-title")
-                if let date = history.last?.date {
+                if let date = history.last?.date, !LatestDating.isToday(date, today: serverToday) {
                     Text(ReadinessPresentation.dateCaption(date))
                         .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                         .accessibilityIdentifier("readiness-summary-date")
@@ -173,6 +173,11 @@ struct TrendsView: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: .dsRadiusElevatedCard, style: .continuous))
+    }
+
+    /// The briefing's "today"; the device day only until the briefing arrives.
+    private var serverToday: String {
+        currentBriefing?.effectiveToday ?? MetricDateWindow.iso(Date(), timeZone: .current)
     }
 
     private var readinessChangeExplanation: String? {

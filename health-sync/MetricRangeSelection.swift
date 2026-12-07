@@ -88,6 +88,9 @@ final class MetricDetailController {
     /// Server display bounds for the value axis; nil leaves the app's scale.
     private(set) var axis: DashboardChartScale.AxisHint?
     private(set) var availableRange: MetricDateWindow?
+    /// The newest value and its day, looked up only when the window has no
+    /// points, so the page shows the last known value instead of an empty block.
+    private(set) var latest: LatestValue?
     private(set) var isLoading = false
     private(set) var loadError: DashboardError?
     private var requestID = UUID()
@@ -96,6 +99,7 @@ final class MetricDetailController {
     /// days" in the account time zone instead of the device-computed window.
     private let data: @MainActor (String, MetricDateWindow, Int?) async throws -> MetricDataResponse
     private let range: @MainActor (String) async throws -> MetricDateRange
+    private let latestLookup: @MainActor (String) async throws -> LatestValue?
     private let context: @MainActor () throws -> String
 
     init(data: @escaping @MainActor (String, MetricDateWindow, Int?) async throws -> MetricDataResponse = { metric, window, days in
@@ -103,9 +107,12 @@ final class MetricDetailController {
         return try await ServerClient.shared.metricData(name: metric, from: window.from, to: window.to, bucket: "day")
     }, range: @escaping @MainActor (String) async throws -> MetricDateRange = {
         try await ServerClient.shared.metricRange(name: $0)
+    }, latest: @escaping @MainActor (String) async throws -> LatestValue? = {
+        try await ServerClient.shared.latestMetricValue(name: $0)
     }, context: @escaping @MainActor () throws -> String = { try ServerClient.shared.dashboardContext() }) {
         self.data = data
         self.range = range
+        self.latestLookup = latest
         self.context = context
     }
 
@@ -119,6 +126,7 @@ final class MetricDetailController {
         defer { if requestID == id { isLoading = false } }
         loadError = nil
         availableRange = nil
+        latest = nil
         do {
             let requestedContext = try context()
             let identity = requestedContext + "|" + metric
@@ -151,7 +159,12 @@ final class MetricDetailController {
             isLoading = false
             // Bounds enrich both the stats card and empty history navigation.
             let bounds = await readRange(metric)
-            if mayPublish() { availableRange = bounds }
+            guard mayPublish() else { return }
+            availableRange = bounds
+            if points.isEmpty {
+                let value = await readLatest(metric, bounds: bounds)
+                if mayPublish() { latest = value }
+            }
         } catch {
             guard requestID == id, !Task.isCancelled else { return }
             if let mapped = DashboardError.make(error) {
@@ -167,8 +180,21 @@ final class MetricDetailController {
         summary = nil
         axis = nil
         availableRange = nil
+        latest = nil
         displayedWindow = nil
         appliedIdentity = nil
+    }
+
+    /// The newest known value: the server's latest lookup, else the day the
+    /// server says the data ends on.
+    private func readLatest(_ metric: String, bounds: MetricDateWindow?) async -> LatestValue? {
+        if let value = try? await latestLookup(metric), value.value.isFinite, LatestDating.day(value.date) != nil {
+            return value
+        }
+        guard let bounds, let one = MetricDateWindow(from: bounds.to, to: bounds.to),
+              let response = try? await data(metric, one, nil),
+              let point = response.points?.last, point.qty.isFinite else { return nil }
+        return LatestValue(metric: metric, value: response.summary?.last ?? point.qty, unit: "", date: point.date)
     }
 
     private func readRange(_ metric: String) async -> MetricDateWindow? {

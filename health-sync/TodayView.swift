@@ -8,6 +8,7 @@ struct TodayView: View {
     private let syncEngine = SyncEngine.shared
     @State private var briefing: BriefingResponse?
     @State private var history: [ReadinessPoint] = []
+    @State private var latestNight: SleepNight?
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
@@ -120,6 +121,7 @@ struct TodayView: View {
             // dashboard while the first response for this endpoint loads.
             briefing = nil
             history = []
+            latestNight = nil
             aiBriefing.reset()
             todayInsights.reset()
             inboxController.reset()
@@ -179,7 +181,8 @@ struct TodayView: View {
                     aiResponse: nil,
                     aiGenerating: false,
                     todayInsights: nil,
-                    showsNarrative: false
+                    showsNarrative: false,
+                    latestNight: latestNight
                 )
                 TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
                     .frame(width: width)
@@ -199,14 +202,15 @@ struct TodayView: View {
                     aiGenerating: aiBriefing.generating,
                     todayInsights: todayInsights.response,
                     insightsStale: todayInsights.isStale,
-                    insightsIdentity: todayInsights.contentIdentity
+                    insightsIdentity: todayInsights.contentIdentity,
+                    latestNight: latestNight
                 )
                 if let alerts = briefing.alerts, !alerts.isEmpty {
                     TodayAlertsBlock(alerts: alerts)
                         .frame(width: width)
                 }
                 if let todaySnapshot = todayInsights.response, !todaySnapshot.domains.isEmpty {
-                    TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection)
+                    TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection, today: briefing.effectiveToday)
                         .frame(width: width)
                 }
                 if todayInsights.response == nil, briefing.dailyDecision == nil, !aiBriefing.disabled {
@@ -330,6 +334,7 @@ struct TodayView: View {
         loadError = nil
         async let briefingTask = ServerClient.shared.healthBriefing()
         async let historyTask = ServerClient.shared.readinessHistory(days: 30)
+        async let nightTask = ServerClient.shared.latestSleepNight()
 
         do {
             let briefing = try await briefingTask
@@ -338,6 +343,12 @@ struct TodayView: View {
             let loadedHistory = (try? await historyTask) ?? []
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
             self.history = loadedHistory
+            // A failed lookup keeps the night already on screen; only a
+            // successful answer (a night or none) replaces it.
+            if let night = try? await nightTask {
+                guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+                self.latestNight = night
+            }
             self.lastLoadedAt = Date()
         } catch {
             guard !Task.isCancelled, requestGeneration == loadGeneration,

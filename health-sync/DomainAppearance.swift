@@ -236,6 +236,8 @@ struct DomainValueCard: View {
     let icon: String
     let appearance: DomainAppearance
     var note: String?
+    /// Short day of an older value; nil for today's.
+    var dateLabel: String?
     @Environment(\.cardHeaderHeight) private var headerHeight
 
     var body: some View {
@@ -256,6 +258,9 @@ struct DomainValueCard: View {
                 Text(value).font(.system(.title2, design: .rounded).weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText).monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
+                if let dateLabel {
+                    Text(verbatim: dateLabel).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                }
                 if let note, !note.isEmpty {
                     Text(note).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
                 }
