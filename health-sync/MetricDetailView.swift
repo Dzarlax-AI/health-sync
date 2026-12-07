@@ -119,6 +119,9 @@ struct MetricDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("metric-detail-\(metric)")
         .refreshable { await load() }
+        .task(id: monitor == nil ? "" : metric) {
+            if monitor != nil { await MetricNameStore.shared.ensureLoaded() }
+        }
         .task(id: "\(metric)|\(window.from)|\(window.to)|\(historicalRange != nil)") {
             await load()
         }
@@ -299,7 +302,13 @@ struct MetricDetailView: View {
     }
 
     private var unitMetadata: MetricUnitMetadata {
-        MetricUnitMetadata(metric: metric, units: unit, status: unitStatus)
+        // A monitor tile opens this screen without a catalog row, so its unit
+        // comes from the metric catalog (loaded below) rather than the caller.
+        if monitor != nil, unit.isEmpty, unitStatus == nil,
+           let catalog = MetricNameStore.shared.unitMetadata(for: metric) {
+            return catalog
+        }
+        return MetricUnitMetadata(metric: metric, units: unit, status: unitStatus)
     }
 
     private var displayUnit: String {

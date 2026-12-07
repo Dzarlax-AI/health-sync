@@ -42,4 +42,12 @@ struct TodayMonitorChartTests {
         #expect(MonitorChartContext.latestDayCaption(lastPoint: "2026-12-05", today: "2026-12-07")
                 == DisplayFormat.day("2026-12-05", style: .short))
     }
+
+    @Test @MainActor func catalogSuppliesMonitorMetricUnit() throws {
+        let json = #"{"name":"heart_rate_variability","units":"ms","count":3,"min":"2026-01-01","max":"2026-01-02","unit_status":"known"}"#
+        let store = MetricNameStore(metrics: [try JSONDecoder().decode(MetricSummary.self, from: Data(json.utf8))])
+        let unit = try #require(store.unitMetadata(for: "heart_rate_variability"))
+        #expect(unit.displayUnit == "ms")
+        #expect(store.unitMetadata(for: "unknown_id") == nil)
+    }
 }
