@@ -141,14 +141,17 @@ struct TodayHeroBlock: View {
                     // One rule with the sleep tab: until today's night arrives
                     // the ring shows the latest night the server has, dated.
                     let score = briefing.sleepQuality?.scorePct
-                    let night = score == nil ? latestNight.flatMap { $0.asleepHours != nil ? $0 : nil } : nil
+                    let night = score == nil ? latestNight : nil
+                    let nightTitle: LocalizedStringKey = night.map { $0.date != briefing.date } == true
+                        ? "Sleep of \(DisplayFormat.day(night!.date, style: .short))" : "Sleep last night"
                     Button { selection = .sleep } label: {
                         if let score {
                             gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
                                   fraction: Double(score) / 100, appearance: .sleep)
                         } else if let night {
+                            // A night without sleep time still names its day.
                             gauge(value: SleepPresentation.hours(night.asleepHours), score: nil,
-                                  label: "Sleep time", title: "Sleep last night",
+                                  label: "Sleep time", title: nightTitle,
                                   fraction: nil, appearance: .sleep)
                         } else {
                             // No night on the server at all: a dash, not "0%".
@@ -157,7 +160,7 @@ struct TodayHeroBlock: View {
                         }
                     }.accessibilityIdentifier("today-ring-sleep")
                     if let night, night.date != briefing.date {
-                        caption(title: "Sleep of \(DisplayFormat.day(night.date, style: .short))", appearance: .sleep, key: nil)
+                        caption(title: nightTitle, appearance: .sleep, key: nil)
                     } else {
                         caption(title: "Sleep last night", appearance: .sleep,
                                 key: score != nil ? briefing.sleepScoreExplanationKey : nil,

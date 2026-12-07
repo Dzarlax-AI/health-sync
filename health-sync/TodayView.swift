@@ -121,6 +121,7 @@ struct TodayView: View {
             // dashboard while the first response for this endpoint loads.
             briefing = nil
             history = []
+            latestNight = nil
             aiBriefing.reset()
             todayInsights.reset()
             inboxController.reset()
@@ -342,9 +343,12 @@ struct TodayView: View {
             let loadedHistory = (try? await historyTask) ?? []
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
             self.history = loadedHistory
-            let night = try? await nightTask
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.latestNight = night ?? nil
+            // A failed lookup keeps the night already on screen; only a
+            // successful answer (a night or none) replaces it.
+            if let night = try? await nightTask {
+                guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+                self.latestNight = night
+            }
             self.lastLoadedAt = Date()
         } catch {
             guard !Task.isCancelled, requestGeneration == loadGeneration,
