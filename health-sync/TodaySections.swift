@@ -140,13 +140,17 @@ struct TodayHeroBlock: View {
                         if let score {
                             gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
                                   fraction: Double(score) / 100, appearance: .sleep)
-                        } else {
-                            gauge(value: briefing.sleep.map { "\(Int($0.efficiency.rounded()))%" } ?? "—", score: nil,
+                        } else if let efficiency = briefing.sleep?.efficiency, efficiency > 0 {
+                            gauge(value: "\(Int(efficiency.rounded()))%", score: nil,
                                   label: "Sleep efficiency", title: "Sleep efficiency",
-                                  fraction: briefing.sleep.map { $0.efficiency / 100 }, appearance: .sleep)
+                                  fraction: efficiency / 100, appearance: .sleep)
+                        } else {
+                            // No night yet (before the watch syncs sleep): a dash, not "0%".
+                            gauge(value: "—", score: nil, label: "of 100", title: "Sleep last night",
+                                  fraction: nil, appearance: .sleep)
                         }
                     }.accessibilityIdentifier("today-ring-sleep")
-                    caption(title: score != nil ? "Sleep last night" : "Today sleep ring title", appearance: .sleep,
+                    caption(title: score != nil || (briefing.sleep?.efficiency ?? 0) <= 0 ? "Sleep last night" : "Today sleep ring title", appearance: .sleep,
                             key: score != nil ? briefing.sleepScoreExplanationKey : nil,
                             subject: String(localized: "Sleep score"))
                 }
