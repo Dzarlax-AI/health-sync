@@ -9,7 +9,9 @@ import Charts
 struct SectionDetailView: View {
     let sectionKey: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The briefing: the recovery hero's score, and "today" for every dated value.
     @State private var recoveryBriefing: BriefingResponse?
+    private var today: String? { recoveryBriefing?.effectiveToday }
     private var appearance: DomainAppearance { DomainAppearance(key: sectionKey) }
     private var pageTitle: String {
         if let section { return section.title }
@@ -97,9 +99,15 @@ struct SectionDetailView: View {
 
     private func sectionHero(_ section: SectionResponse) -> some View {
         VStack(spacing: .dsSpacingLg) {
-            DomainPageHeader(title: pageTitle, date: recoveryBriefing?.date)
+            // Until today's score arrives the hero shows the latest one and
+            // the header names its day.
+            let latest = recoveryBriefing?.recoveryPct == nil ? recoveryBriefing?.readinessLatest : nil
+            let firstDate = sectionKey == "recovery" ? nil
+                : section.details.first.flatMap { LatestDating.shortDate($0.asOf, today: today) == nil ? nil : $0.asOf }
+            DomainPageHeader(title: pageTitle, date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? recoveryBriefing?.date : nil))
             if sectionKey == "recovery" {
-                DomainGauge(value: recoveryBriefing?.recoveryPct.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: recoveryBriefing?.recoveryPct.map { Double($0) / 100 }, appearance: appearance)
+                let value = recoveryBriefing?.recoveryPct ?? latest?.wholeNumber
+                DomainGauge(value: value.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: value.map { Double($0) / 100 }, appearance: appearance)
                     .accessibilityIdentifier("domain-hero-recovery")
             } else if let first = section.details.first {
                 DomainGauge(value: first.value, label: Text(verbatim: first.label), fraction: nil, appearance: appearance)
@@ -142,7 +150,8 @@ struct SectionDetailView: View {
         EqualHeightGrid(items: details, id: \.self, columns: dynamicTypeSize.isAccessibilitySize ? 1 : 2) { detail in
                 DomainValueCard(title: Text(verbatim: detail.label), value: detail.value,
                                 icon: detail.trend == "up" ? "arrow.up.right" : detail.trend == "down" ? "arrow.down.right" : appearance.icon,
-                                appearance: appearance, note: detail.note)
+                                appearance: appearance, note: detail.note,
+                                dateLabel: LatestDating.shortDate(detail.asOf, today: today))
         }
         .equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
     }
@@ -402,7 +411,6 @@ struct SectionDetailView: View {
     }
 
     private func loadRecoveryOverview(generation: UUID) async {
-        guard sectionKey == "recovery" else { return }
         let value = try? await ServerClient.shared.healthBriefing()
         guard !Task.isCancelled, generation == chartLoadGeneration else { return }
         recoveryBriefing = value

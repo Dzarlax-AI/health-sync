@@ -70,16 +70,22 @@ final class ReadabilityUITests: XCTestCase {
             XCTAssertTrue(summary.waitForExistence(timeout: 5))
             XCTAssertEqual(summary.label, title)
             let date = element("readiness-summary-date", app)
-            XCTAssertFalse(date.label.isEmpty)
-            if extra.contains("--trends-historical") { XCTAssertTrue(date.label.contains("2024")) }
-            let dateLabel = date.label
+            // Today's value carries no date; an older one does.
+            let datedValue = title != "Today’s readiness"
+            if datedValue {
+                XCTAssertFalse(date.label.isEmpty)
+                if extra.contains("--trends-historical") { XCTAssertTrue(date.label.contains("2024")) }
+            } else {
+                XCTAssertFalse(date.exists)
+            }
+            let dateLabel = datedValue ? date.label : ""
             let buttons = app.segmentedControls.buttons
             XCTAssertEqual(buttons.count, 3)
             for index in [0, 2, 1] {
                 buttons.element(boundBy: index).tap()
                 XCTAssertTrue(element("readiness-comparison", app).label.contains(comparison))
                 XCTAssertEqual(summary.label, title)
-                XCTAssertEqual(date.label, dateLabel)
+                if datedValue { XCTAssertEqual(date.label, dateLabel) } else { XCTAssertFalse(date.exists) }
             }
             capture("Trends dates and comparison \(locale)", app)
             app.terminate()

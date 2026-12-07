@@ -210,7 +210,7 @@ struct TodayView: View {
                         .frame(width: width)
                 }
                 if let todaySnapshot = todayInsights.response, !todaySnapshot.domains.isEmpty {
-                    TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection)
+                    TodayInsightsDomainsBlock(snapshot: todaySnapshot, selection: $selection, today: briefing.effectiveToday)
                         .frame(width: width)
                 }
                 if todayInsights.response == nil, briefing.dailyDecision == nil, !aiBriefing.disabled {
