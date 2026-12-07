@@ -104,6 +104,9 @@ struct TodayHeroBlock: View {
     /// Today v2 puts the verdict under the rings and drops the narrative
     /// cards; the legacy layout keeps both.
     var showsNarrative = true
+    /// The newest night on the server (`/api/sleep/nights?latest=1`), the
+    /// same row the sleep tab shows.
+    var latestNight: SleepNight?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -135,24 +138,31 @@ struct TodayHeroBlock: View {
                             key: ExplanationKey.normalized(briefing.readinessExplanationKey))
                 }
                 VStack(spacing: 2) {
+                    // One rule with the sleep tab: until today's night arrives
+                    // the ring shows the latest night the server has, dated.
                     let score = briefing.sleepQuality?.scorePct
+                    let night = score == nil ? latestNight.flatMap { $0.asleepHours != nil ? $0 : nil } : nil
                     Button { selection = .sleep } label: {
                         if let score {
                             gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
                                   fraction: Double(score) / 100, appearance: .sleep)
-                        } else if let efficiency = briefing.sleep?.efficiency, efficiency > 0 {
-                            gauge(value: "\(Int(efficiency.rounded()))%", score: nil,
-                                  label: "Sleep efficiency", title: "Sleep efficiency",
-                                  fraction: efficiency / 100, appearance: .sleep)
+                        } else if let night {
+                            gauge(value: SleepPresentation.hours(night.asleepHours), score: nil,
+                                  label: "Sleep time", title: "Sleep last night",
+                                  fraction: nil, appearance: .sleep)
                         } else {
-                            // No night yet (before the watch syncs sleep): a dash, not "0%".
+                            // No night on the server at all: a dash, not "0%".
                             gauge(value: "—", score: nil, label: "of 100", title: "Sleep last night",
                                   fraction: nil, appearance: .sleep)
                         }
                     }.accessibilityIdentifier("today-ring-sleep")
-                    caption(title: score != nil || (briefing.sleep?.efficiency ?? 0) <= 0 ? "Sleep last night" : "Today sleep ring title", appearance: .sleep,
-                            key: score != nil ? briefing.sleepScoreExplanationKey : nil,
-                            subject: String(localized: "Sleep score"))
+                    if let night, night.date != briefing.date {
+                        caption(title: "Sleep of \(DisplayFormat.day(night.date, style: .short))", appearance: .sleep, key: nil)
+                    } else {
+                        caption(title: "Sleep last night", appearance: .sleep,
+                                key: score != nil ? briefing.sleepScoreExplanationKey : nil,
+                                subject: String(localized: "Sleep score"))
+                    }
                 }
             }
             .buttonStyle(.plain)

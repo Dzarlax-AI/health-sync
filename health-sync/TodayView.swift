@@ -8,6 +8,7 @@ struct TodayView: View {
     private let syncEngine = SyncEngine.shared
     @State private var briefing: BriefingResponse?
     @State private var history: [ReadinessPoint] = []
+    @State private var latestNight: SleepNight?
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
@@ -179,7 +180,8 @@ struct TodayView: View {
                     aiResponse: nil,
                     aiGenerating: false,
                     todayInsights: nil,
-                    showsNarrative: false
+                    showsNarrative: false,
+                    latestNight: latestNight
                 )
                 TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
                     .frame(width: width)
@@ -199,7 +201,8 @@ struct TodayView: View {
                     aiGenerating: aiBriefing.generating,
                     todayInsights: todayInsights.response,
                     insightsStale: todayInsights.isStale,
-                    insightsIdentity: todayInsights.contentIdentity
+                    insightsIdentity: todayInsights.contentIdentity,
+                    latestNight: latestNight
                 )
                 if let alerts = briefing.alerts, !alerts.isEmpty {
                     TodayAlertsBlock(alerts: alerts)
@@ -330,6 +333,7 @@ struct TodayView: View {
         loadError = nil
         async let briefingTask = ServerClient.shared.healthBriefing()
         async let historyTask = ServerClient.shared.readinessHistory(days: 30)
+        async let nightTask = ServerClient.shared.latestSleepNight()
 
         do {
             let briefing = try await briefingTask
@@ -338,6 +342,9 @@ struct TodayView: View {
             let loadedHistory = (try? await historyTask) ?? []
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
             self.history = loadedHistory
+            let night = try? await nightTask
+            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+            self.latestNight = night ?? nil
             self.lastLoadedAt = Date()
         } catch {
             guard !Task.isCancelled, requestGeneration == loadGeneration,
