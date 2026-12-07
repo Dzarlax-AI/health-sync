@@ -29,8 +29,10 @@ struct TodayVerdictCard: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .accessibilityIdentifier("today-verdict-assessed")
             }
-            if verdict.isReady {
+            if verdict.isReady || verdict.isPreliminary {
                 readyContent
+            } else if verdict.isNight {
+                nightContent
             } else {
                 statusContent
             }
@@ -56,6 +58,15 @@ struct TodayVerdictCard: View {
 
     @ViewBuilder
     private var readyContent: some View {
+        if verdict.isPreliminary, let badge = verdict.badge {
+            Text(badge)
+                .font(.dsCaption.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color.dsHorizonSurfaceTint, in: Capsule())
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("today-verdict-badge")
+        }
         if !verdict.title.isEmpty {
             Text(verdict.title)
                 .font(.system(.title2, design: .rounded).weight(.semibold))
@@ -77,6 +88,25 @@ struct TodayVerdictCard: View {
                 .padding(.top, 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("today-verdict-action")
+        }
+    }
+
+    /// Night: the server title (it carries its own emoji) and one calm line.
+    @ViewBuilder
+    private var nightContent: some View {
+        if !verdict.title.isEmpty {
+            Text(verdict.title)
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(Color.dsHorizonText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("today-verdict-status-night")
+        }
+        if let reason = verdict.reason {
+            Text(reason)
+                .font(.dsBodySm)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

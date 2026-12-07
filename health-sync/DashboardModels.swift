@@ -575,8 +575,8 @@ struct TodayInsightDestination: Decodable, Sendable, Equatable {
 /// the server; states and reasons stay open strings so a newer vocabulary
 /// never fails decoding.
 struct TodayVerdict: Decodable, Sendable, Equatable {
-    /// ready, waiting_sleep, stale_watch, no_measurements, updating, or a
-    /// future value. Anything other than ready renders as a calm status.
+    /// ready, preliminary, night, waiting_sleep, stale_watch, no_measurements,
+    /// updating, or a future value. Anything other than ready renders as a calm status.
     let state: String
     let mode: String?
     let title: String
@@ -590,13 +590,19 @@ struct TodayVerdict: Decodable, Sendable, Equatable {
     let updateReason: String?
     let updateLabel: String?
     let reasonFindingKey: String?
+    /// Server-localized quiet label ("Preliminary") of a preliminary verdict.
+    let badge: String?
 
-    static let knownStates: Set<String> = ["ready", "waiting_sleep", "stale_watch", "no_measurements", "updating"]
+    static let knownStates: Set<String> = ["ready", "preliminary", "night", "waiting_sleep", "stale_watch", "no_measurements", "updating"]
 
     var isReady: Bool { state == "ready" }
+    /// Morning verdict before the night's sleep arrived: laid out like ready.
+    var isPreliminary: Bool { state == "preliminary" }
+    /// Before the usual wake time: title and one calm line, no action.
+    var isNight: Bool { state == "night" }
 
     enum CodingKeys: String, CodingKey {
-        case state, mode, title, reason, action, readiness
+        case state, mode, title, reason, action, readiness, badge
         case dayPart = "day_part"
         case assessedAt = "assessed_at"
         case assessedLabel = "assessed_label"
@@ -621,6 +627,7 @@ struct TodayVerdict: Decodable, Sendable, Equatable {
         updateReason = Self.text(c, .updateReason)
         updateLabel = Self.text(c, .updateLabel)
         reasonFindingKey = Self.text(c, .reasonFindingKey)
+        badge = Self.text(c, .badge)
     }
 
     /// Missing, null, mistyped or blank text all read as absent.
