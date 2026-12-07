@@ -321,6 +321,7 @@ struct TodayMonitorBlock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let tiles: [TodayMonitorTile]
     let date: String
+    @Binding var selection: TabSelection
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
@@ -342,7 +343,7 @@ struct TodayMonitorBlock: View {
                 VStack(spacing: .dsSpacingSm) {
                     ForEach(Self.rows(tiles, columns: columns), id: \.first?.key) { row in
                         EqualHeightGrid(items: row, id: \.key, columns: columns) { tile in
-                            TodayMonitorTileView(tile: tile, date: date)
+                            TodayMonitorTileLink(tile: tile, date: date, selection: $selection)
                         }
                         .equalCardHeaders(columns > 1)
                     }
@@ -356,6 +357,35 @@ struct TodayMonitorBlock: View {
     static func rows(_ tiles: [TodayMonitorTile], columns: Int) -> [[TodayMonitorTile]] {
         let count = max(columns, 1)
         return stride(from: 0, to: tiles.count, by: count).map { Array(tiles[$0..<min($0 + count, tiles.count)]) }
+    }
+}
+
+/// A monitor tile as a button: it opens the two-week chart of its measure
+/// (the Sleep tab for sleep duration). A tile with an unknown key stays a
+/// plain card.
+private struct TodayMonitorTileLink: View {
+    let tile: TodayMonitorTile
+    let date: String
+    @Binding var selection: TabSelection
+
+    var body: some View {
+        switch tile.destination {
+        case .metric(let metric):
+            NavigationLink {
+                MetricDetailView(metric: metric, displayName: tile.label,
+                                 monitor: tile.chartContext(date: date))
+            } label: { TodayMonitorTileView(tile: tile, date: date) }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("Opens the two-week chart"))
+                .accessibilityIdentifier("today-monitor-tile-\(tile.key)")
+        case .sleep:
+            Button { selection = .sleep } label: { TodayMonitorTileView(tile: tile, date: date) }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("Opens the two-week chart"))
+                .accessibilityIdentifier("today-monitor-tile-\(tile.key)")
+        case nil:
+            TodayMonitorTileView(tile: tile, date: date)
+        }
     }
 }
 

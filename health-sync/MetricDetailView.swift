@@ -10,9 +10,14 @@ struct MetricDetailView: View {
     let variantLabel: String?
     /// Axis bounds from `/api/metrics`, used until the data response brings its own.
     let catalogAxis: DashboardChartScale.AxisHint?
+    /// Set when opened from a Today monitor tile: a fixed two-week window,
+    /// the personal usual range as a band, the current value and its explanation.
+    let monitor: MonitorChartContext?
 
     init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil,
-         catalogAxis: DashboardChartScale.AxisHint? = nil) {
+         catalogAxis: DashboardChartScale.AxisHint? = nil, monitor: MonitorChartContext? = nil) {
+        self.monitor = monitor
+        _days = State(initialValue: monitor == nil ? 30 : MonitorChartContext.days)
         self.metric = metric
         self.displayName = displayName
         self.unit = unit
@@ -42,7 +47,11 @@ struct MetricDetailView: View {
         let window = selectedWindow
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
-                rangePicker
+                if let monitor {
+                    MonitorChartHeader(context: monitor, latestDay: monitorLatestDay)
+                } else {
+                    rangePicker
+                }
                 if let variantLabel, !variantLabel.isEmpty {
                     Text(verbatim: variantLabel)
                         .font(.dsCaption)
@@ -152,7 +161,18 @@ struct MetricDetailView: View {
                 .foregroundStyle(Color.dsHorizonTextSecondary)
                 .accessibilityIdentifier("metric-chart-dates")
 
-            Chart(chartPoints, id: \.id) { p in
+            Chart {
+            if let band = monitor?.band, !isSum, let first = chartPoints.first?.date, let last = chartPoints.last?.date {
+                RectangleMark(
+                    xStart: .value("Start", first),
+                    xEnd: .value("End", last),
+                    yStart: .value("Usual low", band.lowerBound),
+                    yEnd: .value("Usual high", band.upperBound)
+                )
+                .foregroundStyle(Color.dsAccent.opacity(0.14))
+                .accessibilityHidden(true)
+            }
+            ForEach(chartPoints, id: \.id) { p in
             if isSum {
                 BarMark(
                     x: .value("Date", p.date, unit: .day, calendar: MetricDateWindow.calendar),
@@ -175,6 +195,7 @@ struct MetricDetailView: View {
                 .interpolationMethod(.catmullRom)
             }
             }
+            }
             .chartXAxis {
                 dashboardDateAxis(
                     ticks: DashboardChartAxis.ticks(chartPoints.map(\.date),
@@ -185,7 +206,7 @@ struct MetricDetailView: View {
             .chartPlotStyle { plot in plot.clipped() }
             .dsChartYScale(domain: DashboardChartScale.domain(
             for: metric,
-            values: chartPoints.map(\.qty),
+            values: chartPoints.map(\.qty) + (monitor?.band.map { [$0.lowerBound, $0.upperBound] } ?? []),
             isBar: isSum,
             axis: controller.axis ?? catalogAxis
             ))
@@ -287,6 +308,12 @@ struct MetricDetailView: View {
 
     private var selectedRangeCaption: String {
         controller.displayedWindow?.caption ?? ""
+    }
+
+    /// Product rule: a last point that is not today shows its date.
+    private var monitorLatestDay: String? {
+        MonitorChartContext.latestDayCaption(lastPoint: points.last?.date ?? monitor?.asOf,
+                                             today: MetricDateWindow.iso(Date(), timeZone: .current))
     }
 
     private func chartDate(_ raw: String) -> Date? {

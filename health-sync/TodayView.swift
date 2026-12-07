@@ -299,7 +299,7 @@ struct TodayView: View {
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
                            date: snapshot.date, selection: $selection)
             .frame(width: width)
-        TodayMonitorBlock(tiles: snapshot.monitor, date: snapshot.date)
+        TodayMonitorBlock(tiles: snapshot.monitor, date: snapshot.date, selection: $selection)
             .frame(width: width)
     }
 
