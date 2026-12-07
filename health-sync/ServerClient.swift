@@ -432,6 +432,13 @@ final class ServerClient {
                              query: [URLQueryItem(name: "lang", value: lang)])
     }
 
+    func monitorSeries(key: String, from: String, to: String) async throws -> MonitorSeriesResponse {
+        try await get(MonitorSeriesResponse.self, path: "/api/monitor-series",
+                      query: [URLQueryItem(name: "key", value: key),
+                              URLQueryItem(name: "from", value: from),
+                              URLQueryItem(name: "to", value: to)])
+    }
+
     func metricData(name: String,
                     from: String? = nil,
                     to: String? = nil,

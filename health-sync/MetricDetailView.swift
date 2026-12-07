@@ -17,6 +17,18 @@ struct MetricDetailView: View {
     init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil,
          catalogAxis: DashboardChartScale.AxisHint? = nil, monitor: MonitorChartContext? = nil) {
         self.monitor = monitor
+        if let monitor {
+            // The tile's own series; the metric endpoint on a server without it.
+            _controller = State(initialValue: MetricDetailController(data: { metric, window, days in
+                try await MonitorSeriesLoader.load(
+                    key: monitor.key, metric: metric, window: window,
+                    series: { try await ServerClient.shared.monitorSeries(key: $0, from: $1, to: $2) },
+                    fallback: {
+                        if let days { return try await ServerClient.shared.metricData(name: metric, days: days, bucket: "day") }
+                        return try await ServerClient.shared.metricData(name: metric, from: window.from, to: window.to, bucket: "day")
+                    })
+            }))
+        }
         _days = State(initialValue: monitor == nil ? 30 : MonitorChartContext.days)
         self.metric = metric
         self.displayName = displayName
@@ -26,7 +38,7 @@ struct MetricDetailView: View {
         self.catalogAxis = catalogAxis
     }
 
-    @State private var controller = MetricDetailController()
+    @State private var controller: MetricDetailController = MetricDetailController()
     @State private var historicalRange: MetricDateWindow?
     @State private var days: Int = 30
     /// Catalog name first (passed in, or looked up by id), the machine id last.
@@ -118,7 +130,10 @@ struct MetricDetailView: View {
         .navigationTitle(Text(verbatim: resolvedName))
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("metric-detail-\(metric)")
-        .refreshable { await load() }
+        .refreshable {
+            if monitor != nil { await MetricNameStore.shared.ensureLoaded() }
+            await load()
+        }
         .task(id: monitor == nil ? "" : metric) {
             if monitor != nil { await MetricNameStore.shared.ensureLoaded() }
         }
@@ -166,9 +181,11 @@ struct MetricDetailView: View {
 
             Chart {
             if let band = monitor?.band, !isSum, let first = chartPoints.first?.date, let last = chartPoints.last?.date {
+                // One point has no span of its own: give the band half a day each side.
+                let single = last <= first
                 RectangleMark(
-                    xStart: .value("Start", first),
-                    xEnd: .value("End", last),
+                    xStart: .value("Start", single ? first.addingTimeInterval(-43_200) : first),
+                    xEnd: .value("End", single ? last.addingTimeInterval(43_200) : last),
                     yStart: .value("Usual low", band.lowerBound),
                     yEnd: .value("Usual high", band.upperBound)
                 )
@@ -319,9 +336,10 @@ struct MetricDetailView: View {
         controller.displayedWindow?.caption ?? ""
     }
 
-    /// Product rule: a last point that is not today shows its date.
+    /// The header shows the tile's snapshot, so its date is the tile's own
+    /// as_of, never the date of independently loaded chart points.
     private var monitorLatestDay: String? {
-        MonitorChartContext.latestDayCaption(lastPoint: points.last?.date ?? monitor?.asOf,
+        MonitorChartContext.latestDayCaption(lastPoint: monitor?.asOf,
                                              today: MetricDateWindow.iso(Date(), timeZone: .current))
     }
 

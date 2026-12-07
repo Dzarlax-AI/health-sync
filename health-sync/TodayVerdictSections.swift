@@ -381,7 +381,7 @@ private struct TodayMonitorTileLink: View {
         case .sleep:
             Button { selection = .sleep } label: { TodayMonitorTileView(tile: tile, date: date) }
                 .buttonStyle(.plain)
-                .accessibilityHint(Text("Opens the two-week chart"))
+                .accessibilityHint(Text("Opens the Sleep tab"))
                 .accessibilityIdentifier("today-monitor-tile-\(tile.key)")
         case nil:
             TodayMonitorTileView(tile: tile, date: date)

@@ -12346,6 +12346,28 @@
           }
         }
       }
+    },
+    "Opens the Sleep tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the Sleep tab"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает вкладку «Сон»"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otvara karticu San"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

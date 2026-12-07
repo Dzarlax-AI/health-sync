@@ -50,4 +50,48 @@ struct TodayMonitorChartTests {
         #expect(unit.displayUnit == "ms")
         #expect(store.unitMetadata(for: "unknown_id") == nil)
     }
+
+    @Test func monitorSeriesDecodesLeniently() throws {
+        let json = #"{"key":"hrv","from":"2026-11-24","to":"2026-12-07","points":[{"date":"2026-12-06","value":52.5},{"date":"2026-12-05","value":null},{"date":"2026-12-04"},{"value":3},{"date":"2026-12-03","value":48}],"extra":1}"#
+        let r = try JSONDecoder().decode(MonitorSeriesResponse.self, from: Data(json.utf8))
+        #expect(r.points.map(\.date) == ["2026-12-03", "2026-12-06"])
+        #expect(r.points.map(\.value) == [48, 52.5])
+        let empty = try JSONDecoder().decode(MonitorSeriesResponse.self, from: Data("{}".utf8))
+        #expect(empty.points.isEmpty)
+    }
+
+    @Test func monitorSeriesFeedsTheMetricChart() throws {
+        let window = try #require(MetricDateWindow(from: "2026-11-24", to: "2026-12-07"))
+        let r = MonitorSeriesResponse(points: [.init(date: "2026-12-05", value: 40), .init(date: "2026-12-06", value: 60)])
+        let chart = r.chartResponse(metric: "heart_rate_variability", window: window)
+        #expect(chart.points?.map(\.qty) == [40, 60])
+        #expect(chart.summary?.avg == 50 && chart.summary?.last == 60)
+        #expect(chart.from == "2026-11-24" && chart.to == "2026-12-07")
+    }
+
+    @Test func monitorSeriesFallsBackOnlyWhenTheRouteIsMissing() async throws {
+        let window = try #require(MetricDateWindow(from: "2026-11-24", to: "2026-12-07"))
+        let fallbackJSON = #"{"metric":"m","bucket":"day","agg":"AVG","points":[{"date":"2026-12-01","qty":7}]}"#
+        let fallback = { try JSONDecoder().decode(MetricDataResponse.self, from: Data(fallbackJSON.utf8)) }
+        let missing = try await MonitorSeriesLoader.load(
+            key: "hrv", metric: "m", window: window,
+            series: { _, _, _ in throw ServerError.http(404, "not found") }, fallback: fallback)
+        #expect(missing.points?.first?.qty == 7)
+        let html = try await MonitorSeriesLoader.load(
+            key: "hrv", metric: "m", window: window,
+            series: { _, _, _ in throw ServerError.unexpectedContentType("text/html", sample: "") }, fallback: fallback)
+        #expect(html.points?.first?.qty == 7)
+        await #expect(throws: ServerError.self) {
+            _ = try await MonitorSeriesLoader.load(
+                key: "hrv", metric: "m", window: window,
+                series: { _, _, _ in throw ServerError.http(500, nil) }, fallback: fallback)
+        }
+        let ok = try await MonitorSeriesLoader.load(
+            key: "hrv", metric: "m", window: window,
+            series: { k, from, to in
+                #expect(k == "hrv" && from == "2026-11-24" && to == "2026-12-07")
+                return MonitorSeriesResponse(points: [.init(date: "2026-12-06", value: 55)])
+            }, fallback: { throw ServerError.http(500, nil) })
+        #expect(ok.points?.first?.qty == 55)
+    }
 }
