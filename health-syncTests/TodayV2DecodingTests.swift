@@ -94,6 +94,29 @@ struct TodayV2DecodingTests {
     }
 
     @Test
+    func decodesPreliminaryAndNightVerdicts() throws {
+        let pre = try #require(try decode("""
+        "verdict": { "state": "preliminary", "mode": "easy", "title": "Take it easy", "reason": "No sleep yet.",
+          "action": { "id": "light_activity", "text": "Choose light activity." }, "badge": "Preliminary" }
+        """).verdict)
+        #expect(pre.isPreliminary && !pre.isReady && !pre.isNight)
+        #expect(pre.badge == "Preliminary")
+        #expect(pre.action?.text == "Choose light activity.")
+        #expect(pre.mode == "easy")
+
+        let night = try #require(try decode("""
+        "verdict": { "state": "night", "title": "🌙 Time to sleep", "reason": "Rest well.", "badge": 5 }
+        """).verdict)
+        #expect(night.isNight && !night.isReady)
+        #expect(night.title == "🌙 Time to sleep")
+        #expect(night.reason == "Rest well.")
+        #expect(night.action == nil && night.mode == nil)
+        #expect(night.badge == nil)
+        #expect(TodayVerdict.knownStates.contains("night") && TodayVerdict.knownStates.contains("preliminary"))
+        #expect(try #require(try decode("\"verdict\": { \"state\": \"ready\", \"title\": \"t\" }").verdict).badge == nil)
+    }
+
+    @Test
     func nonReadyAndUnknownVerdictStatesDecode() throws {
         for state in ["waiting_sleep", "stale_watch", "no_measurements", "updating", "future_state"] {
             let decoded = try decode("""
