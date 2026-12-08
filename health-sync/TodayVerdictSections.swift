@@ -397,9 +397,7 @@ struct TodayMonitorTileView: View {
     let date: String
     @Environment(\.cardHeaderHeight) private var headerHeight
 
-    private var deviates: Bool { tile.state == "above" || tile.state == "below" }
-    /// Only an adverse deviation gets colour, and never red.
-    private var accent: Bool { deviates && tile.adverse }
+    private var tone: TodayMonitorTone { tile.tone }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -426,13 +424,13 @@ struct TodayMonitorTileView: View {
                 .foregroundStyle(Color.dsHorizonText).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.7)
             if let position = tile.rangePosition {
-                TodayMonitorRangeBar(low: position.low, high: position.high, dot: position.dot, accent: accent)
+                TodayMonitorRangeBar(low: position.low, high: position.high, dot: position.dot, tone: tone)
                     .frame(height: 10)
                     .accessibilityHidden(true)
             }
             Text(verbatim: tile.stateLabel)
                 .font(.dsCaption.weight(.semibold))
-                .foregroundStyle(accent ? Color.dsWarnText : Color.dsHorizonTextSecondary)
+                .foregroundStyle(tone.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let note = noteLine {
                 Text(verbatim: note)
@@ -475,11 +473,43 @@ struct TodayMonitorTileView: View {
 
 /// Personal range of the last 30 days as a band on a track, with today's
 /// value as a dot. Positions are given in 0...1 of the track.
+extension TodayMonitorTile {
+    /// A deviation is coloured by its direction: adverse in amber (never
+    /// red), favourable in green. Usual, partial and insufficient tiles and
+    /// metrics without a good direction stay neutral.
+    var tone: TodayMonitorTone {
+        guard state == "above" || state == "below" else { return .neutral }
+        if adverse { return .adverse }
+        if favorable { return .favorable }
+        return .neutral
+    }
+}
+
+enum TodayMonitorTone {
+    case neutral, adverse, favorable
+
+    var dot: Color {
+        switch self {
+        case .neutral: return .dsHorizonText
+        case .adverse: return .dsWarn
+        case .favorable: return .dsGood
+        }
+    }
+
+    var text: Color {
+        switch self {
+        case .neutral: return .dsHorizonTextSecondary
+        case .adverse: return .dsWarnText
+        case .favorable: return .dsGoodText
+        }
+    }
+}
+
 struct TodayMonitorRangeBar: View {
     let low: Double
     let high: Double
     let dot: Double
-    let accent: Bool
+    let tone: TodayMonitorTone
 
     var body: some View {
         GeometryReader { proxy in
@@ -492,7 +522,7 @@ struct TodayMonitorRangeBar: View {
                     .frame(width: max(4, width * (high - low)), height: 4)
                     .offset(x: width * low)
                 Circle()
-                    .fill(accent ? Color.dsWarn : Color.dsHorizonText)
+                    .fill(tone.dot)
                     .overlay(Circle().stroke(Color.dsHorizonSurface, lineWidth: 1.5))
                     .frame(width: dotSize, height: dotSize)
                     .offset(x: min(max(0, width * dot - dotSize / 2), width - dotSize))

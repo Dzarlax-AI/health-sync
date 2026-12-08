@@ -171,10 +171,11 @@ enum InsightFixtures {
         // Server `monitor()`: value_text, range_text from the same
         // formatter, the overnight note for breathing and SpO2.
         func tile(_ key: String, _ value: Double?, _ low: Double?, _ high: Double?, _ state: String,
-                  adverse: Bool = false) -> [String: Any] {
+                  adverse: Bool = false, favorable: Bool = false) -> [String: Any] {
             var tile: [String: Any] = ["key": key, "label": labels[key]!, "unit": units[key]!, "state": state,
                                        "state_label": stateLabel(state), "as_of": "2026-09-26"]
             if adverse { tile["adverse"] = true }
+            if favorable { tile["favorable"] = true }
             if let value { tile["value"] = value; tile["value_text"] = valueText(key, value) }
             if let low, let high {
                 tile["usual_low"] = low
