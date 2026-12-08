@@ -672,16 +672,19 @@ struct TodayMonitorTile: Decodable, Sendable, Equatable, Identifiable {
     let usualLow: Double?
     let usualHigh: Double?
     let rangeText: String?
-    /// usual, above, below, insufficient, or a future value.
+    /// usual, above, below, insufficient, partial, or a future value.
     let state: String
     let stateLabel: String
     let adverse: Bool
+    /// A deviation in the metric's good direction (server-computed; absent
+    /// from older servers, so it defaults to false and the tile stays neutral).
+    let favorable: Bool
     let asOf: String?
     let note: String?
     let explanationKey: String?
 
     enum CodingKeys: String, CodingKey {
-        case key, label, value, unit, state, adverse, note
+        case key, label, value, unit, state, adverse, favorable, note
         case valueText = "value_text"
         case usualLow = "usual_low"
         case usualHigh = "usual_high"
@@ -705,6 +708,7 @@ struct TodayMonitorTile: Decodable, Sendable, Equatable, Identifiable {
         state = (try? c.decode(String.self, forKey: .state)) ?? "unknown"
         stateLabel = (try? c.decode(String.self, forKey: .stateLabel)) ?? ""
         adverse = (try? c.decodeIfPresent(Bool.self, forKey: .adverse)) ?? false
+        favorable = (try? c.decodeIfPresent(Bool.self, forKey: .favorable)) ?? false
         asOf = (try? c.decodeIfPresent(String.self, forKey: .asOf)) ?? nil
         note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? nil
         explanationKey = ExplanationKey.normalized((try? c.decodeIfPresent(String.self, forKey: .explanationKey)) ?? nil)

@@ -11,6 +11,23 @@ struct TodayMonitorChartTests {
         return try JSONDecoder().decode(TodayMonitorTile.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
+    private func toned(_ state: String, adverse: Bool? = nil, favorable: Bool? = nil) throws -> TodayMonitorTile {
+        var json: [String: Any] = ["key": "resting_hr", "label": "L", "value": 56, "state": state, "state_label": state]
+        if let adverse { json["adverse"] = adverse }
+        if let favorable { json["favorable"] = favorable }
+        return try JSONDecoder().decode(TodayMonitorTile.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    @Test func toneFollowsDirectionOfDeviation() throws {
+        #expect(try toned("below", favorable: true).tone == .favorable)
+        #expect(try toned("above", adverse: true).tone == .adverse)
+        #expect(try toned("above").tone == .neutral)
+        #expect(try toned("usual", favorable: true).tone == .neutral)
+        #expect(try toned("partial", favorable: true).tone == .neutral)
+        // Older servers send no `favorable`: a good-direction deviation stays neutral.
+        #expect(try toned("below", adverse: false).favorable == false)
+    }
+
     @Test(arguments: [("resting_hr", "resting_heart_rate"), ("hrv", "heart_rate_variability"),
                       ("respiratory_rate", "respiratory_rate"), ("wrist_temp", "wrist_temperature"),
                       ("spo2", "blood_oxygen_saturation")])
