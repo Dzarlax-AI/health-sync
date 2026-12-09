@@ -12,13 +12,16 @@ final class BackgroundDiagnosticsUITests: XCTestCase {
     @MainActor
     private func checkDiagnostics(dark: Bool, largeText: Bool) throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-mode", "--background-diagnostics-fixture", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["--ui-test-mode", "--background-diagnostics-fixture", "--open-diagnostics-fixture", "-AppleLanguages", "(en)"]
         if dark { app.launchArguments.append("--ui-test-force-dark-mode") }
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
         launchTestApplication(app)
+        // Background diagnostics now lives in the hidden diagnostics sheet,
+        // which the fixture opens the way five taps on the version would.
         app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Diagnostics"].waitForExistence(timeout: 5))
         let title = app.staticTexts["background-diagnostics-title"]
         scrollToElement(title, in: app)
         XCTAssertTrue(title.isHittable)

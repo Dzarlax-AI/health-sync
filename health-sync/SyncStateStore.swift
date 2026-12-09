@@ -58,13 +58,20 @@ struct SyncPersistedState: Codable, Equatable {
     /// covered by an earlier release). Optional so older state decodes; the
     /// engine seeds it with the pre-existing keys on first load.
     var backfilledTypes: Set<String>? = nil
+    /// The user-started deep history upload. Account-scoped like the rest of
+    /// this state, so a different account starts without it.
+    var historyJob: HistoryJobState? = nil
+    /// The one-time "upload history" prompt. Set to `eligible` only when this
+    /// install creates the account's state, so existing accounts and older
+    /// state (nil) never see it.
+    var historyPrompt: HistoryPromptState? = nil
 
     static func empty(fingerprint: String) -> SyncPersistedState {
         SyncPersistedState(fingerprint: fingerprint, metrics: .empty, workouts: .empty,
                            requestedGeneration: 0, completedGeneration: 0,
                            followUpMetricsSince: nil, followUpWorkoutsSince: nil,
                            fullResyncStart: nil, fullResyncEnd: nil,
-                           initialSleepHistoryState: .pending)
+                           initialSleepHistoryState: .pending, historyPrompt: .eligible)
     }
 }
 

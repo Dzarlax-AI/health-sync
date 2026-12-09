@@ -115,6 +115,9 @@ struct DisplayFormatTests {
         #expect(days(3, srB, srL) == "Poslednja 3 dana")
         #expect(days(7, srB, srL) == "Poslednjih 7 dana")
 
+        #expect(String(localized: "\(1) requests exported", bundle: enB, locale: en) == "1 request exported")
+        #expect(String(localized: "\(3) requests exported", bundle: ruB, locale: ruL) == "Экспортировано 3 запроса")
+        #expect(String(localized: "\(5) requests exported", bundle: srB, locale: srL) == "Izvezeno je 5 zahteva")
         #expect(String(localized: "\(1) signals", bundle: enB, locale: en) == "1 signal")
         #expect(String(localized: "\(5) signals", bundle: ruB, locale: ruL) == "5 сигналов")
         #expect(String(localized: "\(2) workouts", bundle: ruB, locale: ruL) == "2 тренировки")
@@ -136,7 +139,7 @@ struct SyncFailurePresentationTests {
         .configurationMissing, .testModeDisabled, .noAcknowledgement, .partialWorkoutUpload,
         .authenticationRejected, .httpStatus(503), .httpStatus(429), .httpStatus(404), .network,
         .deviceLocked, .healthUnavailable, .healthSyncFailed, .apiKeyUnavailable, .stateNotSaved,
-        .cancelled, .retryScheduled, .oversized(1), .oversized(3),
+        .cancelled, .retryScheduled, .oversized(1), .oversized(3), .historyNoReadableData,
     ]
 
     @Test func diagnosticMessagesRoundTrip() {

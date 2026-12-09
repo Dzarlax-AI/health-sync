@@ -158,10 +158,22 @@ extension HealthKitManager {
     /// count, speed) in parallel via `async let`. Net effect on a cold
     /// 90-day backfill: ~5x faster than the previous serial loop.
     func fetchWorkouts(since: Date, until: Date? = nil, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
-        let pred = HKQuery.predicateForSamples(withStart: since, end: until)
+        try await fetchWorkouts(since: since, until: until, includeHRTimeline: includeHRTimeline, options: .regular)
+    }
+
+    /// One history workouts chunk: a workout belongs to the chunk containing
+    /// its start instant, so one crossing a chunk border is sent once.
+    func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
+        try await fetchWorkouts(since: since, until: until, includeHRTimeline: includeHRTimeline,
+                                options: .history(.current))
+    }
+
+    private func fetchWorkouts(since: Date, until: Date?, includeHRTimeline: Bool,
+                               options: HealthReadOptions) async throws -> [WorkoutItem] {
+        let pred = HealthKitManager.samplePredicate(since: since, until: until, options: options)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
-        let workouts: [HKWorkout] = try await runQuery { completion in
+        let read: [HKWorkout] = try await runQuery { completion in
             HKSampleQuery(
                 sampleType: HKObjectType.workoutType(),
                 predicate: pred,
@@ -172,6 +184,7 @@ extension HealthKitManager {
                 completion(.success((raw as? [HKWorkout]) ?? []))
             }
         }
+        let workouts = read.filter { options.owns($0.startDate, since: since, until: until) }
         guard !workouts.isEmpty else { return [] }
 
         // Fan out to a task group. We index results because the task group

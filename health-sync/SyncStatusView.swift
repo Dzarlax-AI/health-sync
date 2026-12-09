@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// The single user-facing home for delivery state. It renders the engine's
-/// typed snapshot and does not infer delivery or completeness from timestamps.
+/// "Sync log": the read-only home for delivery state, recent attempts and
+/// errors. It renders the engine's typed snapshot and does not infer delivery
+/// or completeness from timestamps. Manual re-uploads live in "Upload data
+/// again" (`HistoryUploadView`).
 struct SyncStatusView: View {
     private let engine = SyncEngine.shared
     private let onConfigure: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @State private var customDays = 7
-    @State private var showCustomResync = false
 
     init(onConfigure: (() -> Void)? = nil) {
         self.onConfigure = onConfigure
@@ -27,13 +26,13 @@ struct SyncStatusView: View {
                             icon: "waveform.path.ecg", tint: .dsHeart, isWorkout: false)
                 channelCard(title: "Workouts", channel: visibleState.workouts,
                             icon: "figure.strengthtraining.traditional", tint: .dsActivity, isWorkout: true)
-                historyAndResync
+                recentAttempts
             }
             .padding(.dsSpacing)
         }
         .background(Color.dsHorizonBackground)
         .scrollEdgeEffectStyle(.hard, for: .top)
-        .navigationTitle("Data & sync")
+        .navigationTitle("Sync log")
         .navigationBarTitleDisplayMode(.inline)
         .task { engine.refreshConfiguration() }
     }
@@ -189,7 +188,7 @@ struct SyncStatusView: View {
         .dsCard()
     }
 
-    private var historyAndResync: some View {
+    private var recentAttempts: some View {
         VStack(alignment: .leading, spacing: 0) {
             DisclosureGroup {
                 VStack(spacing: .dsSpacing) {
@@ -222,16 +221,10 @@ struct SyncStatusView: View {
                             historyRows(engine.legacyHistory)
                         }
                     }
-
-                    Button("Re-sync a date range…", systemImage: "calendar.badge.clock") {
-                        showCustomResync = true
-                    }
-                    .buttonStyle(DSSecondaryButtonStyle())
-                    .disabled(engine.isSyncing || !visibleState.canSync)
                 }
                 .padding(.top, .dsSpacingSm)
             } label: {
-                Label("History & re-sync", systemImage: "clock.arrow.circlepath")
+                Label("Recent activity", systemImage: "clock.arrow.circlepath")
                     .font(.dsSubhead)
                     .foregroundStyle(Color.dsHorizonText)
             }
@@ -239,9 +232,6 @@ struct SyncStatusView: View {
             .accessibilityIdentifier("sync-history-disclosure")
         }
         .dsCard()
-        .sheet(isPresented: $showCustomResync) {
-            customResyncSheet
-        }
     }
 
     @ViewBuilder
@@ -292,52 +282,6 @@ struct SyncStatusView: View {
         return .dsHorizonTextSecondary
     }
 
-    private var customResyncSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: .dsSpacingLg) {
-                VStack(alignment: .leading, spacing: .dsSpacingSm) {
-                    Text("Date range")
-                        .font(.dsCaption)
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                    // The server-side availability audit spans 108 days. Keep the
-                    // manual control above that boundary so a user can establish
-                    // the required coverage in one explicit re-sync, while the
-                    // regular/background sync remains its lightweight 7-day job.
-                    Stepper(value: $customDays, in: 1...120) {
-                        Text("Last \(customDays) days")
-                            .font(.dsHeading)
-                            .foregroundStyle(Color.dsHorizonText)
-                    }
-                    Text("Re-reads Health data for this range and retries any incomplete channel delivery.")
-                        .font(.dsBodySm)
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.dsSpacing)
-                .dsCard()
-
-                Button("Start re-sync", systemImage: "arrow.trianglehead.2.clockwise") {
-                    startResync()
-                }
-                .frame(maxWidth: .infinity)
-                .buttonStyle(DSPrimaryButtonStyle())
-                .disabled(engine.isSyncing || !visibleState.canSync)
-
-                Spacer()
-            }
-            .padding(.dsSpacing)
-            .background(Color.dsHorizonBackground)
-            .scrollEdgeEffectStyle(.hard, for: .top)
-            .navigationTitle("Re-sync")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { showCustomResync = false }
-                }
-            }
-        }
-    }
-
     private func failureRow(_ failure: SyncFailure) -> some View {
         Label {
             VStack(alignment: .leading, spacing: .dsSpacingXs) {
@@ -376,12 +320,6 @@ struct SyncStatusView: View {
 
     private func retry() {
         Task { _ = await engine.retryNow() }
-    }
-
-    private func startResync() {
-        showCustomResync = false
-        let days = customDays
-        Task { _ = await engine.syncFullDays(daysBack: days) }
     }
 
     private var summary: SyncStatusSummary { SyncStatusSummary(state: visibleState) }

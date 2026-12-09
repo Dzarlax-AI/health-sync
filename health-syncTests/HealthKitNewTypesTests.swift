@@ -66,6 +66,17 @@ struct HealthKitNewTypesTests {
         #expect(points == [.init(name: "mindful_minutes", units: "min", value: 10)])
     }
 
+    @Test func standHourSendsOnlyStoodHoursAsOne() throws {
+        let stand = try def("apple_stand_hour")
+        #expect(stand.points(rawValue: 0, start: t0, end: t0.addingTimeInterval(3600), cycleStarted: false)
+                == [.init(name: "apple_stand_hour", units: "count", value: 1)])  // stood
+        #expect(stand.points(rawValue: 1, start: t0, end: t0.addingTimeInterval(3600), cycleStarted: false).isEmpty)  // idle
+        #expect(HealthKitIngress.eventGrains["apple_stand_hour"] == "event_start")
+        #expect(HealthKitBackfill.introducedKeys.contains("apple_stand_hour"))
+        #expect(HealthKitBackfill.introducedKeys.contains("environmental_sound_reduction"))
+        #expect(HealthKitIngress.liveGrains["environmental_sound_reduction"] == "sample_start")
+    }
+
     // MARK: State of Mind
 
     @Test func stateOfMindEncodesValenceAndFiltersByKind() {

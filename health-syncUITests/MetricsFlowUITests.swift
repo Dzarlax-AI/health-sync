@@ -132,7 +132,7 @@ final class MetricsFlowUITests: XCTestCase {
         let activity = app.buttons["sync-status-details"]
         reveal(activity, app)
         activity.tap()
-        XCTAssertTrue(app.navigationBars["Data & sync"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Sync log"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Metrics"].tap()
         let connect = app.buttons["metrics-connect-server"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))

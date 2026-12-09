@@ -7,17 +7,22 @@ struct DiagnosticsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var input: DiagnosticsInput?
     @State private var copied = false
+    @State private var exportStatus: String?
+    @State private var exportFiles: [URL] = []
+    @State private var exporting = false
     private let engine = SyncEngine.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
                 actions
+                historyExport
                 if let input {
                     ForEach(DiagnosticsReportBuilder.sections(input), id: \.title) { section in
                         sectionView(section)
                     }
                 }
+                BackgroundDiagnosticsView()
             }
             .padding(.dsSpacing)
         }
@@ -54,6 +59,53 @@ struct DiagnosticsView: View {
         .buttonStyle(.bordered)
         .tint(Color.dsHorizonAccent)
         .font(.dsCaption)
+    }
+
+    /// Writes the exact history requests (method, path, contract headers,
+    /// body), workouts included, to files for a dry run on a database copy.
+    /// Available in Release behind this hidden screen. Nothing is uploaded;
+    /// the API key is never written.
+    private var historyExport: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            Menu {
+                Button("1 year") { export(.oneYear) }
+                Button("3 years") { export(.threeYears) }
+                Button("All time") { export(.all) }
+            } label: {
+                Label(exporting ? "Exporting…" : "Export history requests", systemImage: "square.and.arrow.down")
+            }
+            .disabled(exporting)
+            if let exportStatus {
+                Text(verbatim: exportStatus)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .textSelection(.enabled)
+            }
+            if !exportFiles.isEmpty {
+                ShareLink(items: exportFiles) { Label("Share export", systemImage: "square.and.arrow.up") }
+            }
+        }
+        .buttonStyle(.bordered)
+        .tint(Color.dsHorizonAccent)
+        .font(.dsCaption)
+    }
+
+    private func export(_ depth: HistoryDepth) {
+        exporting = true
+        // Temporary and unique per attempt: the export holds health data and
+        // is only meant to be shared. A failed export removes its directory.
+        let directory = HistoryExportWriter.attemptDirectory()
+        Task {
+            do {
+                let files = try await engine.exportHistoryRequests(depth: depth, to: directory)
+                exportStatus = String(localized: "\(files.count / 2) requests exported") + " → \(directory.lastPathComponent)"
+                exportFiles = files
+            } catch {
+                exportStatus = String(describing: error)
+                exportFiles = []
+            }
+            exporting = false
+        }
     }
 
     private func sectionView(_ section: DiagnosticsSection) -> some View {

@@ -75,6 +75,33 @@ struct HealthSyncTransportTests {
         #expect(receipt == TransportReceipt(id: 123))
     }
 
+    @Test func metricsReceiptDecodesHistoryKindAndSleepPackageLeniently() async throws {
+        defer { StubURLProtocol.reset() }
+        func receipt(_ json: String) async throws -> TransportReceipt {
+            StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"], body: Data(json.utf8))
+            return try await makeTransport().uploadMetrics(metricPayload(), configuration: testConfiguration())
+        }
+        let full = try await receipt(#"{"status":"ok","id":7,"sync_kind":"history","sleep_package":{"status":"partial","dates":["2026-01-01","2026-01-02"],"rejected_dates":["2026-01-02"],"reason":"overlap"}}"#)
+        #expect(full.syncKind == "history")
+        #expect(full.sleepPackage == SleepPackageReceipt(status: .partial, dates: ["2026-01-01", "2026-01-02"],
+                                                         rejectedDates: ["2026-01-02"], reason: "overlap"))
+        #expect(full.sleepPackage?.notStoredDates == ["2026-01-02"])
+        let rejected = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"rejected","dates":["2026-01-01"]}}"#)
+        #expect(rejected.syncKind == nil)
+        #expect(rejected.sleepPackage?.notStoredDates == ["2026-01-01"])
+        let accepted = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"accepted","dates":["2026-01-01"]}}"#)
+        #expect(accepted.sleepPackage?.notStoredDates == [])
+        let pending = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"pending","dates":["2026-01-01"]}}"#)
+        #expect(pending.sleepPackage?.status == .pending)
+        #expect(pending.sleepPackage?.notStoredDates == [])
+        // Unknown status and wrong types are ignored, never a failed upload.
+        let unknown = try await receipt(#"{"status":"ok","id":7,"sync_kind":5,"sleep_package":{"status":"later","dates":"x","rejected_dates":[1,"2026-01-03"]}}"#)
+        #expect(unknown.syncKind == nil)
+        #expect(unknown.sleepPackage == SleepPackageReceipt(status: nil, dates: [], rejectedDates: ["2026-01-03"], reason: nil))
+        #expect(unknown.sleepPackage?.notStoredDates == [])
+        #expect(try await receipt(#"{"status":"ok","id":7,"sleep_package":"bad"}"#) == TransportReceipt(id: 7))
+    }
+
     @Test func metricsRejectsRedirectAcknowledgement() async throws {
         StubURLProtocol.set(status: 302,
                             headers: ["Content-Type": "application/json", "Location": "https://elsewhere.example"],
@@ -197,6 +224,93 @@ struct HealthSyncTransportTests {
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
+    }
+
+    /// Plan §3.4 test 9: the debug export equals the upload's method, path,
+    /// contract headers and body bytes, and never contains the API key.
+    @Test func exportedHistoryRequestMatchesTheUploadByteForByte() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json", "X-Health-Metrics-Contract": "2"],
+                            body: Data(#"{"status":"ok","id":123}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        let transport = makeTransport()
+        let session = SyncUploadSession(id: "job-1", total: 26, chunk: 7, kind: "history")
+        let exported = try await transport.exportMetricsRequest(metricPayload(), configuration: testConfiguration(),
+                                                                session: session)
+        _ = try await transport.uploadMetrics(metricPayload(), configuration: testConfiguration(), session: session)
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(post.httpMethod == exported.method)
+        #expect(post.url?.path == exported.path)
+        let body = try #require(post.httpBody ?? post.httpBodyStream.map(Self.read))
+        #expect(body == exported.body)
+        for (name, value) in exported.headers { #expect(post.value(forHTTPHeaderField: name) == value, "\(name)") }
+        #expect(post.value(forHTTPHeaderField: "X-API-Key") == "test-key")
+        #expect(!exported.headers.keys.contains { $0.lowercased() == "x-api-key" })
+        #expect(exported.headers["X-Sync-Session"] == "job-1")
+        #expect(exported.headers["X-Sync-Session-Total"] == "26")
+        #expect(exported.headers["X-Sync-Chunk"] == "7")
+        #expect(exported.headers["X-Sync-Kind"] == "history")
+        #expect(exported.headers["X-Health-Metrics-Contract"] == "2")
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try HistoryExportWriter.write([("0007-sleep", exported)], to: directory)
+        #expect(try Data(contentsOf: directory.appendingPathComponent("0007-sleep.body.json")) == body)
+        let meta = try Data(contentsOf: directory.appendingPathComponent("0007-sleep.request.json"))
+        let object = try #require(JSONSerialization.jsonObject(with: meta) as? [String: String])
+        #expect(object["method"] == "POST")
+        #expect(object["path"] == "/health")
+        #expect(object["header:X-Sync-Chunk"] == "7")
+        #expect(!String(decoding: meta, as: UTF8.self).contains("test-key"))
+    }
+
+    @Test func exportedWorkoutsRequestMatchesTheUploadAndHasNoCredentials() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"],
+                            body: Data(#"{"status":"ok","id":5,"ingested":1,"failed":0}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        let transport = makeTransport()
+        let payload = WorkoutsPayload(items: [WorkoutItem(
+            id: "w1", name: "Walk", start: "2025-01-01 08:00:00 +0100", end: "2025-01-01 08:30:00 +0100",
+            duration: 1800, isIndoor: false, location: "Outdoor", avgHeartRate: nil, maxHeartRate: nil,
+            activeEnergyBurned: nil, intensity: nil, distance: nil, avgSpeed: nil, maxSpeed: nil, elevationUp: nil,
+            temperature: nil, humidity: nil, heartRateData: [], stepCount: [])])
+        let exported = try transport.exportWorkoutsRequest(payload, configuration: testConfiguration())
+        _ = try await transport.uploadWorkouts(payload, configuration: testConfiguration())
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(exported.method == "POST" && exported.path == "/health/workouts")
+        #expect(post.url?.path == exported.path)
+        #expect(try #require(post.httpBody ?? post.httpBodyStream.map(Self.read)) == exported.body)
+        #expect(post.value(forHTTPHeaderField: "X-API-Key") == "test-key")
+        #expect(Set(exported.headers.keys) == ["Content-Type"])
+        #expect(!String(decoding: exported.body, as: UTF8.self).contains("test-key"))
+        // Only contract headers survive, whatever a transport adds.
+        #expect(ExportedSyncRequest.exportable(["X-API-Key": "k", "Authorization": "Bearer k", "Cookie": "c",
+                                                "X-Sync-Chunk": "1", "X-Health-Metrics-Contract": "2",
+                                                "Content-Type": "application/json"])
+                == ["X-Sync-Chunk": "1", "X-Health-Metrics-Contract": "2", "Content-Type": "application/json"])
+    }
+
+    @Test func regularUploadsCarryNoHistoryHeaders() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"],
+                            body: Data(#"{"status":"ok","id":123}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        _ = try await makeTransport().uploadMetrics(metricPayload(), configuration: testConfiguration(),
+                                                    session: SyncUploadSession(id: "s", total: 2))
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Session") == "s")
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Chunk") == nil)
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Kind") == nil)
+    }
+
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open(); defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 
     private func makeTransport() -> URLSessionSyncTransport {

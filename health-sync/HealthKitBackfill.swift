@@ -11,6 +11,7 @@ nonisolated enum HealthKitBackfill {
     static let newQuantityKeys: Set<String> = [
         "breathing_disturbances", "workout_effort_score",
         "estimated_workout_effort_score", "basal_body_temperature",
+        "environmental_sound_reduction",
     ]
 
     /// Every key introduced in this release: the new quantities plus all

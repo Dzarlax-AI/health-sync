@@ -18,6 +18,7 @@ enum SyncFailureReason: Equatable {
     case cancelled
     case retryScheduled
     case oversized(Int)
+    case historyNoReadableData
 
     var diagnosticMessage: String {
         switch self {
@@ -36,13 +37,14 @@ enum SyncFailureReason: Equatable {
         case .cancelled: return "Sync was cancelled"
         case .retryScheduled: return "Retry scheduled"
         case .oversized(let count): return "Server rejected \(count) oversized upload(s); retrying later"
+        case .historyNoReadableData: return "No Health data could be read for the history upload"
         }
     }
 
     private static let fixed: [SyncFailureReason] = [
         .configurationMissing, .testModeDisabled, .noAcknowledgement, .partialWorkoutUpload,
         .authenticationRejected, .network, .deviceLocked, .healthUnavailable, .healthSyncFailed,
-        .apiKeyUnavailable, .stateNotSaved, .cancelled, .retryScheduled,
+        .apiKeyUnavailable, .stateNotSaved, .cancelled, .retryScheduled, .historyNoReadableData,
     ]
 
     /// Recognizes a stored diagnostic message, including history written by
@@ -116,6 +118,8 @@ enum SyncFailureReason: Equatable {
             return String(localized: "The app will try again shortly.", bundle: bundle, locale: locale)
         case .oversized(let count):
             return String(localized: "The server rejected \(count) oversized uploads. The app will try again later.", bundle: bundle, locale: locale)
+        case .historyNoReadableData:
+            return String(localized: "No Apple Health data could be read. Check that Health Sync may read your data in the Health app, then try again.", bundle: bundle, locale: locale)
         }
     }
 }
