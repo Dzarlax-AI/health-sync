@@ -481,9 +481,9 @@ final class SyncEngine {
         while let head = job.queue.first {
             guard isCurrent(config), !Task.isCancelled else { return }
             switch await sendHistoryChunk(head, job: job, config) {
-            case .accepted(let points): HistoryPlanner.advance(&job, .accepted(points: points), calendar: calendar)
+            case .accepted(let points, _): HistoryPlanner.advance(&job, .accepted(points: points), calendar: calendar)
             case .tooLarge: HistoryPlanner.advance(&job, .tooLarge, calendar: calendar)
-            case .failed, .stale: return // Leave the types pending; regular sync is unaffected.
+            case .failed, .stale, .unsupported: return // Leave the types pending; regular sync is unaffected.
             }
         }
         guard job.status == .completed, isCurrent(config), !Task.isCancelled, var updated = state else { return }
@@ -1088,7 +1088,10 @@ final class SyncEngine {
 
 /// The result of sending one history chunk.
 enum HistoryStep: Sendable {
-    case accepted(Int)
+    /// Points sent, and wake dates the server's sleep package did not store.
+    case accepted(Int, notStored: [String])
+    /// The server acknowledged a history chunk without the history marker.
+    case unsupported
     case tooLarge
     case failed(SyncFailure)
     /// The account or configuration changed; drop the step.
@@ -1227,8 +1230,13 @@ extension SyncEngine {
                 if failure.code != .cancelled { historyFailure = failure }
                 _ = save(current, config)
                 return
-            case .accepted(let points):
-                HistoryPlanner.advance(&updated, .accepted(points: points), calendar: calendar)
+            case .unsupported:
+                updated.status = .serverUnsupported
+                current.historyJob = updated
+                _ = save(current, config)
+                return
+            case .accepted(let points, let notStored):
+                HistoryPlanner.advance(&updated, .accepted(points: points, notStored: notStored), calendar: calendar)
             case .tooLarge:
                 HistoryPlanner.advance(&updated, .tooLarge, calendar: calendar)
             }
@@ -1247,11 +1255,15 @@ extension SyncEngine {
             let payload = try await historyPayload(chunk)
             guard isCurrent(config) else { return .stale }
             if Task.isCancelled { return .failed(cancelledFailure) }
-            guard payload.hasUploadableContent else { return .accepted(0) }
-            _ = try await transport.uploadMetrics(payload, configuration: config,
-                                                  session: historySession(chunk, job: job))
+            guard payload.hasUploadableContent else { return .accepted(0, notStored: []) }
+            let receipt = try await transport.uploadMetrics(payload, configuration: config,
+                                                            session: historySession(chunk, job: job))
             guard isCurrent(config) else { return .stale }
-            return .accepted(payload.pointCount)
+            guard chunk.mode == .history else { return .accepted(payload.pointCount, notStored: []) }
+            // An old server stores the chunk as a regular sync; stop instead
+            // of sending the rest without the history marker.
+            guard receipt.syncKind == HistoryUploadPolicy.syncKind else { return .unsupported }
+            return .accepted(payload.pointCount, notStored: receipt.sleepPackage?.notStoredDates ?? [])
         } catch {
             return Self.isPayloadTooLarge(error) ? .tooLarge : .failed(failure(error))
         }

@@ -68,8 +68,11 @@ struct HistoryJobState: Codable, Equatable, Sendable {
         case running
         case paused
         case completed
-        /// Finished, but some chunks could not be sent; see `incompleteDates`.
+        /// Finished, but some days were not stored; see `incompleteDates`.
         case incomplete
+        /// Stopped: the server acknowledged a history chunk without
+        /// `sync_kind: "history"`, so it does not support history upload yet.
+        case serverUnsupported
         case cancelled
     }
 
@@ -95,7 +98,7 @@ struct HistoryJobState: Codable, Equatable, Sendable {
 
     var finishedSleepChunks: Int { finished(sleep: true) }
     var finishedMetricChunks: Int { finished(sleep: false) }
-    var isFinished: Bool { status == .completed || status == .incomplete || status == .cancelled }
+    var isFinished: Bool { status != .running && status != .paused }
 
     private func finished(sleep: Bool) -> Int {
         let open = Set(queue.filter { $0.isSleep == sleep }.map(\.number))
@@ -192,7 +195,11 @@ enum HistoryPlanner {
         return nil
     }
 
-    enum StepResult: Equatable { case accepted(points: Int), tooLarge }
+    enum StepResult: Equatable {
+        /// `notStored`: wake dates the server's `sleep_package` rejected.
+        case accepted(points: Int, notStored: [String] = [])
+        case tooLarge
+    }
 
     /// Applies the result of sending the head of the queue. An accepted head
     /// is done; a 413 head is replaced by its pieces, or, when it cannot
@@ -201,8 +208,10 @@ enum HistoryPlanner {
         guard !job.queue.isEmpty else { return }
         let head = job.queue.removeFirst()
         switch result {
-        case .accepted(let points):
+        case .accepted(let points, let notStored):
             job.uploadedPoints += points
+            // A rejected package is final: record it, never resend it.
+            job.incompleteDates += notStored.filter { !job.incompleteDates.contains($0) }
         case .tooLarge:
             if let pieces = split(head, calendar: calendar) {
                 job.queue.insert(contentsOf: pieces, at: 0)
@@ -214,7 +223,9 @@ enum HistoryPlanner {
         if !job.queue.contains(where: { $0.number == head.number }), !job.finishedChunks.contains(head.number) {
             job.finishedChunks.append(head.number)
         }
-        if job.queue.isEmpty { job.status = job.oversized.isEmpty ? .completed : .incomplete }
+        if job.queue.isEmpty {
+            job.status = job.oversized.isEmpty && job.incompleteDates.isEmpty ? .completed : .incomplete
+        }
     }
 
     /// What an unsendable piece leaves out of the result.

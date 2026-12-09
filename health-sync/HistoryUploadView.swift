@@ -144,7 +144,7 @@ struct HistoryUploadView: View {
                 Label("History uploaded with gaps", systemImage: "exclamationmark.triangle.fill")
                     .font(.dsSubhead)
                     .foregroundStyle(Color.dsDangerText)
-                Text("The server refused some parts as too large. These days were not sent:")
+                Text("The server did not store these days:")
                     .font(.dsBodySm)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -156,6 +156,15 @@ struct HistoryUploadView: View {
                 Label("Upload stopped", systemImage: "xmark.circle")
                     .font(.dsSubhead)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
+            case .serverUnsupported:
+                Label("The server does not support history upload yet", systemImage: "server.rack")
+                    .font(.dsSubhead)
+                    .foregroundStyle(Color.dsDangerText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The upload was stopped. Update the server, then start the upload again.")
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             case .running, .paused:
                 EmptyView()
             }

@@ -198,6 +198,30 @@ struct SyncUploadSession: Sendable, Equatable {
 
 struct TransportReceipt: Sendable, Equatable {
     let id: Int64
+    /// `sync_kind`: `"history"` when the server stored the history marker.
+    /// Absent on servers that do not support deep history.
+    var syncKind: String? = nil
+    /// `sleep_package`: the server's verdict on the sleep periods/episodes.
+    var sleepPackage: SleepPackageReceipt? = nil
+}
+
+/// The optional `sleep_package` field of a `/health` acknowledgement. Decoded
+/// leniently: unknown status values and malformed fields are ignored.
+/// Rejections are deterministic, so a rejected package is never resent.
+struct SleepPackageReceipt: Sendable, Equatable {
+    enum Status: String, Sendable { case accepted, partial, rejected }
+    let status: Status?
+    let dates: [String]
+    let rejectedDates: [String]?
+    let reason: String?
+
+    /// Wake dates the server did not store, or none when accepted.
+    var notStoredDates: [String] {
+        switch status {
+        case .partial, .rejected: return rejectedDates ?? dates
+        case .accepted, nil: return []
+        }
+    }
 }
 
 struct WorkoutTransportReceipt: Sendable, Equatable {

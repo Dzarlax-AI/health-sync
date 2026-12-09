@@ -27,7 +27,8 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
               let id = object.validID else {
             throw SyncTransportError.invalidAcknowledgement
         }
-        return TransportReceipt(id: id)
+        return TransportReceipt(id: id, syncKind: object.string("sync_kind"),
+                                sleepPackage: object.sleepPackage)
     }
 
     func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
@@ -211,6 +212,15 @@ private struct JSONObject {
     init(_ values: [String: Any]) { self.values = values }
 
     func string(_ key: String) -> String? { values[key] as? String }
+
+    /// Lenient `sleep_package`: anything malformed becomes nil or empty.
+    var sleepPackage: SleepPackageReceipt? {
+        guard let raw = values["sleep_package"] as? [String: Any] else { return nil }
+        func strings(_ key: String) -> [String]? { (raw[key] as? [Any])?.compactMap { $0 as? String } }
+        return SleepPackageReceipt(status: (raw["status"] as? String).flatMap(SleepPackageReceipt.Status.init),
+                                   dates: strings("dates") ?? [], rejectedDates: strings("rejected_dates"),
+                                   reason: raw["reason"] as? String)
+    }
 
     func int(_ key: String) -> Int? {
         guard let number = values[key] as? NSNumber,

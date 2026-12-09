@@ -91,7 +91,10 @@ final class SuccessTestTransport: SyncTransport, @unchecked Sendable {
     /// Per-request error, e.g. HTTP 413 for payloads above a size.
     var metricErrorProvider: ((HealthPayload, SyncUploadSession?) -> SyncTransportError?)?
     var workoutUploadCount = 0
-    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; if let error = metricErrorProvider?(payload, session) { throw error }; return .init(id: 1) }
+    /// The acknowledgement; by default a history-capable server that echoes
+    /// the request's `X-Sync-Kind` as `sync_kind`.
+    var receiptProvider: ((HealthPayload, SyncUploadSession?) -> TransportReceipt)?
+    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; if let error = metricErrorProvider?(payload, session) { throw error }; return receiptProvider?(payload, session) ?? .init(id: 1, syncKind: session?.kind) }
     func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { workoutUploadCount += 1; if let workoutError { throw workoutError }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
     func validate(configuration: SyncConfiguration) async throws {
         if let validationError { throw validationError }

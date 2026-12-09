@@ -12853,28 +12853,6 @@
         }
       }
     },
-    "The server refused some parts as too large. These days were not sent:": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server refused some parts as too large. These days were not sent:"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сервер отклонил некоторые части как слишком большие. Эти дни не отправлены:"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server je odbio neke delove kao prevelike. Ovi dani nisu poslati:"
-          }
-        }
-      }
-    },
     "Upload stopped": {
       "localizations": {
         "en": {
@@ -12959,6 +12937,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Podeli izvoz"
+          }
+        }
+      }
+    },
+    "The server did not store these days:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server did not store these days:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер не сохранил эти дни:"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server nije sačuvao ove dane:"
+          }
+        }
+      }
+    },
+    "The server does not support history upload yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server does not support history upload yet"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер пока не поддерживает загрузку истории"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server još ne podržava slanje istorije"
+          }
+        }
+      }
+    },
+    "The upload was stopped. Update the server, then start the upload again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The upload was stopped. Update the server, then start the upload again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка остановлена. Обновите сервер и начните загрузку заново."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slanje je zaustavljeno. Ažurirajte server, pa ponovo pokrenite slanje."
           }
         }
       }

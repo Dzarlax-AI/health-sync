@@ -323,6 +323,74 @@ struct HistoryJobTests {
         #expect(metrics.data.metrics.map(\.name) == ["step_count"])
     }
 
+    // MARK: Server receipt (A3)
+
+    /// A sleep-chunk receipt from a history-capable server with `sleep_package`.
+    private func sleepReceipt(_ status: SleepPackageReceipt.Status, dates: [String],
+                              rejected: [String]? = nil) -> (HealthPayload, SyncUploadSession?) -> TransportReceipt {
+        { payload, session in
+            guard payload.data.sleepPeriodCoverage != nil else { return .init(id: 1, syncKind: session?.kind) }
+            return .init(id: 1, syncKind: session?.kind,
+                         sleepPackage: .init(status: status, dates: dates, rejectedDates: rejected, reason: "test"))
+        }
+    }
+
+    @Test func acceptedSleepPackageCompletesTheJob() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.receiptProvider = sleepReceipt(.accepted, dates: ["2026-11-20"])
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .completed)
+        #expect(job.incompleteDates.isEmpty)
+    }
+
+    @Test func partialSleepPackageRecordsRejectedDatesAndContinuesWithoutResend() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.receiptProvider = sleepReceipt(.partial, dates: ["2026-11-20", "2026-11-21"], rejected: ["2026-11-21"])
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .incomplete)
+        #expect(job.incompleteDates == ["2026-11-21"])
+        #expect(job.queue.isEmpty && job.oversized.isEmpty)
+        // One sleep and one metrics request: the rejected chunk is not resent.
+        #expect(transport.metricUploadCount == 2)
+        #expect(transport.metricPayloads.last?.data.metrics.map(\.name) == ["step_count"])
+    }
+
+    @Test func rejectedSleepPackageWithoutRejectedDatesRecordsAllItsDates() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.receiptProvider = sleepReceipt(.rejected, dates: ["2026-11-20", "2026-11-21"])
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .incomplete)
+        #expect(job.incompleteDates == ["2026-11-20", "2026-11-21"])
+        #expect(transport.metricUploadCount == 2)
+        // Finished: a later resume sends nothing.
+        await engine.resumeHistoryUpload()
+        #expect(transport.metricUploadCount == 2)
+    }
+
+    @Test func missingSyncKindStopsTheJobAsServerUnsupported() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 75)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.receiptProvider = { _, _ in .init(id: 1) } // old server: no sync_kind
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .serverUnsupported)
+        #expect(job.isFinished)
+        #expect(transport.metricUploadCount == 1) // stopped after the first chunk
+        #expect(job.finishedChunks.isEmpty)
+        await engine.resumeHistoryUpload()
+        #expect(transport.metricUploadCount == 1)
+    }
+
     @Test func minimalPackageKeepsOnlyCoveredNightsAndTheirDates() {
         let payload = HistorySleepPackage.minimal(sleepPayload("2026-01-05"..."2026-02-03"))
         #expect(payload.data.metrics.map(\.name) == ["night_sleep_total"])

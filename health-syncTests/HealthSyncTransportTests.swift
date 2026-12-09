@@ -75,6 +75,30 @@ struct HealthSyncTransportTests {
         #expect(receipt == TransportReceipt(id: 123))
     }
 
+    @Test func metricsReceiptDecodesHistoryKindAndSleepPackageLeniently() async throws {
+        defer { StubURLProtocol.reset() }
+        func receipt(_ json: String) async throws -> TransportReceipt {
+            StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"], body: Data(json.utf8))
+            return try await makeTransport().uploadMetrics(metricPayload(), configuration: testConfiguration())
+        }
+        let full = try await receipt(#"{"status":"ok","id":7,"sync_kind":"history","sleep_package":{"status":"partial","dates":["2026-01-01","2026-01-02"],"rejected_dates":["2026-01-02"],"reason":"overlap"}}"#)
+        #expect(full.syncKind == "history")
+        #expect(full.sleepPackage == SleepPackageReceipt(status: .partial, dates: ["2026-01-01", "2026-01-02"],
+                                                         rejectedDates: ["2026-01-02"], reason: "overlap"))
+        #expect(full.sleepPackage?.notStoredDates == ["2026-01-02"])
+        let rejected = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"rejected","dates":["2026-01-01"]}}"#)
+        #expect(rejected.syncKind == nil)
+        #expect(rejected.sleepPackage?.notStoredDates == ["2026-01-01"])
+        let accepted = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"accepted","dates":["2026-01-01"]}}"#)
+        #expect(accepted.sleepPackage?.notStoredDates == [])
+        // Unknown status and wrong types are ignored, never a failed upload.
+        let unknown = try await receipt(#"{"status":"ok","id":7,"sync_kind":5,"sleep_package":{"status":"later","dates":"x","rejected_dates":[1,"2026-01-03"]}}"#)
+        #expect(unknown.syncKind == nil)
+        #expect(unknown.sleepPackage == SleepPackageReceipt(status: nil, dates: [], rejectedDates: ["2026-01-03"], reason: nil))
+        #expect(unknown.sleepPackage?.notStoredDates == [])
+        #expect(try await receipt(#"{"status":"ok","id":7,"sleep_package":"bad"}"#) == TransportReceipt(id: 7))
+    }
+
     @Test func metricsRejectsRedirectAcknowledgement() async throws {
         StubURLProtocol.set(status: 302,
                             headers: ["Content-Type": "application/json", "Location": "https://elsewhere.example"],
