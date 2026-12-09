@@ -149,6 +149,7 @@ struct AccountServerView: View {
             VStack(spacing: .dsSpacingLg) {
                 serverCard
                 accountCard
+                reportsCard
                 signOutCard
             }
             .padding(.dsSpacing)
@@ -250,6 +251,16 @@ struct AccountServerView: View {
             }
             .dsCard()
         }
+    }
+
+    private var reportsCard: some View {
+        NavigationLink(value: SettingsRoute.reports) {
+            SettingsLinkRow(systemImage: "globe", title: "Reports & language",
+                            subtitle: "Language, time zone and sleep goal")
+        }
+        .buttonStyle(.plain)
+        .dsCard()
+        .accessibilityIdentifier("account-reports-link")
     }
 
     @ViewBuilder

@@ -18,7 +18,7 @@ enum SettingsFixtures {
     /// Opens the hidden diagnostics sheet on launch.
     static var opensDiagnostics: Bool { active && arguments.contains("--open-diagnostics-fixture") }
 
-    /// `--settings-open <account|notifications|data|uploadHistory>` pushes a
+    /// `--settings-open <account|notifications|data|uploadHistory|reports>` pushes a
     /// sub-screen on launch (screenshots and navigation tests).
     static var initialRoute: SettingsRoute? {
         guard active, let index = arguments.firstIndex(of: "--settings-open"),
@@ -28,6 +28,7 @@ enum SettingsFixtures {
         case "notifications": return .notifications
         case "data": return .data
         case "uploadHistory": return .uploadHistory
+        case "reports": return .reports
         default: return nil
         }
     }
@@ -50,4 +51,35 @@ enum SettingsFixtures {
         default: return nil
         }
     }
+
+    /// `--report-settings-fixture` answers the Reports & language screen from
+    /// memory (the real client refuses network calls in UI-test mode).
+    @MainActor
+    static var reportSettingsService: ReportSettingsService? {
+        guard active, arguments.contains("--report-settings-fixture") else { return nil }
+        let store = ReportSettingsFixtureStore()
+        return ReportSettingsService(
+            loadSettings: { store.settings },
+            saveSettings: { update in
+                if let value = update.reportLang { store.settings.reportLang = value }
+                if let value = update.timezone { store.settings.timezone = value }
+                if let value = update.preferredSleepSource { store.settings.preferredSleepSource = value }
+            },
+            loadGoal: { store.goal },
+            saveGoal: { request in
+                store.goal = SleepGoalResponse(goal: .init(effectiveDate: request.effectiveDate,
+                                                           goalHours: request.goalHours,
+                                                           version: "manual-goal-v1"))
+                return store.goal
+            }
+        )
+    }
+}
+
+@MainActor
+private final class ReportSettingsFixtureStore {
+    var settings = ReportSettingsResponse(
+        reportLang: "en", timezone: "Europe/Belgrade", preferredSleepSource: "",
+        sleepSources: ["Alexey's Apple Watch", "RingConn"])
+    var goal = SleepGoalResponse(goal: .init(effectiveDate: "2026-12-01", goalHours: 7.5, version: "manual-goal-v1"))
 }
