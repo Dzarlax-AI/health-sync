@@ -7,6 +7,7 @@ enum SettingsRoute: Hashable {
     case notifications
     case data
     case uploadHistory
+    case reports
     /// From the first-connection prompt: the same screen, preset to all time.
     case uploadAllHistory
 }
@@ -69,6 +70,10 @@ struct SettingsView: View {
                         onTestConnection: testConnection,
                         onCommit: commitServerConfiguration
                     )
+                case .reports:
+                    ReportSettingsView(isServerConfigured: isServerConfigured) {
+                        Task { await loadAccount() }
+                    }
                 case .notifications:
                     NotificationSettingsView(isServerConfigured: isServerConfigured)
                 case .data:

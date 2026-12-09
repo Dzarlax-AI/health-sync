@@ -12,6 +12,26 @@ final class SettingsScreenshotUITests: XCTestCase {
     @MainActor
     func testCaptureRussian() throws { try capture(locale: "ru", settings: "Настройки") }
 
+    /// Reports & language and its time zone list, in each language.
+    @MainActor
+    func testCaptureReportsScreens() throws {
+        for (locale, settings) in [("en", "Settings"), ("ru", "Настройки"), ("sr-Latn", "Podešavanja")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-test-mode", "--ui-test-force-light-mode", "-AppleLanguages", "(\(locale))",
+                                   "-AppleLocale", locale, "--settings-connected-fixture", "--report-settings-fixture",
+                                   "--settings-open", "reports"]
+            launchTestApplication(app)
+            app.tabBars.buttons.element(boundBy: 4).tap()
+            XCTAssertTrue(app.buttons["report-timezone-link"].waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1)
+            shot("reports-\(locale)", app)
+            app.buttons["report-timezone-link"].tap()
+            Thread.sleep(forTimeInterval: 1)
+            shot("reports-timezones-\(locale)", app)
+            app.terminate()
+        }
+    }
+
     @MainActor
     private func capture(locale: String, settings: String) throws {
         for connected in [true, false] {

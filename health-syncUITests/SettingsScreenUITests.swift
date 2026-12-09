@@ -125,6 +125,55 @@ final class SettingsScreenUITests: XCTestCase {
     // MARK: - Notifications: a path to every action
 
     @MainActor
+    func testReportsScreenLoadsFixtureAndSavesLanguage() throws {
+        let app = launch(extra: ["--report-settings-fixture", "--settings-open", "reports"])
+        XCTAssertTrue(app.navigationBars["Reports & language"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["report-timezone-link"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["report-timezone-link"].label.contains("Europe/Belgrade"))
+        XCTAssertTrue(app.buttons["report-schedule-link"].exists)
+        let save = app.buttons["report-save"]
+        XCTAssertFalse(save.isEnabled)
+        let language = app.buttons["report-language"]
+        XCTAssertTrue(language.exists)
+        language.tap()
+        app.buttons["Русский"].tap()
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["report-save-status"].waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        app.terminate()
+    }
+
+    @MainActor
+    func testReportsTimeZonePickerSearches() throws {
+        let app = launch(extra: ["--report-settings-fixture", "--settings-open", "reports"])
+        app.buttons["report-timezone-link"].tap()
+        XCTAssertTrue(app.navigationBars["Time zone"].waitForExistence(timeout: 5))
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("tokyo")
+        let row = app.buttons["timezone-Asia/Tokyo"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let link = app.buttons["report-timezone-link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        let changed = expectation(for: NSPredicate(format: "label CONTAINS %@", "Asia/Tokyo"), evaluatedWith: link)
+        wait(for: [changed], timeout: 5)
+        XCTAssertTrue(app.buttons["report-save"].isEnabled)
+        app.terminate()
+    }
+
+    @MainActor
+    func testReportsScreenIsDisabledWithoutServer() throws {
+        let app = launch(connected: false, extra: ["--settings-open", "reports"])
+        XCTAssertTrue(app.navigationBars["Reports & language"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["report-not-configured"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["report-save"].isEnabled)
+        app.terminate()
+    }
+
+    @MainActor
     func testNotificationsListsEveryAction() throws {
         let app = launch()
         openSettingsDestination("settings-notifications-link", in: app)
