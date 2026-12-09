@@ -393,8 +393,16 @@ actor HealthKitManager: HealthDataFetching {
         }
         types.insert(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!)
         types.insert(HKObjectType.workoutType())
+        // Read-only for workout distance totals (`statistics(for:)` needs
+        // read access to the type); never uploaded as metric keys.
+        for id in workoutDistanceReadTypes { types.insert(HKQuantityType(id)) }
         return types
     }
+
+    /// Every workout distance type: those with a metric key are already read
+    /// above; the rest (snow sports, wheelchair, rowing, paddle sports,
+    /// skating, cross-country skiing) are read only for workout distance.
+    nonisolated static var workoutDistanceReadTypes: [HKQuantityTypeIdentifier] { WorkoutDistance.allTypes }
 
     // MARK: - Authorization
 

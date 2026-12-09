@@ -70,6 +70,23 @@ struct WorkoutSyncTests {
                                                statisticsKm: [.distanceWalkingRunning: 0, .distanceSwimming: 0.8]) == 0.8)
     }
 
+    /// Every distance type a workout total can come from is in the read
+    /// authorization, but only walking/running, cycling and swimming are
+    /// uploaded as metrics (they have server catalog keys).
+    @Test func workoutDistanceTypesAreReadButNotUploadedAsMetrics() {
+        let read = Set(HealthKitManager.allReadTypes.map(\.identifier))
+        for id in WorkoutDistance.allTypes { #expect(read.contains(id.rawValue), "\(id.rawValue)") }
+        for id: HKQuantityTypeIdentifier in [.distanceDownhillSnowSports, .distanceWheelchair, .distanceRowing,
+                                             .distancePaddleSports, .distanceSkatingSports, .distanceCrossCountrySkiing] {
+            #expect(WorkoutDistance.allTypes.contains(id))
+        }
+        let uploaded = Set((HealthKitManager.avgMetrics + HealthKitManager.sumMetrics).map(\.identifier))
+        #expect(uploaded.intersection(WorkoutDistance.allTypes) == [.distanceWalkingRunning, .distanceCycling, .distanceSwimming])
+        let all: Set<MetricGroup> = Set(MetricGroup.allCases)
+        let keys = HealthKitManager.readKeys(for: all)
+        #expect(!keys.contains { $0.contains("snow") || $0.contains("rowing") || $0.contains("wheelchair") })
+    }
+
     @Test func matchingDistanceTypes() {
         #expect(WorkoutDistance.matchingType(for: .walking) == .distanceWalkingRunning)
         #expect(WorkoutDistance.matchingType(for: .hiking) == .distanceWalkingRunning)
