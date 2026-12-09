@@ -34,10 +34,25 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
                               session: SyncUploadSession?) async throws -> ExportedSyncRequest {
         let request = try await metricsRequest(payload, configuration: configuration, session: session)
-        var headers = request.allHTTPHeaderFields ?? [:]
-        headers = headers.filter { $0.key.caseInsensitiveCompare("X-API-Key") != .orderedSame }
-        return ExportedSyncRequest(method: request.httpMethod ?? "POST", path: request.url?.path ?? "",
-                                   headers: headers, body: request.httpBody ?? Data())
+        return Self.exported(request)
+    }
+
+    func exportWorkoutsRequest(_ payload: WorkoutsPayload, configuration: SyncConfiguration) throws -> ExportedSyncRequest {
+        try Self.exported(postRequest(path: "/health/workouts", body: Self.workoutsBody(payload),
+                                      configuration: configuration, session: nil, metricsContract: nil))
+    }
+
+    private static func exported(_ request: URLRequest) -> ExportedSyncRequest {
+        ExportedSyncRequest(method: request.httpMethod ?? "POST", path: request.url?.path ?? "",
+                            headers: ExportedSyncRequest.exportable(request.allHTTPHeaderFields ?? [:]),
+                            body: request.httpBody ?? Data())
+    }
+
+    /// Sorted keys: a resent history workouts chunk is byte-identical.
+    private static func workoutsBody(_ payload: WorkoutsPayload) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(payload)
     }
 
     /// The one builder of the metrics upload, shared by the upload and the
@@ -71,7 +86,7 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
 
     func uploadWorkouts(_ payload: WorkoutsPayload,
                         configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt {
-        let data = try JSONEncoder().encode(payload)
+        let data = try Self.workoutsBody(payload)
         let object = try await post(path: "/health/workouts", body: data, configuration: configuration)
         guard object.string("status") == "ok", !object.hasMeaningfulError,
               let id = object.validID else {

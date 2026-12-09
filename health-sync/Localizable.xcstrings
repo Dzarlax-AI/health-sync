@@ -12369,28 +12369,6 @@
         }
       }
     },
-    "All available": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All available"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Всё доступное"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sve dostupno"
-          }
-        }
-      }
-    },
     "Start upload": {
       "localizations": {
         "en": {
@@ -13139,28 +13117,6 @@
         }
       }
     },
-    "For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "За период больше 120 дней загружаются только сон и шаги — остальное за старые даты уже есть на сервере"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Za period duži od 120 dana šalju se samo san i koraci: sve ostalo za starije datume već je na serveru."
-          }
-        }
-      }
-    },
     "Data uploaded": {
       "localizations": {
         "en": {
@@ -13267,6 +13223,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ne zatvarajte aplikaciju: u pozadini se slanje pauzira."
+          }
+        }
+      }
+    },
+    "Upload history from HealthKit?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload history from HealthKit?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить историю из HealthKit?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poslati istoriju iz HealthKit-a?"
+          }
+        }
+      }
+    },
+    "Send your earlier Apple Health data so past days have charts and scores. You choose the period on the next screen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send your earlier Apple Health data so past days have charts and scores. You choose the period on the next screen."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправьте более ранние данные Apple Health, чтобы у прошлых дней были графики и оценки. Период вы выберете на следующем экране."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pošaljite ranije podatke iz Apple Health-a da bi prošli dani imali grafikone i ocene. Period birate na sledećem ekranu."
+          }
+        }
+      }
+    },
+    "Choose period": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose period"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать период"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izaberite period"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сейчас"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne sada"
           }
         }
       }

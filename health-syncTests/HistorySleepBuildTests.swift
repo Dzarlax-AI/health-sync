@@ -93,7 +93,7 @@ struct HistorySleepBuildTests {
 
     @Test func chunksCoverTheRangeWithoutHolesAndOwnEachWakeDateOnce() {
         let start = day(2025, 3, 3), end = day(2025, 11, 7) // spans both DST changes
-        let chunks = HistoryPlanner.plan(start: start, end: end, sleep: true, keys: ["step_count"], calendar: calendar)
+        let chunks = HistoryPlanner.plan(start: start, end: end, scope: .init(sleep: true, metricGroups: [.activity], workouts: true, workoutHRTimeline: false), calendar: calendar)
         let sleep = chunks.filter(\.isSleep)
         #expect(sleep.first?.start == start)
         #expect(sleep.last?.end == end)
@@ -122,7 +122,7 @@ struct HistorySleepBuildTests {
         let samples = fixture(from: calendar.date(byAdding: .day, value: -3, to: start)!, days: 95,
                               holes: [10, 11, 40], awakeOnly: [25])
         let big = build(samples, start: start, end: end)
-        let chunks = HistoryPlanner.plan(start: start, end: end, sleep: true, keys: [], calendar: calendar)
+        let chunks = HistoryPlanner.plan(start: start, end: end, scope: .init(sleep: true, metricGroups: [], workouts: false, workoutHRTimeline: false), calendar: calendar)
         #expect(chunks.count == 3)
         let parts = chunks.map { build(samples, start: $0.start, end: $0.end) }
 

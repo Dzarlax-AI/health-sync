@@ -50,6 +50,9 @@ struct HistoryJobTests {
     private func makeHealth() -> EmptyTestHealthData {
         let health = EmptyTestHealthData()
         health.historySleep = { _, _, owned in self.sleepPayload(owned) }
+        health.metricsPayload = { groups, since, _ in
+            groups.contains(.sleep) ? HealthPayload(metrics: []) : self.stepsPayload(since)
+        }
         health.newTypePayload = { keys, since, _ in
             let all = self.stepsPayload(since)
             return HealthPayload(metrics: all.data.metrics.filter { keys.contains($0.name) })
@@ -76,35 +79,54 @@ struct HistoryJobTests {
         return try encoder.encode(payload)
     }
 
+    private let sleepAndActivity = HistoryScope(sleep: true, metricGroups: [.activity], workouts: false, workoutHRTimeline: false)
+    private let sleepOnly = HistoryScope(sleep: true, metricGroups: [], workouts: false, workoutHRTimeline: false)
+    private let workoutsOnly = HistoryScope(sleep: false, metricGroups: [], workouts: true, workoutHRTimeline: true)
+
     /// A job saved but not yet started, with a fixed id.
-    private func savedJob(_ state: InMemoryTestSyncState, days: Int = 75, keys: [String] = ["step_count"]) {
+    private func savedJob(_ state: InMemoryTestSyncState, days: Int = 75, scope: HistoryScope? = nil) {
         let end = calendar.startOfDay(for: now)
         let start = calendar.date(byAdding: .day, value: -days, to: end)!
         state.value.initialSleepHistoryState = .notRequired
-        state.value.historyJob = HistoryPlanner.job(depth: .oneYear, start: start, end: end, sleep: true,
-                                                    keys: keys, calendar: calendar, id: "job-1")
+        state.value.historyJob = HistoryPlanner.job(depth: .oneYear, start: start, end: end,
+                                                    scope: scope ?? sleepAndActivity, calendar: calendar, id: "job-1")
+    }
+
+    private func workout(_ id: String, _ start: Date) -> WorkoutItem {
+        WorkoutItem(id: id, name: "Walk", start: formatForServer(start), end: formatForServer(start.addingTimeInterval(1800)),
+                    duration: 1800, isIndoor: false, location: "Outdoor", avgHeartRate: nil, maxHeartRate: nil,
+                    activeEnergyBurned: nil, intensity: nil, distance: nil, avgSpeed: nil, maxSpeed: nil,
+                    elevationUp: nil, temperature: nil, humidity: nil, heartRateData: [], stepCount: [])
     }
 
     // MARK: Plan and descriptor
 
-    @Test func startPlansOneYearOfSleepAndAllowlistedMetricsOnly() async throws {
+    @Test func startPlansAFullUploadOfEveryEnabledChannel() async throws {
         let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
         let engine = try makeEngine(state, health, transport)
         await engine.startHistoryUpload(depth: .oneYear)
         let job = try #require(state.value.historyJob)
         #expect(job.status == .completed)
-        #expect(job.sleepChunks == job.metricChunks)
         #expect(job.sleepChunks == 13) // 365 days in 30-day windows
+        #expect(job.metricChunks == 13 && job.workoutChunks == 13)
         #expect(job.end == calendar.startOfDay(for: now))
-        #expect(HistoryUploadPolicy.metricAllowlist == ["step_count"])
-        let fetchedKeys = health.newTypeFetches.reduce(into: Set<String>()) { $0.formUnion($1.keys) }
-        #expect(fetchedKeys == ["step_count"])
-        // Every request carries the session, its chunk number and the history kind.
+        #expect(HistoryUploadPolicy.metricGroups == Set(MetricGroup.allCases))
+        #expect(HistoryUploadPolicy.includesWorkouts)
+        // Every enabled non-sleep group, through the regular metrics read.
+        #expect(health.newTypeFetches.isEmpty)
+        #expect(health.fetches.count == 13)
+        #expect(health.fetches.allSatisfy { $0.groups == [.activity, .vitals] })
+        // Workouts in the same windows with the user's heart-rate setting.
+        #expect(health.workoutFetches.count == 13)
+        #expect(health.workoutHRFlags.allSatisfy { $0 == false })
+        #expect(transport.workoutUploadCount == 13)
+        // Every metrics request carries the session, its chunk number and the history kind.
         let sessions = transport.sessions.compactMap { $0 }
         #expect(sessions.count == transport.metricUploadCount)
         #expect(Set(sessions.map(\.id)) == [job.id])
         #expect(sessions.allSatisfy { $0.total == job.totalChunks && $0.kind == "history" })
-        #expect(sessions.map { $0.chunk! } == Array(1...job.totalChunks))
+        let metricNumbers = (1...job.totalChunks).filter { $0 % 3 != 0 } // sleep, metrics, workouts per window
+        #expect(sessions.map { $0.chunk! } == metricNumbers)
         // Oldest first.
         #expect(health.historySleepFetches.map(\.since) == health.historySleepFetches.map(\.since).sorted())
     }
@@ -176,7 +198,7 @@ struct HistoryJobTests {
     // MARK: 5. HTTP 413 follows the saved descriptor
 
     @Test func oversizedSleepChunkIsHalvedDownToOneDayFromItsDescriptor() async throws {
-        let state = InMemoryTestSyncState(); savedJob(state, days: 30, keys: [])
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30, scope: sleepOnly)
         let health = makeHealth(), transport = SuccessTestTransport()
         // Reject any sleep request covering more than three days.
         transport.metricErrorProvider = { _, _ in
@@ -201,7 +223,7 @@ struct HistoryJobTests {
     }
 
     @Test func unsendableSleepDayMakesTheJobIncompleteWithItsDate() async throws {
-        let state = InMemoryTestSyncState(); savedJob(state, days: 30, keys: [])
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30, scope: sleepOnly)
         let health = makeHealth(), transport = SuccessTestTransport()
         let end = calendar.startOfDay(for: now)
         let badDay = calendar.date(byAdding: .day, value: -10, to: end)!
@@ -220,17 +242,24 @@ struct HistoryJobTests {
         #expect(job.oversized.first?.emitEmptyPeriods == false)
     }
 
-    @Test func oneDayMetricsChunkSplitsByMetric() {
+    @Test func oneDayMetricsChunkSplitsByGroupAndBackfillByMetric() {
         let start = calendar.startOfDay(for: now)
-        let chunk = HistoryChunk(number: 4, mode: .history, groups: [], keys: ["active_energy", "step_count"],
+        let chunk = HistoryChunk(number: 4, mode: .history, groups: [.vitals, .activity], keys: [],
                                  start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!,
                                  publishWakeDates: nil, emitEmptyPeriods: false, candidates: false)
         let pieces = try! #require(HistoryPlanner.split(chunk, calendar: calendar))
-        #expect(pieces.map(\.keys) == [["active_energy"], ["step_count"]])
+        #expect(pieces.map(\.groups) == [[.activity], [.vitals]])
         #expect(pieces.allSatisfy { $0.number == 4 && $0.start == chunk.start && $0.end == chunk.end })
         #expect(HistoryPlanner.split(pieces[0], calendar: calendar) == nil)
-        var sleep = chunk; sleep.groups = [.sleep]; sleep.keys = []
+        #expect(HistoryPlanner.incompleteEntries(pieces[0], calendar: calendar)
+                == ["\(HistoryPlanner.wakeDate(start, calendar: calendar)) activity"])
+        var backfill = chunk; backfill.mode = .newTypeBackfill; backfill.groups = []
+        backfill.keys = ["active_energy", "step_count"]
+        #expect(HistoryPlanner.split(backfill, calendar: calendar)?.map(\.keys) == [["active_energy"], ["step_count"]])
+        var sleep = chunk; sleep.groups = [.sleep]
         #expect(HistoryPlanner.split(sleep, calendar: calendar) == nil)
+        var workouts = chunk; workouts.groups = []; workouts.workouts = true
+        #expect(HistoryPlanner.split(workouts, calendar: calendar) == nil)
     }
 
     // MARK: 6. Candidates and account change
@@ -243,8 +272,8 @@ struct HistoryJobTests {
         let engine = try makeEngine(state, health, transport, provider: provider)
         await engine.resumeHistoryUpload()
         #expect(health.candidateFetchCount == 0)
-        #expect(health.fetches.isEmpty)
-        #expect(state.value.historyJob?.queue.allSatisfy { !$0.candidates } == true)
+        #expect(health.fetches.allSatisfy { !$0.groups.contains(.sleep) })
+        #expect(state.value.historyJob?.queue.allSatisfy { !$0.candidates && !$0.emitEmptyPeriods } == true)
 
         provider.value = SyncConfiguration(endpoint: URL(string: "https://other.test")!, apiKey: "k2",
                                            fingerprint: "other-account", metricGroups: [.sleep],
@@ -300,27 +329,128 @@ struct HistoryJobTests {
         #expect(notified.count == 1)
     }
 
-    // MARK: 10. Minimal sleep package, no workouts
+    // MARK: 10. Full upload: a history chunk is a regular sync payload
 
-    @Test func historySendsOnlyTheMinimalSleepPackageAndNoWorkouts() async throws {
+    @Test func historyChunkEqualsARegularSyncPayloadForTheSameWindow() async throws {
         let state = InMemoryTestSyncState(); savedJob(state, days: 30)
         let health = makeHealth(), transport = SuccessTestTransport()
         let engine = try makeEngine(state, health, transport)
         await engine.resumeHistoryUpload()
-        #expect(health.workoutFetches.isEmpty)
-        #expect(transport.workoutUploadCount == 0)
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .completed)
+        let window = try #require(health.historySleepFetches.first)
+
+        // Sleep: everything the sleep read returns travels unchanged (stages,
+        // sleep_analysis, naps, night totals, coverage, periods, episodes).
+        // The read itself differs from a regular sync only by no empty periods,
+        // no candidates and owned wake dates (HistorySleepBuildTests).
         let sleep = try #require(transport.metricPayloads.first)
-        #expect(sleep.data.metrics.map(\.name) == ["night_sleep_total"])
-        #expect(sleep.data.metrics[0].data.count == 1) // the uncovered zero night is dropped
-        #expect(sleep.data.nightSleepCoverage?.count == 1)
-        #expect(sleep.data.sleepPeriodCoverage?.map(\.syncGeneration).allSatisfy { $0.hasPrefix("period-") } == true)
+        let fetchedSleep = HistoryPayloadOrder.canonical(sleepPayload(window.owned))
+        #expect(try wire(sleep) == wire(fetchedSleep))
+        #expect(sleep.data.metrics.map(\.name) == ["nap_total", "night_sleep_total", "sleep_analysis", "sleep_deep"])
+        #expect(sleep.data.metrics.first { $0.name == "night_sleep_total" }?.data.count == 2)
         #expect(sleep.data.completedSleepEpisodes?.count == 1)
-        let raw = String(decoding: try wire(sleep), as: UTF8.self)
-        for banned in ["sleep_analysis", "nap_total", "sleep_deep", "totalSleep", "workouts"] {
-            #expect(!raw.contains(banned), "\(banned) must not be in a history request")
-        }
+        #expect(health.candidateFetchCount == 0)
+
+        // Metrics: the regular `fetchMetrics` read of the same window and
+        // groups, sent byte for byte (in a fixed metric order).
+        let fetch = try #require(health.fetches.first)
+        #expect(fetch.groups == [.activity])
+        #expect(fetch.since == window.since && fetch.until == window.until)
         let metrics = try #require(transport.metricPayloads.dropFirst().first)
-        #expect(metrics.data.metrics.map(\.name) == ["step_count"])
+        #expect(try wire(metrics) == wire(HistoryPayloadOrder.canonical(stepsPayload(fetch.since))))
+        #expect(metrics.data.metrics.map(\.name) == ["active_energy", "step_count"])
+    }
+
+    // MARK: 11. Workouts channel
+
+    @Test func workoutsGoOldestFirstPerWindowWithThePlannedHeartRateSetting() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 75, scope: workoutsOnly)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        health.workoutsProvider = { since, _ in [self.workout("b-\(since)", since.addingTimeInterval(7200)),
+                                                 self.workout("a-\(since)", since.addingTimeInterval(3600))] }
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .completed)
+        #expect(job.workoutChunks == 3 && job.finishedWorkoutChunks == 3)
+        #expect(job.uploadedPoints == 6)
+        #expect(transport.metricUploadCount == 0)
+        #expect(transport.workoutUploadCount == 3)
+        let starts = health.workoutFetches.map(\.0)
+        #expect(starts == starts.sorted())
+        #expect(health.workoutFetches.first?.0 == job.start && health.workoutFetches.last?.1 == job.end)
+        // The heart-rate setting is fixed in the descriptor, not read again.
+        #expect(health.workoutHRFlags == [true, true, true])
+        // Each request lists its workouts oldest first.
+        #expect(transport.workoutPayloads.allSatisfy { $0.data.workouts.map(\.id).first?.hasPrefix("a-") == true })
+    }
+
+    @Test func workoutsResumeFromTheSavedQueueAfterAFailure() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 75, scope: workoutsOnly)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.workoutErrorProvider = { _ in transport.workoutUploadCount == 2 ? .network : nil }
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let paused = try #require(state.value.historyJob)
+        #expect(paused.status == .paused)
+        #expect(paused.finishedWorkoutChunks == 1)
+        transport.workoutErrorProvider = nil
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .completed)
+        // The failed window is fetched again; the accepted one is not.
+        #expect(health.workoutFetches.count == 4)
+        #expect(health.workoutFetches[1].0 == health.workoutFetches[2].0)
+    }
+
+    @Test func oversizedWorkoutsAreHalvedDownToOneDay() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30, scope: workoutsOnly)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        let end = calendar.startOfDay(for: now)
+        let badDay = calendar.date(byAdding: .day, value: -10, to: end)!
+        transport.workoutErrorProvider = { _ in
+            // Any request that still contains the bad day is too large.
+            guard let last = health.workoutFetches.last, let until = last.1 else { return nil }
+            return last.0 <= badDay && badDay < until ? .http(status: 413, retryAfter: nil) : nil
+        }
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .incomplete)
+        #expect(job.incompleteDates == ["\(HistoryPlanner.wakeDate(badDay, calendar: calendar)) workouts"])
+        #expect(job.oversized.count == 1 && job.oversized.first?.isWorkouts == true)
+        #expect(job.oversized.first?.start == badDay)
+    }
+
+    // MARK: 12. First-connection prompt
+
+    @Test func historyPromptShowsOnceAfterTheFirstSyncOfANewAccount() async throws {
+        var fresh = SyncPersistedState.empty(fingerprint: "a")
+        #expect(fresh.historyPrompt == .eligible)
+        #expect(!HistoryPromptPolicy.shouldShow(fresh)) // no successful sync yet
+        fresh.metrics.scannedThrough = now
+        #expect(HistoryPromptPolicy.shouldShow(fresh))
+        var started = fresh
+        started.historyJob = HistoryPlanner.job(depth: .all, start: now, end: now, scope: sleepOnly, calendar: calendar)
+        #expect(!HistoryPromptPolicy.shouldShow(started))
+        var dismissed = fresh; dismissed.historyPrompt = .dismissed
+        #expect(!HistoryPromptPolicy.shouldShow(dismissed))
+        var existing = fresh; existing.historyPrompt = nil // state from before this install
+        #expect(!HistoryPromptPolicy.shouldShow(existing))
+        #expect(!HistoryPromptPolicy.shouldShow(nil))
+
+        // Through the engine: shown after the first sync, dismissal persists.
+        let state = InMemoryTestSyncState()
+        let health = makeHealth(), transport = SuccessTestTransport()
+        let engine = try makeEngine(state, health, transport)
+        #expect(!engine.showsHistoryPrompt)
+        _ = await engine.syncNow(reason: .manual)
+        #expect(engine.showsHistoryPrompt)
+        engine.dismissHistoryPrompt()
+        #expect(!engine.showsHistoryPrompt)
+        #expect(state.value.historyPrompt == .dismissed)
+        #expect(state.value.historyJob == nil) // the prompt never starts an upload
     }
 
     // MARK: Server receipt (A3)
@@ -370,7 +500,7 @@ struct HistoryJobTests {
         #expect(job.queue.isEmpty && job.oversized.isEmpty)
         // One sleep and one metrics request: the rejected chunk is not resent.
         #expect(transport.metricUploadCount == 2)
-        #expect(transport.metricPayloads.last?.data.metrics.map(\.name) == ["step_count"])
+        #expect(transport.metricPayloads.last?.data.metrics.map(\.name) == ["active_energy", "step_count"])
     }
 
     @Test func rejectedSleepPackageWithoutRejectedDatesRecordsAllItsDates() async throws {
@@ -407,14 +537,5 @@ struct HistoryJobTests {
         #expect(UploadDepth.allCases.map(\.resyncDays) == [7, 30, 120, nil, nil, nil])
         #expect(UploadDepth.allCases.map(\.historyDepth) == [nil, nil, nil, .oneYear, .threeYears, .all])
         #expect(UploadDepth.allCases.allSatisfy { ($0.resyncDays == nil) != ($0.historyDepth == nil) })
-    }
-
-    @Test func minimalPackageKeepsOnlyCoveredNightsAndTheirDates() {
-        let payload = HistorySleepPackage.minimal(sleepPayload("2026-01-05"..."2026-02-03"))
-        #expect(payload.data.metrics.map(\.name) == ["night_sleep_total"])
-        #expect(payload.data.sleepPeriodCoverage?.map(\.wakeDate) == ["2026-01-05"])
-        #expect(payload.hasUploadableContent)
-        let empty = HistorySleepPackage.minimal(HealthPayload(metrics: []))
-        #expect(!empty.hasUploadableContent)
     }
 }

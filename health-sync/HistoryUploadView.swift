@@ -2,16 +2,20 @@ import SwiftUI
 
 /// "Upload data again": the single user-started upload screen. Up to 120 days
 /// it runs the regular full resync (all metrics, sleep and workouts); longer
-/// periods start the deep history job, which sends only sleep and steps in
-/// 30-day chunks while the app is in the foreground.
+/// periods start the history job: the same full upload in 30-day chunks,
+/// oldest first, while the app is in the foreground.
 struct HistoryUploadView: View {
     private let engine = SyncEngine.shared
-    @State private var depth: UploadDepth = .days7
+    @State private var depth: UploadDepth
     @State private var confirmCancel = false
     @State private var isResyncing = false
     @State private var resyncOutcome: SyncOutcome?
 
     private var job: HistoryJobState? { engine.historyJob }
+
+    init(initialDepth: UploadDepth = .days7) {
+        _depth = State(initialValue: initialDepth)
+    }
 
     var body: some View {
         ScrollView {
@@ -56,10 +60,6 @@ struct HistoryUploadView: View {
             .pickerStyle(.menu)
             .tint(Color.dsHorizonAccent)
             .accessibilityIdentifier("upload-depth")
-            Text("For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server.")
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             Button("Start upload", systemImage: "icloud.and.arrow.up", action: start)
                 .frame(maxWidth: .infinity)
                 .buttonStyle(DSPrimaryButtonStyle())
@@ -146,7 +146,10 @@ struct HistoryUploadView: View {
                 progressRow(title: "Sleep", done: job.finishedSleepChunks, total: job.sleepChunks)
             }
             if job.metricChunks > 0 {
-                progressRow(title: "Steps", done: job.finishedMetricChunks, total: job.metricChunks)
+                progressRow(title: "Metrics", done: job.finishedMetricChunks, total: job.metricChunks)
+            }
+            if let workouts = job.workoutChunks, workouts > 0 {
+                progressRow(title: "Workouts", done: job.finishedWorkoutChunks, total: workouts)
             }
             Text("Keep the app open: the upload pauses in the background.")
                 .font(.dsCaption)

@@ -263,6 +263,32 @@ struct HealthSyncTransportTests {
         #expect(!String(decoding: meta, as: UTF8.self).contains("test-key"))
     }
 
+    @Test func exportedWorkoutsRequestMatchesTheUploadAndHasNoCredentials() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"],
+                            body: Data(#"{"status":"ok","id":5,"ingested":1,"failed":0}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        let transport = makeTransport()
+        let payload = WorkoutsPayload(items: [WorkoutItem(
+            id: "w1", name: "Walk", start: "2025-01-01 08:00:00 +0100", end: "2025-01-01 08:30:00 +0100",
+            duration: 1800, isIndoor: false, location: "Outdoor", avgHeartRate: nil, maxHeartRate: nil,
+            activeEnergyBurned: nil, intensity: nil, distance: nil, avgSpeed: nil, maxSpeed: nil, elevationUp: nil,
+            temperature: nil, humidity: nil, heartRateData: [], stepCount: [])])
+        let exported = try transport.exportWorkoutsRequest(payload, configuration: testConfiguration())
+        _ = try await transport.uploadWorkouts(payload, configuration: testConfiguration())
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(exported.method == "POST" && exported.path == "/health/workouts")
+        #expect(post.url?.path == exported.path)
+        #expect(try #require(post.httpBody ?? post.httpBodyStream.map(Self.read)) == exported.body)
+        #expect(post.value(forHTTPHeaderField: "X-API-Key") == "test-key")
+        #expect(Set(exported.headers.keys) == ["Content-Type"])
+        #expect(!String(decoding: exported.body, as: UTF8.self).contains("test-key"))
+        // Only contract headers survive, whatever a transport adds.
+        #expect(ExportedSyncRequest.exportable(["X-API-Key": "k", "Authorization": "Bearer k", "Cookie": "c",
+                                                "X-Sync-Chunk": "1", "X-Health-Metrics-Contract": "2",
+                                                "Content-Type": "application/json"])
+                == ["X-Sync-Chunk": "1", "X-Health-Metrics-Contract": "2", "Content-Type": "application/json"])
+    }
+
     @Test func regularUploadsCarryNoHistoryHeaders() async throws {
         StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"],
                             body: Data(#"{"status":"ok","id":123}"#.utf8))

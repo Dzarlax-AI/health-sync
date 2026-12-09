@@ -23,6 +23,9 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     var candidateCapture: SleepCandidateCapture?
     var candidateFetchCount = 0
     var workoutFetches: [(Date, Date?)] = []
+    var workoutHRFlags: [Bool] = []
+    /// Workouts per fetch window; `workouts` by default.
+    var workoutsProvider: ((Date, Date?) -> [WorkoutItem])?
     var onWorkoutFetch: ((Int) async -> Void)?
     struct NewTypeFetch { let keys: Set<String>; let since: Date; let until: Date? }
     var newTypeFetches: [NewTypeFetch] = []
@@ -48,10 +51,13 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     }
     func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? { earliestSample }
     func requestAuthorization() async throws {}
+    /// Builds the `fetchMetrics` payload per call; the fixed fields by default.
+    var metricsPayload: ((Set<MetricGroup>, Date, Date?) -> HealthPayload)?
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?) async throws -> HealthPayload {
         fetches.append(.init(groups: groups, since: since, until: until))
         if let onFetch { await onFetch() }
         if let fetchError { throw fetchError }
+        if let metricsPayload { return metricsPayload(groups, since, until) }
         return HealthPayload(
             metrics: metrics,
             nightSleepCoverage: nightSleepCoverage,
@@ -71,8 +77,9 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
 
     func fetchWorkouts(since: Date, until: Date?, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
         workoutFetches.append((since, until))
+        workoutHRFlags.append(includeHRTimeline)
         if let onWorkoutFetch { await onWorkoutFetch(workoutFetches.count) }
-        return workouts
+        return workoutsProvider?(since, until) ?? workouts
     }
     func cancelActiveQueries() async { cancelCount += 1 }
 }
@@ -95,7 +102,9 @@ final class SuccessTestTransport: SyncTransport, @unchecked Sendable {
     /// the request's `X-Sync-Kind` as `sync_kind`.
     var receiptProvider: ((HealthPayload, SyncUploadSession?) -> TransportReceipt)?
     func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; if let error = metricErrorProvider?(payload, session) { throw error }; return receiptProvider?(payload, session) ?? .init(id: 1, syncKind: session?.kind) }
-    func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { workoutUploadCount += 1; if let workoutError { throw workoutError }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
+    var workoutPayloads: [WorkoutsPayload] = []
+    var workoutErrorProvider: ((WorkoutsPayload) -> SyncTransportError?)?
+    func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { workoutUploadCount += 1; workoutPayloads.append(payload); if let workoutError { throw workoutError }; if let error = workoutErrorProvider?(payload) { throw error }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
     func validate(configuration: SyncConfiguration) async throws {
         if let validationError { throw validationError }
     }

@@ -3,15 +3,16 @@ import Foundation
 /// Deep HealthKit history upload (the "Upload data again" screen beyond 120 days), plan
 /// `2026-12-09-readiness-v5-night-reconstruction.md` §3.
 ///
-/// History mode sends only the minimal sleep package and the metrics in
-/// `metricAllowlist`. Workouts are never part of deep history in this release:
-/// their HealthKit UUIDs would duplicate or overwrite XML-imported workouts.
+/// History mode is a full upload: every chunk carries what a regular sync
+/// carries for the same window (all enabled metric groups, full sleep and
+/// workouts), minus empty sleep periods and the sleep candidate journal. The
+/// server drops XML-imported data for profiles that switch to the app, so
+/// nothing may be left out.
 enum HistoryUploadPolicy {
-    /// D6: the only non-sleep metrics deep history may send. This is the one
-    /// compiled constant the release gate records; narrow it here if a metric
-    /// fails the server matrix (§3.5). Sleep is governed separately: only the
-    /// minimal package in `HistorySleepPackage` is ever sent.
-    static let metricAllowlist: Set<String> = ["step_count"]
+    /// The one place that defines the history scope. Everything the user has
+    /// enabled is sent; narrow these to exclude a group or workouts again.
+    static let metricGroups: Set<MetricGroup> = Set(MetricGroup.allCases)
+    static let includesWorkouts = true
     /// Days per chunk, oldest first.
     static let chunkDays = 30
     /// The server ignores anything dated before this day
@@ -20,9 +21,38 @@ enum HistoryUploadPolicy {
     /// `X-Sync-Kind` value; the server stores it in `processing_kind`.
     static let syncKind = "history"
 
-    /// The allowlisted metrics the user's enabled groups include.
-    static func metricKeys(for groups: Set<MetricGroup>) -> [String] {
-        metricAllowlist.intersection(HealthKitManager.readKeys(for: groups)).sorted()
+    /// What a history run of this configuration sends.
+    static func scope(for config: SyncConfiguration) -> HistoryScope {
+        let groups = config.metricGroups.intersection(metricGroups)
+        return HistoryScope(sleep: groups.contains(.sleep), metricGroups: groups.subtracting([.sleep]),
+                            workouts: includesWorkouts && config.workoutsEnabled,
+                            workoutHRTimeline: config.workoutHRTimeline)
+    }
+}
+
+/// The channels of one history run, fixed into every chunk descriptor when
+/// the run is planned so a resend never depends on later settings (C9).
+struct HistoryScope: Equatable, Sendable {
+    var sleep: Bool
+    /// Non-sleep metric groups.
+    var metricGroups: Set<MetricGroup>
+    var workouts: Bool
+    var workoutHRTimeline: Bool
+}
+
+enum HistoryPromptState: String, Codable, Sendable {
+    case eligible
+    case dismissed
+}
+
+/// The first-connection prompt: shown once the first sync of an account this
+/// install created succeeds, until the user dismisses it or starts a history
+/// run. It never starts an upload by itself.
+enum HistoryPromptPolicy {
+    static func shouldShow(_ state: SyncPersistedState?) -> Bool {
+        guard let state, state.historyPrompt == .eligible, state.historyJob == nil else { return false }
+        // A finished metrics scan, with or without data, is a successful sync.
+        return state.metrics.acceptedAt != nil || state.metrics.scannedThrough != nil
     }
 }
 
@@ -34,7 +64,7 @@ enum HistoryDepth: String, Codable, CaseIterable, Sendable {
 
 /// The single depth picker of "Upload data again". Up to the manual resync
 /// limit it re-reads everything through the regular resync path; beyond it
-/// it starts the deep history job (sleep and allowlisted metrics only).
+/// it starts the deep history job (a full upload in 30-day chunks).
 enum UploadDepth: String, CaseIterable, Sendable {
     case days7, days30, days120, oneYear, threeYears, all
 
@@ -77,9 +107,10 @@ struct HistoryChunk: Codable, Equatable, Sendable {
     /// `X-Sync-Chunk`. Pieces split from one chunk keep its number.
     var number: Int
     var mode: Mode
-    /// `[.sleep]` for the sleep package, otherwise empty (metrics by `keys`).
+    /// `[.sleep]` for sleep; the non-sleep groups of a history metrics chunk;
+    /// empty for workouts and for the new-type backfill (which uses `keys`).
     var groups: Set<MetricGroup>
-    /// Metric names (sorted) for a metrics chunk; empty for sleep.
+    /// New-type backfill only: metric names (sorted).
     var keys: [String]
     var start: Date
     var end: Date
@@ -89,8 +120,16 @@ struct HistoryChunk: Codable, Equatable, Sendable {
     var emitEmptyPeriods: Bool
     /// Always false: history never feeds the sleep candidate journal.
     var candidates: Bool
+    /// A workouts chunk. Optional so descriptors saved before it decode.
+    var workouts: Bool? = nil
+    /// Workouts only: include the heart-rate timeline (the user's setting
+    /// when the run was planned).
+    var workoutHRTimeline: Bool? = nil
 
-    var isSleep: Bool { groups.contains(.sleep) }
+    enum Channel: Sendable { case sleep, metrics, workouts }
+    var channel: Channel { workouts == true ? .workouts : (groups.contains(.sleep) ? .sleep : .metrics) }
+    var isSleep: Bool { channel == .sleep }
+    var isWorkouts: Bool { channel == .workouts }
 }
 
 struct HistoryJobState: Codable, Equatable, Sendable {
@@ -115,6 +154,8 @@ struct HistoryJobState: Codable, Equatable, Sendable {
     var totalChunks: Int
     var sleepChunks: Int
     var metricChunks: Int
+    /// Optional so jobs saved before workouts were part of history decode.
+    var workoutChunks: Int? = nil
     /// Work left, oldest first. 413 splits replace the head with its pieces.
     var queue: [HistoryChunk]
     /// Chunk numbers with no work left.
@@ -126,14 +167,13 @@ struct HistoryJobState: Codable, Equatable, Sendable {
     var uploadedPoints: Int = 0
     var status: Status
 
-    var finishedSleepChunks: Int { finished(sleep: true) }
-    var finishedMetricChunks: Int { finished(sleep: false) }
+    var finishedSleepChunks: Int { sleepChunks - open(.sleep) }
+    var finishedMetricChunks: Int { metricChunks - open(.metrics) }
+    var finishedWorkoutChunks: Int { (workoutChunks ?? 0) - open(.workouts) }
     var isFinished: Bool { status != .running && status != .paused }
 
-    private func finished(sleep: Bool) -> Int {
-        let open = Set(queue.filter { $0.isSleep == sleep }.map(\.number))
-        let all = sleep ? sleepChunks : metricChunks
-        return all - open.count
+    private func open(_ channel: HistoryChunk.Channel) -> Int {
+        Set(queue.filter { $0.channel == channel }.map(\.number)).count
     }
 }
 
@@ -163,34 +203,41 @@ enum HistoryPlanner {
     }
 
     /// Consecutive chunks of `chunkDays` local days covering `[start, end)`,
-    /// oldest first, sleep before metrics within a window.
-    static func plan(start: Date, end: Date, sleep: Bool, keys: [String],
+    /// oldest first; within a window sleep, then metrics, then workouts.
+    static func plan(start: Date, end: Date, scope: HistoryScope,
                      calendar: Calendar, chunkDays: Int = HistoryUploadPolicy.chunkDays) -> [HistoryChunk] {
         var chunks: [HistoryChunk] = []
         var cursor = calendar.startOfDay(for: start)
         while cursor < end {
             let next = min(calendar.date(byAdding: .day, value: chunkDays, to: cursor) ?? end, end)
-            if sleep, let owned = ownedWakeDates(start: cursor, end: next, calendar: calendar) {
+            if scope.sleep, let owned = ownedWakeDates(start: cursor, end: next, calendar: calendar) {
                 chunks.append(.init(number: chunks.count + 1, mode: .history, groups: [.sleep], keys: [],
                                     start: cursor, end: next, publishWakeDates: owned,
                                     emitEmptyPeriods: false, candidates: false))
             }
-            if !keys.isEmpty {
-                chunks.append(.init(number: chunks.count + 1, mode: .history, groups: [], keys: keys,
+            if !scope.metricGroups.isEmpty {
+                chunks.append(.init(number: chunks.count + 1, mode: .history, groups: scope.metricGroups, keys: [],
                                     start: cursor, end: next, publishWakeDates: nil,
                                     emitEmptyPeriods: false, candidates: false))
+            }
+            if scope.workouts {
+                chunks.append(.init(number: chunks.count + 1, mode: .history, groups: [], keys: [],
+                                    start: cursor, end: next, publishWakeDates: nil,
+                                    emitEmptyPeriods: false, candidates: false,
+                                    workouts: true, workoutHRTimeline: scope.workoutHRTimeline))
             }
             cursor = next
         }
         return chunks
     }
 
-    static func job(depth: HistoryDepth?, start: Date, end: Date, sleep: Bool, keys: [String],
+    static func job(depth: HistoryDepth?, start: Date, end: Date, scope: HistoryScope,
                     calendar: Calendar, id: String = UUID().uuidString) -> HistoryJobState {
-        let chunks = plan(start: start, end: end, sleep: sleep, keys: keys, calendar: calendar)
+        let chunks = plan(start: start, end: end, scope: scope, calendar: calendar)
         return HistoryJobState(id: id, depth: depth, start: start, end: end, totalChunks: chunks.count,
-                               sleepChunks: chunks.filter(\.isSleep).count,
-                               metricChunks: chunks.filter { !$0.isSleep }.count,
+                               sleepChunks: chunks.filter { $0.channel == .sleep }.count,
+                               metricChunks: chunks.filter { $0.channel == .metrics }.count,
+                               workoutChunks: chunks.filter { $0.channel == .workouts }.count,
                                queue: chunks, status: .running)
     }
 
@@ -208,8 +255,9 @@ enum HistoryPlanner {
                                queue: chunks, status: .running)
     }
 
-    /// Pieces for a retry after HTTP 413: halve the interval down to one day,
-    /// then split a metrics chunk by metric. Nil when it cannot shrink.
+    /// Pieces for a retry after HTTP 413: halve the interval down to one day
+    /// (every channel), then split a metrics chunk by group, or a backfill
+    /// chunk by metric. Nil when it cannot shrink.
     static func split(_ chunk: HistoryChunk, calendar: Calendar) -> [HistoryChunk]? {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: chunk.start),
                                            to: calendar.startOfDay(for: chunk.end)).day ?? 0
@@ -219,7 +267,15 @@ enum HistoryPlanner {
             return [piece(chunk, start: chunk.start, end: mid, keys: chunk.keys, calendar: calendar),
                     piece(chunk, start: mid, end: chunk.end, keys: chunk.keys, calendar: calendar)]
         }
-        if !chunk.isSleep, chunk.keys.count > 1 {
+        guard chunk.channel == .metrics else { return nil }
+        if chunk.groups.count > 1 {
+            return chunk.groups.sorted { $0.rawValue < $1.rawValue }.map {
+                var piece = chunk
+                piece.groups = [$0]
+                return piece
+            }
+        }
+        if chunk.keys.count > 1 {
             return chunk.keys.map { piece(chunk, start: chunk.start, end: chunk.end, keys: [$0], calendar: calendar) }
         }
         return nil
@@ -273,7 +329,9 @@ enum HistoryPlanner {
             return dates
         }
         let day = wakeDate(chunk.start, calendar: calendar)
-        return chunk.keys.map { "\(day) \($0)" }
+        if chunk.isWorkouts { return ["\(day) workouts"] }
+        let names = chunk.keys.isEmpty ? chunk.groups.map(\.rawValue).sorted() : chunk.keys
+        return names.map { "\(day) \($0)" }
     }
 
     private static func piece(_ chunk: HistoryChunk, start: Date, end: Date, keys: [String],
@@ -287,41 +345,19 @@ enum HistoryPlanner {
     }
 }
 
-/// The only sleep objects history mode sends (R2-2): `night_sleep_total`
-/// points with their night coverage, plus the period coverage and episodes
-/// of the same wake dates. Stage points, daily summaries (`nap_total`) and
-/// the `sleep_analysis` summary are dropped: the server would expand the
-/// summary into midnight `sleep_*` rows over the XML stage fragments.
-enum HistorySleepPackage {
-    static func minimal(_ payload: HealthPayload) -> HealthPayload {
-        let coverage = payload.data.nightSleepCoverage ?? []
-        let covered = Set(coverage.map { "\($0.metricDate)\u{1f}\($0.source)" })
-        var nights: [MetricData] = []
-        var kept = Set<String>()
-        for metric in payload.data.metrics where metric.name == "night_sleep_total" {
-            let samples = metric.data.filter { sample in
-                guard case .qty(let date, _, let source) = sample else { return false }
-                let key = "\(date)\u{1f}\(source)"
-                guard covered.contains(key) else { return false }
-                kept.insert(key)
-                return true
-            }
-            if !samples.isEmpty { nights.append(MetricData(name: metric.name, units: metric.units, data: samples)) }
-        }
-        let nightCoverage = coverage.filter { kept.contains("\($0.metricDate)\u{1f}\($0.source)") }
-        let dates = Set(nightCoverage.map(\.wakeDate))
-        return HealthPayload(
-            metrics: nights,
-            nightSleepCoverage: nightCoverage,
-            sleepPeriodCoverage: (payload.data.sleepPeriodCoverage ?? []).filter { dates.contains($0.wakeDate) },
-            completedSleepEpisodes: (payload.data.completedSleepEpisodes ?? []).filter { dates.contains($0.wakeDate) }
-        )
+enum HistoryPayloadOrder {
+    /// A fixed metric order keeps repeated requests byte-identical (HealthKit
+    /// fetches finish in any order). Annotations travel unchanged.
+    static func canonical(_ payload: HealthPayload) -> HealthPayload {
+        HealthPayload(metrics: payload.data.metrics.sorted { $0.name < $1.name },
+                      nightSleepCoverage: payload.data.nightSleepCoverage ?? [],
+                      sleepPeriodCoverage: payload.data.sleepPeriodCoverage ?? [],
+                      completedSleepEpisodes: payload.data.completedSleepEpisodes ?? [])
     }
 
-    /// Metric chunks: a fixed metric order keeps repeated requests
-    /// byte-identical (HealthKit fetches finish in any order).
-    static func canonical(_ payload: HealthPayload) -> HealthPayload {
-        HealthPayload(metrics: payload.data.metrics.sorted { $0.name < $1.name })
+    /// Workouts oldest first, so a resend of the same window is identical.
+    static func canonical(_ workouts: [WorkoutItem]) -> [WorkoutItem] {
+        workouts.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
     }
 }
 
@@ -338,22 +374,40 @@ protocol SyncRequestExporting: Sendable {
     /// Builds exactly the request `uploadMetrics` would send, without sending it.
     func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
                               session: SyncUploadSession?) async throws -> ExportedSyncRequest
+    /// Builds exactly the request `uploadWorkouts` would send, without sending it.
+    func exportWorkoutsRequest(_ payload: WorkoutsPayload, configuration: SyncConfiguration) throws -> ExportedSyncRequest
+}
+
+extension ExportedSyncRequest {
+    /// Only contract headers are ever exported: never the API key, a cookie
+    /// or any other credential, whatever the transport adds later.
+    static func exportable(_ headers: [String: String]) -> [String: String] {
+        headers.filter { key, _ in
+            let lower = key.lowercased()
+            return lower == "content-type" || lower.hasPrefix("x-sync-") || lower.hasPrefix("x-health-")
+        }
+    }
 }
 
 enum HistoryExportWriter {
     /// Writes `NNNN.body.json` (exact bytes) and `NNNN.request.json`
     /// (method, path, non-secret headers) per request.
-    static func write(_ requests: [(name: String, request: ExportedSyncRequest)], to directory: URL) throws {
+    @discardableResult
+    static func write(_ requests: [(name: String, request: ExportedSyncRequest)], to directory: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        var files: [URL] = []
         for (name, request) in requests {
-            try request.body.write(to: directory.appendingPathComponent("\(name).body.json"), options: .atomic)
-            let meta = ["method": request.method, "path": request.path]
-                .merging(request.headers.mapKeys { "header:\($0)" }) { $1 }
-            try encoder.encode(meta).write(to: directory.appendingPathComponent("\(name).request.json"),
-                                           options: .atomic)
+            let body = directory.appendingPathComponent("\(name).body.json")
+            let meta = directory.appendingPathComponent("\(name).request.json")
+            try request.body.write(to: body, options: .atomic)
+            let fields = ["method": request.method, "path": request.path]
+                .merging(ExportedSyncRequest.exportable(request.headers).mapKeys { "header:\($0)" }) { $1 }
+            try encoder.encode(fields).write(to: meta, options: .atomic)
+            files += [meta, body]
         }
+        return files
     }
 }
 

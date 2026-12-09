@@ -7,20 +7,16 @@ struct DiagnosticsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var input: DiagnosticsInput?
     @State private var copied = false
-    #if DEBUG
     @State private var exportStatus: String?
-    @State private var exportURL: URL?
+    @State private var exportFiles: [URL] = []
     @State private var exporting = false
-    #endif
     private let engine = SyncEngine.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
                 actions
-                #if DEBUG
                 historyExport
-                #endif
                 if let input {
                     ForEach(DiagnosticsReportBuilder.sections(input), id: \.title) { section in
                         sectionView(section)
@@ -65,16 +61,16 @@ struct DiagnosticsView: View {
         .font(.dsCaption)
     }
 
-    #if DEBUG
-    /// Debug only: writes the exact deep-history requests (method, path,
-    /// non-secret contract headers, body) to files for the stand (§3.7).
-    /// Nothing is uploaded; the API key is never written.
+    /// Writes the exact history requests (method, path, contract headers,
+    /// body), workouts included, to files for a dry run on a database copy.
+    /// Available in Release behind this hidden screen. Nothing is uploaded;
+    /// the API key is never written.
     private var historyExport: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             Menu {
                 Button("1 year") { export(.oneYear) }
                 Button("3 years") { export(.threeYears) }
-                Button("All available") { export(.all) }
+                Button("All time") { export(.all) }
             } label: {
                 Label(exporting ? "Exporting…" : "Export history requests", systemImage: "square.and.arrow.down")
             }
@@ -85,8 +81,8 @@ struct DiagnosticsView: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .textSelection(.enabled)
             }
-            if let exportURL {
-                ShareLink(item: exportURL) { Label("Share export", systemImage: "square.and.arrow.up") }
+            if !exportFiles.isEmpty {
+                ShareLink(items: exportFiles) { Label("Share export", systemImage: "square.and.arrow.up") }
             }
         }
         .buttonStyle(.bordered)
@@ -97,21 +93,21 @@ struct DiagnosticsView: View {
     private func export(_ depth: HistoryDepth) {
         exporting = true
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        // Temporary: the export holds health data and is only meant to be shared.
+        let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("history-export-\(stamp)", isDirectory: true)
         Task {
             do {
-                let count = try await engine.exportHistoryRequests(depth: depth, to: directory)
-                exportStatus = "\(count) → \(directory.path)"
-                exportURL = directory
+                let files = try await engine.exportHistoryRequests(depth: depth, to: directory)
+                exportStatus = "\(files.count / 2) requests → \(directory.lastPathComponent)"
+                exportFiles = files
             } catch {
                 exportStatus = String(describing: error)
-                exportURL = nil
+                exportFiles = []
             }
             exporting = false
         }
     }
-    #endif
 
     private func sectionView(_ section: DiagnosticsSection) -> some View {
         VStack(alignment: .leading, spacing: .dsSpacingXs) {

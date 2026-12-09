@@ -889,6 +889,7 @@ final class SyncEngine {
         try stateStore.save(loaded)
         if !defaults.bool(forKey: migrationKey), let old = defaults.object(forKey: legacyDateKey) as? Date {
             loaded.metrics.acceptedAt = old; loaded.metrics.scannedThrough = old
+            loaded.historyPrompt = nil // An account synced before this install's state existed.
             try stateStore.save(loaded); defaults.set(true, forKey: migrationKey)
         }
         return loaded
@@ -1101,6 +1102,17 @@ enum HistoryStep: Sendable {
 extension SyncEngine {
     var historyJob: HistoryJobState? { state?.historyJob }
 
+    /// The one-time "upload history from HealthKit?" prompt for this account.
+    var showsHistoryPrompt: Bool { HistoryPromptPolicy.shouldShow(state) }
+
+    /// Remembers the dismissal for the current account.
+    func dismissHistoryPrompt() {
+        guard let config = try? configuration.snapshot(), var current = historyState(config),
+              current.historyPrompt == .eligible else { return }
+        current.historyPrompt = .dismissed
+        _ = save(current, config)
+    }
+
     /// Plans a new deep history run and starts it in the foreground.
     func startHistoryUpload(depth: HistoryDepth) async {
         if productionComposition && SyncRuntime.isTestMode { return }
@@ -1150,36 +1162,43 @@ extension SyncEngine {
         setHistoryStatus(.cancelled, onlyIf: nil)
     }
 
-    /// Debug export for the stand (§3.7): writes the exact requests a run of
-    /// this depth would send, without sending them. Returns the request count.
-    func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> Int {
+    /// Diagnostics export for a dry run on a database copy (§3.7): writes the
+    /// exact requests a run of this depth would send, workouts included,
+    /// without sending them. The API key is never written. Returns the files.
+    func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> [URL] {
         guard let exporter = transport as? SyncRequestExporting,
               let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
         let job = await makeHistoryJob(depth: depth, config: config)
         var requests: [(name: String, request: ExportedSyncRequest)] = []
         for chunk in job.queue {
-            let payload = try await historyPayload(chunk)
-            guard payload.hasUploadableContent else { continue }
-            let request = try await exporter.exportMetricsRequest(payload, configuration: config,
+            let request: ExportedSyncRequest
+            switch try await historyPayload(chunk) {
+            case .metrics(let payload):
+                guard payload.hasUploadableContent else { continue }
+                request = try await exporter.exportMetricsRequest(payload, configuration: config,
                                                                   session: historySession(chunk, job: job))
-            requests.append((String(format: "%04d-%@", chunk.number, chunk.isSleep ? "sleep" : "metrics"), request))
+            case .workouts(let items):
+                guard !items.isEmpty else { continue }
+                request = try exporter.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
+            }
+            let label = switch chunk.channel { case .sleep: "sleep"; case .metrics: "metrics"; case .workouts: "workouts" }
+            requests.append((String(format: "%04d-%@", chunk.number, label), request))
         }
-        try HistoryExportWriter.write(requests, to: directory)
-        return requests.count
+        return try HistoryExportWriter.write(requests, to: directory)
     }
 
     private func makeHistoryJob(depth: HistoryDepth, config: SyncConfiguration) async -> HistoryJobState {
         let calendar = Calendar.current
         // Owned wake dates end yesterday; recent nights belong to regular sync.
         let end = calendar.startOfDay(for: clock())
-        let sleep = config.metricGroups.contains(.sleep)
-        let keys = HistoryUploadPolicy.metricKeys(for: config.metricGroups)
+        let scope = HistoryUploadPolicy.scope(for: config)
         var earliest: Date?
         if depth == .all {
-            earliest = try? await health.earliestSampleDate(metricKeys: Set(keys), includeSleep: sleep)
+            earliest = try? await health.earliestSampleDate(metricKeys: HealthKitManager.readKeys(for: scope.metricGroups),
+                                                           includeSleep: scope.sleep)
         }
         let start = HistoryPlanner.start(depth: depth, end: end, earliestSample: earliest, calendar: calendar)
-        return HistoryPlanner.job(depth: depth, start: start, end: end, sleep: sleep, keys: keys, calendar: calendar)
+        return HistoryPlanner.job(depth: depth, start: start, end: end, scope: scope, calendar: calendar)
     }
 
     private func historyState(_ config: SyncConfiguration) -> SyncPersistedState? {
@@ -1252,9 +1271,19 @@ extension SyncEngine {
     fileprivate func sendHistoryChunk(_ chunk: HistoryChunk, job: HistoryJobState,
                                       _ config: SyncConfiguration) async -> HistoryStep {
         do {
-            let payload = try await historyPayload(chunk)
+            let fetched = try await historyPayload(chunk)
             guard isCurrent(config) else { return .stale }
             if Task.isCancelled { return .failed(cancelledFailure) }
+            let payload: HealthPayload
+            switch fetched {
+            case .workouts(let items):
+                guard !items.isEmpty else { return .accepted(0, notStored: []) }
+                _ = try await transport.uploadWorkouts(WorkoutsPayload(items: items), configuration: config)
+                guard isCurrent(config) else { return .stale }
+                return .accepted(items.count, notStored: [])
+            case .metrics(let metrics):
+                payload = metrics
+            }
             guard payload.hasUploadableContent else { return .accepted(0, notStored: []) }
             let receipt = try await transport.uploadMetrics(payload, configuration: config,
                                                             session: historySession(chunk, job: job))
@@ -1269,19 +1298,31 @@ extension SyncEngine {
         }
     }
 
-    private func historyPayload(_ chunk: HistoryChunk) async throws -> HealthPayload {
+    enum HistoryPayload { case metrics(HealthPayload), workouts([WorkoutItem]) }
+
+    /// The payload of one chunk, built only from its descriptor. History
+    /// chunks use the same HealthKit reads as a regular sync of the window:
+    /// full sleep (without empty periods or candidates), every enabled
+    /// metric group, and workouts with the planned heart-rate setting.
+    private func historyPayload(_ chunk: HistoryChunk) async throws -> HistoryPayload {
         switch chunk.mode {
         case .history:
-            if chunk.isSleep {
-                guard let owned = chunk.publishWakeDates else { return HealthPayload(metrics: []) }
+            switch chunk.channel {
+            case .sleep:
+                guard let owned = chunk.publishWakeDates else { return .metrics(HealthPayload(metrics: [])) }
                 let sleep = try await health.fetchHistorySleep(since: chunk.start, until: chunk.end,
                                                                publishWakeDates: owned)
-                return HistorySleepPackage.minimal(sleep)
+                return .metrics(HistoryPayloadOrder.canonical(sleep))
+            case .metrics:
+                let metrics = try await health.fetchMetrics(groups: chunk.groups, since: chunk.start, until: chunk.end)
+                return .metrics(HistoryPayloadOrder.canonical(metrics))
+            case .workouts:
+                let items = try await health.fetchWorkouts(since: chunk.start, until: chunk.end,
+                                                           includeHRTimeline: chunk.workoutHRTimeline ?? false)
+                return .workouts(HistoryPayloadOrder.canonical(items))
             }
-            let metrics = try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end)
-            return HistorySleepPackage.canonical(metrics)
         case .newTypeBackfill:
-            return try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end)
+            return .metrics(try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end))
         }
     }
 

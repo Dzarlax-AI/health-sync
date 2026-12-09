@@ -7,6 +7,8 @@ enum SettingsRoute: Hashable {
     case notifications
     case data
     case uploadHistory
+    /// From the first-connection prompt: the same screen, preset to all time.
+    case uploadAllHistory
 }
 
 struct SettingsView: View {
@@ -39,6 +41,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
                     if !isServerConfigured { connectCallout }
+                    if engine.showsHistoryPrompt { historyPromptCard }
                     uploadCard
                     notificationsCard
                     dataCard
@@ -72,6 +75,8 @@ struct SettingsView: View {
                     DataSettingsView()
                 case .uploadHistory:
                     HistoryUploadEntry()
+                case .uploadAllHistory:
+                    HistoryUploadEntry(initialDepth: .all)
                 }
             }
             .task {
@@ -332,6 +337,33 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings-upload-history")
         }
         .dsCard()
+    }
+
+    /// One-time card after the first successful sync of a new account. It
+    /// only opens the upload screen; nothing starts until the user taps Start.
+    private var historyPromptCard: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            Label("Upload history from HealthKit?", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                .font(.dsSubhead)
+                .foregroundStyle(Color.dsHorizonText)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Send your earlier Apple Health data so past days have charts and scores. You choose the period on the next screen.")
+                .font(.dsBodySm)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: .dsSpacing) {
+                Button("Choose period") { path.append(.uploadAllHistory) }
+                    .buttonStyle(DSPrimaryButtonStyle())
+                    .accessibilityIdentifier("history-prompt-open")
+                Button("Not now") { engine.dismissHistoryPrompt() }
+                    .buttonStyle(DSSecondaryButtonStyle())
+                    .accessibilityIdentifier("history-prompt-dismiss")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.dsSpacing)
+        .dsCard()
+        .accessibilityIdentifier("history-prompt")
     }
 
     private func uploadLinkRow(systemImage: String, title: LocalizedStringKey) -> some View {
