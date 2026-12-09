@@ -138,6 +138,8 @@ struct ReportSettingsTests {
         var goalAccounts: [String] = []
         /// Runs after the settings write (e.g. an account switch mid-save).
         var afterSettings: (() -> Void)?
+        /// Runs while the goal request is in flight (e.g. a newer edit).
+        var duringGoal: (() -> Void)?
     }
 
     private func model(_ rec: Recorder, goal: Double? = 8) -> ReportSettingsModel {
@@ -160,6 +162,7 @@ struct ReportSettingsTests {
                 if rec.failGoal { throw Boom() }
                 rec.goals.append(request)
                 rec.goalAccounts.append(account)
+                rec.duringGoal?()
                 return SleepGoalResponse(goal: .init(effectiveDate: request.effectiveDate,
                                                      goalHours: request.goalHours, version: "v"))
             },
@@ -179,6 +182,49 @@ struct ReportSettingsTests {
         await m.save()
         #expect(rec.settingsAccounts == ["account-a"])
         #expect(rec.goalAccounts == ["account-a"])
+    }
+
+    /// A goal edit made while the save is in flight stays unsaved.
+    @Test
+    func goalEditDuringSaveStaysDirty() async {
+        let rec = Recorder()
+        let m = model(rec)
+        await m.load()
+        m.setGoalHours(7)
+        rec.duringGoal = { m.setGoalHours(7.5) }
+        await m.save()
+        #expect(rec.goals.map(\.goalHours) == [7])
+        #expect(m.goalHours == 7.5)
+        #expect(m.goalIsDirty)
+        #expect(m.hasChanges)
+        // A save without an intervening edit becomes clean.
+        rec.duringGoal = nil
+        await m.save()
+        #expect(rec.goals.map(\.goalHours) == [7, 7.5])
+        #expect(!m.goalIsDirty)
+    }
+
+    /// The language cache follows a successful write even if the refresh fails.
+    @Test
+    func languageWriteReplacesTheCachedLanguage() {
+        let client = ServerClient()
+        client.noteLanguageWrite(["report_lang": "ru"], account: "account-a")
+        #expect(client.cachedServerLanguage.lang == "ru")
+        #expect(client.cachedServerLanguage.account == "account-a")
+        client.noteLanguageWrite(["timezone": "Europe/Belgrade"], account: "account-a")
+        #expect(client.cachedServerLanguage.lang == nil)
+    }
+
+    /// Sign out clears the fields only after the saved key is deleted.
+    @Test
+    func signOutStaysRetryableWhenKeyDeletionFails() {
+        struct Boom: Error {}
+        var cleared = false
+        #expect(!SignOutAction.perform(deleteKey: { throw Boom() }, clear: { cleared = true }))
+        #expect(!cleared)
+        var order: [String] = []
+        #expect(SignOutAction.perform(deleteKey: { order.append("delete") }, clear: { order.append("clear") }))
+        #expect(order == ["delete", "clear"])
     }
 
     @Test

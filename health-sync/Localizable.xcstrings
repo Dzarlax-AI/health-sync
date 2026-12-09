@@ -13864,6 +13864,127 @@
           }
         }
       }
+    },
+    "No Apple Health data could be read. Check that Health Sync may read your data in the Health app, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Apple Health data could be read. Check that Health Sync may read your data in the Health app, then try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать данные Apple Health. Проверьте в приложении «Здоровье», что Health Sync разрешено читать ваши данные, и попробуйте снова."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podaci iz Apple Health nisu mogli da se pročitaju. Proverite u aplikaciji Zdravlje da Health Sync sme da čita vaše podatke, pa pokušajte ponovo."
+          }
+        }
+      }
+    },
+    "Unable to remove the API key. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to remove the API key. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось удалить API-ключ. Попробуйте ещё раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API ključ nije uklonjen. Pokušajte ponovo."
+          }
+        }
+      }
+    },
+    "%lld requests exported": {
+      "comment": "Diagnostics history export result: number of requests written.",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld request exported"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld requests exported"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Экспортирован %lld запрос"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Экспортировано %lld запроса"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Экспортировано %lld запросов"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Экспортировано %lld запроса"
+                }
+              }
+            }
+          }
+        },
+        "sr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Izvezen je %lld zahtev"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Izvezena su %lld zahteva"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Izvezeno je %lld zahteva"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.1"

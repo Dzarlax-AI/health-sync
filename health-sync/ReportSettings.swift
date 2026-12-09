@@ -364,7 +364,8 @@ final class ReportSettingsModel {
                 let request = try SleepGoalRequest.make(hours: goalHours, now: now(), timeZone: zone)
                 let saved = try await service.saveGoal(request, account)
                 savedGoalHours = saved.goal?.goalHours ?? request.goalHours
-                goalEdited = false
+                // An edit made while the request was in flight stays unsaved.
+                goalEdited = goalHours != savedGoalHours
             } catch {
                 let reason = Self.message(error)
                 saveState = .failed(pending.isEmpty

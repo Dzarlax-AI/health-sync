@@ -57,6 +57,11 @@ final class SyncEngine {
     /// True from a Start until its run owns the history task (covers the
     /// "All time" discovery), so a second Start cannot replace the job.
     private(set) var isStartingHistory = false
+    /// The Start in progress. Backgrounding clears it, so a Start whose
+    /// discovery finishes in the background never hands its plan to the runner.
+    private var pendingHistoryStart: UUID?
+    /// Test seam: runs once a regular sync has reserved its turn.
+    var onRegularTurnReserved: (() -> Void)?
     /// Why the history runner last paused on its own (network, server).
     private(set) var historyFailure: SyncFailure?
     private var historyTask: Task<Void, Never>?
@@ -213,7 +218,13 @@ final class SyncEngine {
         // chunk in between.
         regularSyncReservations += 1
         defer { releaseRegularTurn() }
-        if let historyChunkTask { _ = await historyChunkTask.value }
+        onRegularTurnReserved?()
+        if let historyChunkTask {
+            _ = await historyChunkTask.value
+            // A caller cancelled while waiting (e.g. an expired background
+            // task) must not start a regular run nobody will cancel.
+            guard !Task.isCancelled else { return .cancelled }
+        }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
         if (reason == .backgroundTask || reason == .observer || reason == .dailyResync) && !config.backgroundEnabled {
             return .disabled
@@ -1156,16 +1167,28 @@ extension SyncEngine {
         // Reserve ownership synchronously, before the first suspension.
         guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot() else { return }
         isStartingHistory = true
+        let token = UUID()
+        pendingHistoryStart = token
         let job: HistoryJobState
         do {
+            // Read access first, as regular sync does: without it HealthKit
+            // returns no samples instead of an error.
+            try await health.requestAuthorization()
             job = try await makeHistoryJob(depth: depth, config: config)
         } catch {
             // A failed discovery must not start a shorter run silently.
             isStartingHistory = false
-            historyFailure = failure(error)
+            pendingHistoryStart = nil
+            historyFailure = (error as? HistoryDiscoveryError).map { _ in Self.historyNoDataFailure } ?? failure(error)
             return
         }
-        guard isCurrent(config), var current = historyState(config) else { isStartingHistory = false; return }
+        // Backgrounded meanwhile: drop this Start; nothing was saved.
+        guard pendingHistoryStart == token, isCurrent(config), var current = historyState(config) else {
+            isStartingHistory = false
+            pendingHistoryStart = nil
+            return
+        }
+        pendingHistoryStart = nil
         historyInFlight.delete()
         current.historyJob = job
         historyFailure = nil
@@ -1183,7 +1206,13 @@ extension SyncEngine {
         if productionComposition && SyncRuntime.isTestMode { return }
         guard owningStart || !isStartingHistory else { return }
         guard historyTask == nil, let config = try? configuration.snapshot(),
-              var current = historyState(config), var job = current.historyJob, !job.isFinished else { return }
+              historyState(config)?.historyJob.map({ !$0.isFinished }) == true else { return }
+        if !owningStart {
+            // Chunk reads need read access too (a resume after a relaunch).
+            do { try await health.requestAuthorization() } catch { historyFailure = failure(error); return }
+            guard historyTask == nil, !isStartingHistory, isCurrent(config) else { return }
+        }
+        guard var current = historyState(config), var job = current.historyJob, !job.isFinished else { return }
         if job.status != .running {
             job.status = .running
             current.historyJob = job
@@ -1205,6 +1234,8 @@ extension SyncEngine {
     /// Stops after the chunk in flight is cancelled; it is resent with the
     /// same number on resume.
     func pauseHistoryUpload() {
+        // A Start still discovering samples is dropped (D8: foreground only).
+        pendingHistoryStart = nil
         if let historyTask {
             historyTask.cancel()
             return
@@ -1214,8 +1245,14 @@ extension SyncEngine {
 
     func cancelHistoryUpload() {
         historyTask?.cancel()
+        pendingHistoryStart = nil
+        // Durably cancel first: the replay file may be the only copy of a
+        // request whose ACK was lost. If the save fails, keep it.
+        guard setHistoryStatus(.cancelled, onlyIf: nil) else {
+            historyFailure = stateFailureValue
+            return
+        }
         historyInFlight.delete()
-        setHistoryStatus(.cancelled, onlyIf: nil)
     }
 
     /// Diagnostics export for a dry run on a database copy (§3.7): writes the
@@ -1224,6 +1261,18 @@ extension SyncEngine {
     func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> [URL] {
         guard let exporter = transport as? SyncRequestExporting,
               let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
+        do {
+            try await health.requestAuthorization()
+            return try await writeHistoryExport(depth: depth, config: config, exporter: exporter, to: directory)
+        } catch {
+            // A failed export leaves no partial health data behind.
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    private func writeHistoryExport(depth: HistoryDepth, config: SyncConfiguration,
+                                    exporter: SyncRequestExporting, to directory: URL) async throws -> [URL] {
         let job = try await makeHistoryJob(depth: depth, config: config)
         let calendar = job.calendar(fallback: currentTimeZone())
         var files: [URL] = []
@@ -1254,6 +1303,9 @@ extension SyncEngine {
         var earliest: Date?
         if depth == .all {
             earliest = try await health.earliestSampleDate(scope: scope)
+            // No readable sample at all (no data, or no read access, which
+            // HealthKit does not reveal): never report an empty run as uploaded.
+            if earliest == nil { throw HistoryDiscoveryError.noReadableSamples }
         }
         let start = HistoryPlanner.start(depth: depth, end: end, earliestSample: earliest, calendar: calendar)
         return HistoryPlanner.job(depth: depth, start: start, end: end, scope: scope, calendar: calendar)
@@ -1266,13 +1318,15 @@ extension SyncEngine {
         return loaded
     }
 
-    private func setHistoryStatus(_ status: HistoryJobState.Status, onlyIf required: HistoryJobState.Status?) {
+    /// False only when the new status could not be saved.
+    @discardableResult
+    private func setHistoryStatus(_ status: HistoryJobState.Status, onlyIf required: HistoryJobState.Status?) -> Bool {
         guard let config = try? configuration.snapshot(), var current = historyState(config),
-              var job = current.historyJob, !job.isFinished else { return }
-        if let required, job.status != required { return }
+              var job = current.historyJob, !job.isFinished else { return true }
+        if let required, job.status != required { return true }
         job.status = status
         current.historyJob = job
-        _ = save(current, config)
+        return save(current, config)
     }
 
     private func runHistory(_ config: SyncConfiguration) async {
@@ -1431,6 +1485,8 @@ extension SyncEngine {
 
     enum HistoryPayload { case metrics(HealthPayload), workouts([WorkoutItem]) }
 
+    static let historyNoDataFailure = SyncFailure(.healthData, .historyNoReadableData)
+
     /// The payload of one chunk, built only from its descriptor and the job's
     /// calendar. History chunks use the regular reads of the window with
     /// start-instant ownership: full sleep (without empty periods or
@@ -1455,7 +1511,10 @@ extension SyncEngine {
                 return .workouts(HistoryPayloadOrder.canonical(items))
             }
         case .newTypeBackfill:
-            return .metrics(try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end))
+            // One definition can emit several keys (menstrual flow and cycle
+            // start); a key-split 413 piece sends only its own keys.
+            let payload = try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end)
+            return .metrics(HistoryPayloadOrder.restrict(payload, to: Set(chunk.keys)))
         }
     }
 

@@ -73,9 +73,13 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
         earliestScopes.append(scope)
         if let onEarliest { await onEarliest() }
         if let earliestError { throw earliestError }
+        if requiresAuthorization && authorizationRequests == 0 { return nil }
         return earliestSample
     }
-    func requestAuthorization() async throws {}
+    /// Simulates HealthKit before read access: no samples, no error.
+    var requiresAuthorization = false
+    var authorizationRequests = 0
+    func requestAuthorization() async throws { authorizationRequests += 1 }
     /// Builds the `fetchMetrics` payload per call; the fixed fields by default.
     var metricsPayload: ((Set<MetricGroup>, Date, Date?) -> HealthPayload)?
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?) async throws -> HealthPayload {
@@ -152,7 +156,10 @@ final class SuccessTestTransport: SyncTransport, SyncRequestExporting, @unchecke
                               configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt {
         sentBodies.append(request.body)
         guard let payload = preparedWorkouts[Self.key(request)] else { throw SyncTransportError.configuration }
-        return try await uploadWorkouts(payload, configuration: configuration)
+        let receipt = try await uploadWorkouts(payload, configuration: configuration)
+        // As the production sender: the acknowledged count must match.
+        guard receipt.failed == 0, receipt.ingested == expected else { throw SyncTransportError.partialAcknowledgement }
+        return receipt
     }
     var metricError: SyncTransportError?
     var workoutError: SyncTransportError?

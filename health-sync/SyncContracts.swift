@@ -241,10 +241,15 @@ struct SleepPackageReceipt: Sendable, Equatable {
     /// was not (fully) stored but the response names no usable date, so the
     /// caller marks the chunk's own wake dates instead.
     var notStoredDates: [String]? {
+        func usable(_ values: [String]) -> [String] {
+            values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
         switch status {
         case .partial, .rejected:
-            if let rejectedDates, !rejectedDates.isEmpty { return rejectedDates }
-            return dates.isEmpty ? nil : dates
+            let rejected = usable(rejectedDates ?? [])
+            if !rejected.isEmpty { return rejected }
+            let all = usable(dates)
+            return all.isEmpty ? nil : all
         case .accepted, .pending, nil: return []
         }
     }

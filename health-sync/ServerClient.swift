@@ -497,9 +497,25 @@ final class ServerClient {
         let _: SettingsStatusResponse = try await post(SettingsStatusResponse.self, path: "/api/settings", body: body,
                                                        configuration: configuration(for: account))
         if body["report_lang"] != nil || body["timezone"] != nil {
+            noteLanguageWrite(body, account: account)
             await refreshServerLang()
         }
     }
+
+    /// After a successful settings write the cached language is the written
+    /// one (or unknown), so a failed refresh cannot keep the old language.
+    func noteLanguageWrite(_ body: [String: String], account: String) {
+        if let lang = body["report_lang"] {
+            cachedLang = lang
+            cachedLangFingerprint = account
+        } else {
+            cachedLang = nil
+            cachedLangFingerprint = nil
+        }
+    }
+
+    /// The cached server language and its account (tests).
+    var cachedServerLanguage: (lang: String?, account: String?) { (cachedLang, cachedLangFingerprint) }
 
     func sleepGoal() async throws -> SleepGoalResponse {
         try await get(SleepGoalResponse.self, path: "/api/sleep/goal")

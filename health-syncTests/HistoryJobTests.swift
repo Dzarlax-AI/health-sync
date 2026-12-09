@@ -163,8 +163,10 @@ struct HistoryJobTests {
         await (try makeEngine(stateB, healthB, transportB)).resumeHistoryUpload()
         #expect(stateB.value.historyJob?.status == .completed)
 
-        let chunksA = transportA.sessions.map { $0!.chunk! }
-        let chunksB = transportB.sessions.map { $0!.chunk! }
+        let chunksA = try transportA.sessions.map { try #require($0?.chunk) }
+        let chunksB = try transportB.sessions.map { try #require($0?.chunk) }
+        try #require(chunksB.count >= 5)
+        try #require(chunksA.count == chunksB.count + 1)
         #expect(chunksB == Array(1...chunksB.count))
         var expectedA = chunksB; expectedA.insert(5, at: 5)
         #expect(chunksA == expectedA)
@@ -566,7 +568,9 @@ extension HistoryJobTests {
             log.events.append(isHistory ? "history" : "regular")
             if isHistory && log.regularActive { log.violations += 1 }
             guard isHistory, log.regularTask == nil else { return }
+            let reserved = TestGate()
             await MainActor.run {
+                engine.onRegularTurnReserved = { Task { await reserved.open() } }
                 log.regularActive = true
                 log.regularTask = Task { @MainActor in
                     let outcome = await engine.syncNow()
@@ -574,7 +578,7 @@ extension HistoryJobTests {
                     log.regularActive = false
                 }
             }
-            for _ in 0..<5 { await Task.yield() }
+            await reserved.wait() // the regular sync holds its turn before chunk 1 returns
         }
         await engine.resumeHistoryUpload()
         await log.regularTask?.value
@@ -807,6 +811,9 @@ extension HistoryJobTests {
         #expect(SleepPackageReceipt(status: .partial, dates: [], rejectedDates: [], reason: nil).notStoredDates == nil)
         #expect(SleepPackageReceipt(status: .rejected, dates: ["d1"], rejectedDates: ["d2"], reason: nil).notStoredDates == ["d2"])
         #expect(SleepPackageReceipt(status: .accepted, dates: ["d1"], rejectedDates: nil, reason: nil).notStoredDates == [])
+        // Blank entries are not dates.
+        #expect(SleepPackageReceipt(status: .rejected, dates: ["2026-11-20"], rejectedDates: [""], reason: nil).notStoredDates == ["2026-11-20"])
+        #expect(SleepPackageReceipt(status: .rejected, dates: [" "], rejectedDates: [" "], reason: nil).notStoredDates == nil)
     }
 
     /// W9: each chunk is on disk before the next one is read.
@@ -966,5 +973,174 @@ extension HistoryJobTests {
         #expect(!engine.isStartingHistory)
         // A Start after the first one finished starting is allowed again.
         #expect(job.status == .paused)
+    }
+}
+
+// MARK: - PR #64 review
+
+extension HistoryJobTests {
+    /// Read access is requested before "All time" discovery.
+    @Test func startRequestsHealthAccessBeforeDiscovery() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        health.requiresAuthorization = true
+        health.earliestSample = calendar.date(byAdding: .day, value: -40, to: now)!
+        let engine = try makeEngine(state, health, transport)
+        await engine.startHistoryUpload(depth: .all)
+        let job = try #require(state.value.historyJob)
+        #expect(health.authorizationRequests >= 1)
+        #expect(job.totalChunks > 0)
+        #expect(job.status == .completed)
+        #expect(transport.metricUploadCount > 0)
+    }
+
+    /// An "All time" discovery that reads nothing is reported, never saved
+    /// as an uploaded (completed) job.
+    @Test func emptyAllTimeDiscoveryIsNotReportedAsUploaded() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        health.earliestSample = nil
+        let engine = try makeEngine(state, health, transport)
+        await engine.startHistoryUpload(depth: .all)
+        #expect(state.value.historyJob == nil)
+        #expect(engine.historyFailure == SyncEngine.historyNoDataFailure)
+        #expect(transport.metricUploadCount == 0)
+        #expect(!engine.isStartingHistory)
+    }
+
+    /// A resume reads chunks only after asking for read access.
+    @Test func resumeRequestsHealthAccess() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 20, scope: sleepOnly)
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        #expect(health.authorizationRequests == 1)
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// Backgrounding during discovery drops the pending Start.
+    @Test func backgroundingDuringDiscoveryDropsTheStart() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        health.earliestSample = calendar.date(byAdding: .day, value: -40, to: now)!
+        let gate = TestGate()
+        health.onEarliest = { await gate.wait() }
+        let engine = try makeEngine(state, health, transport)
+        let start = Task { await engine.startHistoryUpload(depth: .all) }
+        while health.earliestScopes.isEmpty { await Task.yield() }
+        engine.pauseHistoryUpload() // the app moved to the background
+        await gate.open()
+        await start.value
+        #expect(state.value.historyJob == nil)
+        #expect(transport.metricUploadCount == 0 && transport.workoutUploadCount == 0)
+        #expect(!engine.isStartingHistory && !engine.isUploadingHistory)
+        // A Start that stays in the foreground still runs.
+        health.onEarliest = nil
+        await engine.startHistoryUpload(depth: .all)
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// A regular sync cancelled while it waits for the chunk starts nothing.
+    @Test func regularSyncCancelledWhileWaitingForAChunkStartsNoRun() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 40, scope: sleepOnly)
+        let engine = try makeEngine(state, health, transport)
+        final class Box: @unchecked Sendable { var task: Task<SyncOutcome, Never>?; var regularUploads = 0 }
+        let box = Box()
+        transport.onMetricUploadAsync = { [transport] in
+            guard transport.sessions.last??.kind == "history" else { box.regularUploads += 1; return }
+            guard box.task == nil else { return }
+            let reserved = TestGate()
+            await MainActor.run {
+                engine.onRegularTurnReserved = { Task { await reserved.open() } }
+                box.task = Task { @MainActor in await engine.syncNow() }
+            }
+            await reserved.wait()
+            box.task?.cancel() // e.g. the background task expired
+        }
+        await engine.resumeHistoryUpload()
+        let outcome = await box.task?.value
+        #expect(outcome == .cancelled)
+        #expect(box.regularUploads == 0)
+        #expect(transport.workoutUploadCount == 0)
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// Stop saves the cancellation before dropping the replay file.
+    @Test func stopKeepsTheReplayFileWhenCancellationCannotBeSaved() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 20, scope: sleepOnly)
+        transport.metricErrorsByUpload = [1: .network] // ACK lost: the replay file is the only copy
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        #expect(engine.historyInFlight.load() != nil)
+        state.failNextSave = true
+        engine.cancelHistoryUpload()
+        #expect(engine.historyInFlight.load() != nil)
+        #expect(engine.historyFailure?.code == .statePersistence)
+        #expect(state.value.historyJob?.status == .paused)
+        state.failNextSave = false
+        engine.refreshConfiguration()
+        engine.cancelHistoryUpload()
+        #expect(engine.historyInFlight.load() == nil)
+        #expect(state.value.historyJob?.status == .cancelled)
+    }
+
+    /// A key-split backfill piece sends only its own keys, although one
+    /// HealthKit definition emits menstrual flow and cycle start together.
+    @Test func backfillSingletonRetriesSendOnlyTheirKey() async throws {
+        let state = InMemoryTestSyncState()
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        let day = calendar.date(byAdding: .day, value: -20, to: calendar.startOfDay(for: now))!
+        let stamp = formatForServer(day.addingTimeInterval(8 * 3600))
+        health.newTypePayload = { _, since, until in
+            guard since <= day, day < (until ?? .distantFuture) else { return HealthPayload(metrics: []) }
+            return HealthPayload(metrics: [
+                .init(name: "menstrual_flow", units: "ordinal", data: [.qty(date: stamp, value: 2, source: "Health")]),
+                .init(name: "menstrual_cycle_start", units: "count", data: [.qty(date: stamp, value: 1, source: "Health")]),
+            ])
+        }
+        // Too large whenever both series travel together.
+        transport.metricErrorProvider = { payload, _ in
+            let names = Set(payload.data.metrics.map(\.name))
+            return names.isSuperset(of: ["menstrual_flow", "menstrual_cycle_start"]) ? .http(status: 413, retryAfter: nil) : nil
+        }
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport,
+                                            groups: Set(MetricGroup.allCases), clock: { self.now })
+        _ = await engine.syncNow(reason: .manual)
+        let done = try #require(state.value.backfilledTypes)
+        #expect(done.isSuperset(of: ["menstrual_flow", "menstrual_cycle_start"]))
+        let sent = transport.metricPayloads.map { Set($0.data.metrics.map(\.name)) }
+        #expect(sent.contains(["menstrual_flow"]) && sent.contains(["menstrual_cycle_start"]))
+    }
+
+    /// A workouts-only first sync offers the history prompt.
+    @Test func workoutsOnlyFirstSyncOffersTheHistoryPrompt() {
+        var state = SyncPersistedState.empty(fingerprint: "a")
+        #expect(!HistoryPromptPolicy.shouldShow(state))
+        state.workouts.acceptedAt = Date(timeIntervalSince1970: 1_000)
+        #expect(HistoryPromptPolicy.shouldShow(state))
+        state.historyPrompt = .dismissed
+        #expect(!HistoryPromptPolicy.shouldShow(state))
+    }
+
+    /// Exports: one directory per attempt, removed when the export fails.
+    @Test func exportAttemptsGetTheirOwnDirectoryAndFailuresLeaveNothing() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let now = Date()
+        #expect(HistoryExportWriter.attemptDirectory(base: base, now: now)
+                != HistoryExportWriter.attemptDirectory(base: base, now: now))
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        var reads = 0
+        health.historySleep = { _, _, owned in reads += 1; return self.sleepPayload(owned) }
+        health.onFetch = { if reads >= 2 { health.fetchError = SyncTransportError.network } }
+        let engine = try makeEngine(state, health, transport)
+        let directory = HistoryExportWriter.attemptDirectory(base: base)
+        await #expect(throws: (any Error).self) {
+            _ = try await engine.exportHistoryRequests(depth: .oneYear, to: directory)
+        }
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
 }

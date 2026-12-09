@@ -92,14 +92,13 @@ struct DiagnosticsView: View {
 
     private func export(_ depth: HistoryDepth) {
         exporting = true
-        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        // Temporary: the export holds health data and is only meant to be shared.
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("history-export-\(stamp)", isDirectory: true)
+        // Temporary and unique per attempt: the export holds health data and
+        // is only meant to be shared. A failed export removes its directory.
+        let directory = HistoryExportWriter.attemptDirectory()
         Task {
             do {
                 let files = try await engine.exportHistoryRequests(depth: depth, to: directory)
-                exportStatus = "\(files.count / 2) requests → \(directory.lastPathComponent)"
+                exportStatus = String(localized: "\(files.count / 2) requests exported") + " → \(directory.lastPathComponent)"
                 exportFiles = files
             } catch {
                 exportStatus = String(describing: error)

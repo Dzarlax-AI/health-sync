@@ -30,6 +30,15 @@ struct HistoryUploadView: View {
                     } else if let job {
                         resultCard(job)
                     }
+                    // A Start that failed before creating a job (discovery).
+                    if let failure = engine.historyFailure, !engine.isUploadingHistory, job.map({ $0.isFinished }) ?? true {
+                        Text(verbatim: failure.localizedMessage)
+                            .font(.dsCaption)
+                            .foregroundStyle(Color.dsDangerText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("history-start-failure")
+                    }
                     startCard
                 }
             }
@@ -157,7 +166,7 @@ struct HistoryUploadView: View {
                 .foregroundStyle(Color.dsHorizonTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let failure = engine.historyFailure, !engine.isUploadingHistory {
-                Text(verbatim: failure.message)
+                Text(verbatim: failure.localizedMessage)
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsDangerText)
                     .fixedSize(horizontal: false, vertical: true)

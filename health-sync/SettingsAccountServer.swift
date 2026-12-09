@@ -132,6 +132,17 @@ struct SettingsLinkRow: View {
     }
 }
 
+/// Sign out deletes the saved key first and clears the fields only after
+/// that succeeds, so a failed deletion leaves Sign out available to retry.
+enum SignOutAction {
+    @MainActor
+    static func perform(deleteKey: () throws -> Void, clear: () -> Void) -> Bool {
+        do { try deleteKey() } catch { return false }
+        clear()
+        return true
+    }
+}
+
 /// Server URL, API key, connection test, account identity and sign out.
 struct AccountServerView: View {
     @Binding var serverURL: String
@@ -161,8 +172,13 @@ struct AccountServerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("Sign out?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
-                apiKey = ""
-                account = nil
+                let signedOut = SignOutAction.perform(deleteKey: { try KeychainStore.shared.write("") }) {
+                    apiKey = ""
+                    account = nil
+                }
+                if !signedOut {
+                    connectionState = .failed(String(localized: "Unable to remove the API key. Try again."))
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

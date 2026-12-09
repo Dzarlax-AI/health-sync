@@ -30,6 +30,9 @@ enum HistoryUploadPolicy {
     }
 }
 
+/// "All time" discovery found no readable sample.
+enum HistoryDiscoveryError: Error, Equatable { case noReadableSamples }
+
 /// How a HealthKit read assigns records. Regular sync keeps its overlap
 /// reads; a history chunk owns exactly the records that start inside it
 /// (`[since, until)`), and the hourly buckets whose hour starts inside it,
@@ -77,8 +80,10 @@ enum HistoryPromptState: String, Codable, Sendable {
 enum HistoryPromptPolicy {
     static func shouldShow(_ state: SyncPersistedState?) -> Bool {
         guard let state, state.historyPrompt == .eligible, state.historyJob == nil else { return false }
-        // A finished metrics scan, with or without data, is a successful sync.
+        // A finished metrics scan, with or without data, or an accepted
+        // workouts upload (a workouts-only account) is a successful sync.
         return state.metrics.acceptedAt != nil || state.metrics.scannedThrough != nil
+            || state.workouts.acceptedAt != nil
     }
 }
 
@@ -390,6 +395,14 @@ enum HistoryPlanner {
 }
 
 enum HistoryPayloadOrder {
+    /// Only the series of these keys; annotations are kept.
+    static func restrict(_ payload: HealthPayload, to keys: Set<String>) -> HealthPayload {
+        HealthPayload(metrics: payload.data.metrics.filter { keys.contains($0.name) },
+                      nightSleepCoverage: payload.data.nightSleepCoverage ?? [],
+                      sleepPeriodCoverage: payload.data.sleepPeriodCoverage ?? [],
+                      completedSleepEpisodes: payload.data.completedSleepEpisodes ?? [])
+    }
+
     /// A fixed metric order keeps repeated requests byte-identical (HealthKit
     /// fetches finish in any order). Annotations travel unchanged.
     static func canonical(_ payload: HealthPayload) -> HealthPayload {
@@ -448,6 +461,12 @@ enum HistoryExportWriter {
     @discardableResult
     static func write(_ requests: [(name: String, request: ExportedSyncRequest)], to directory: URL) throws -> [URL] {
         try requests.flatMap { try write($0.name, $0.request, to: directory) }
+    }
+
+    /// A new temporary directory for one export attempt.
+    static func attemptDirectory(base: URL = FileManager.default.temporaryDirectory, now: Date = Date()) -> URL {
+        let stamp = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "-")
+        return base.appendingPathComponent("history-export-\(stamp)-\(UUID().uuidString)", isDirectory: true)
     }
 
     /// Writes one request as soon as it is built, so an export holds at
