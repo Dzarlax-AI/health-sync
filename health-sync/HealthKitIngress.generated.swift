@@ -69,6 +69,7 @@ nonisolated enum HealthKitIngress {
         "HKQuantityTypeIdentifierDistanceSwimming": .init(name: "distance_swimming", unit: "km", hourlySum: true),
         "HKQuantityTypeIdentifierDistanceWalkingRunning": .init(name: "walking_running_distance", unit: "km", hourlySum: true),
         "HKQuantityTypeIdentifierEnvironmentalAudioExposure": .init(name: "environmental_audio_exposure", unit: "dBASPL", hourlySum: false),
+        "HKQuantityTypeIdentifierEnvironmentalSoundReduction": .init(name: "environmental_sound_reduction", unit: "dBASPL", hourlySum: false),
         "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore": .init(name: "estimated_workout_effort_score", unit: "appleEffortScore", hourlySum: false),
         "HKQuantityTypeIdentifierFlightsClimbed": .init(name: "flights_climbed", unit: "count", hourlySum: true),
         "HKQuantityTypeIdentifierForcedExpiratoryVolume1": .init(name: "forced_expiratory_volume1", unit: "L", hourlySum: false),
@@ -114,6 +115,7 @@ nonisolated enum HealthKitIngress {
 
     // Grain sent for category and State of Mind keys that the v2 contract validates.
     static let eventGrains: [String: String] = [
+        "apple_stand_hour": "event_start",
         "intermenstrual_bleeding": "event_start",
         "menstrual_cycle_start": "event_start",
         "menstrual_flow": "event_start",
@@ -165,6 +167,7 @@ nonisolated enum HealthKitIngress {
     }
 
     static let categoryEvents: [CategoryEventDef] = [
+        .init(identifierRaw: "HKCategoryTypeIdentifierAppleStandHour", name: "apple_stand_hour", kind: .value, unit: "count", values: [0: 1]),
         .init(identifierRaw: "HKCategoryTypeIdentifierHighHeartRateEvent", name: "high_heart_rate_event", kind: .count),
         .init(identifierRaw: "HKCategoryTypeIdentifierIrregularHeartRhythmEvent", name: "irregular_heart_rhythm_event", kind: .count),
         .init(identifierRaw: "HKCategoryTypeIdentifierLowCardioFitnessEvent", name: "low_cardio_fitness_event", kind: .count),

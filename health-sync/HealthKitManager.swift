@@ -257,6 +257,8 @@ actor HealthKitManager: HealthDataFetching {
               unit: .decibelAWeightedSoundPressureLevel(), useAvgField: false),
         .init(identifier: .headphoneAudioExposure,
               unit: .decibelAWeightedSoundPressureLevel(), useAvgField: false),
+        .init(identifier: .environmentalSoundReduction,
+              unit: .decibelAWeightedSoundPressureLevel(), useAvgField: false),
         .init(identifier: .uvExposure,
               unit: .count(), useAvgField: false),
     ]
