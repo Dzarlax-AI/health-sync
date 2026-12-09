@@ -158,6 +158,8 @@ protocol HealthDataFetching: Sendable {
     /// The earliest stored sample of every type a history run of this scope
     /// reads. Throws instead of returning a later date on failure.
     func earliestSampleDate(scope: HistoryScope) async throws -> Date?
+    /// True while HealthKit would still show its read-access prompt.
+    func authorizationRequestNeeded() async -> Bool
 }
 
 extension HealthDataFetching {
@@ -176,6 +178,8 @@ extension HealthDataFetching {
     }
 
     func earliestSampleDate(scope: HistoryScope) async throws -> Date? { nil }
+
+    func authorizationRequestNeeded() async -> Bool { false }
 
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
         HealthPayload(metrics: [])

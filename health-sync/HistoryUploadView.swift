@@ -161,6 +161,14 @@ struct HistoryUploadView: View {
             if let workouts = job.workoutChunks, workouts > 0 {
                 progressRow(title: "Workouts", done: job.finishedWorkoutChunks, total: workouts)
             }
+            // The chunk in flight: channel and month (same text as the export).
+            if engine.isUploadingHistory, let head = job.queue.first {
+                Text(verbatim: HistoryProgressText.detail(head.channel, head.start,
+                                                          timeZone: job.calendar(fallback: .current).timeZone))
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .accessibilityIdentifier("history-progress-detail")
+            }
             Text("Keep the app open: the upload pauses in the background.")
                 .font(.dsCaption)
                 .foregroundStyle(Color.dsHorizonTextSecondary)

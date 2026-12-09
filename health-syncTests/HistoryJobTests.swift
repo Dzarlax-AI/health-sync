@@ -822,18 +822,22 @@ extension HistoryJobTests {
         state.value.initialSleepHistoryState = .notRequired
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        var filesSeenAtRead: [Int] = []
+        // The archive grows before every next read: one body in memory at a time.
+        var bytesSeenAtRead: [Int64] = []
+        let engine = try makeEngine(state, health, transport)
         health.historySleep = { _, _, owned in
-            let count = (try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0
-            filesSeenAtRead.append(count)
+            bytesSeenAtRead.append(engine.exportProgress?.bytes ?? -1)
             return self.sleepPayload(owned)
         }
-        let engine = try makeEngine(state, health, transport)
         let files = try await engine.exportHistoryRequests(depth: .oneYear, to: directory)
-        #expect(files.count == 2 * 39) // 13 windows × (sleep, metrics, workouts)
-        // Before the n-th sleep read, the earlier windows' files exist.
-        #expect(filesSeenAtRead.first == 0)
-        #expect(filesSeenAtRead.dropFirst().first == 6)
+        #expect(files.count == 1) // one zip
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 1)
+        let archive = try #require(files.first)
+        let entries = try ZipArchiveReader.entries(Data(contentsOf: archive))
+        #expect(entries.count == 2 * 39 + 1) // 13 windows × (sleep, metrics, workouts) pairs + manifest
+        #expect(bytesSeenAtRead.first == 0)
+        #expect(bytesSeenAtRead == bytesSeenAtRead.sorted())
+        #expect(Set(bytesSeenAtRead).count == bytesSeenAtRead.count)
         #expect(transport.metricUploadCount == 0 && transport.workoutUploadCount == 0)
     }
 

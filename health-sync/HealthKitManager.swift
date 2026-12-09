@@ -405,6 +405,11 @@ actor HealthKitManager: HealthDataFetching {
         try await store.requestAuthorization(toShare: [], read: Self.allReadTypes)
     }
 
+    func authorizationRequestNeeded() async -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        return (try? await store.statusForAuthorizationRequest(toShare: [], read: Self.allReadTypes)) == .shouldRequest
+    }
+
     // MARK: - Fetch all
 
     func fetchAll(since: Date, until: Date? = nil, includeSleep: Bool = true) async throws -> HealthPayload {

@@ -135,7 +135,12 @@ struct SettingsView: View {
             .onTapGesture {
                 guard diagnosticsTaps.register(at: Date()) else { return }
                 diagnosticsOpenCount += 1
-                showDiagnostics = true
+                // Ask for Health access here, before the sheet: the system
+                // prompt then has a presenter, and the export never waits on it.
+                Task {
+                    await engine.prepareHealthAccessIfNeeded()
+                    showDiagnostics = true
+                }
             }
             .accessibilityIdentifier("settings-version")
     }
