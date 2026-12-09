@@ -537,7 +537,7 @@ final class SyncEngine {
         while let head = job.queue.first {
             guard isCurrent(config), !Task.isCancelled else { return }
             switch await sendHistoryChunk(head, job: job, config, calendar: calendar) {
-            case .accepted(let points, _): HistoryPlanner.advance(&job, .accepted(points: points), calendar: calendar)
+            case .accepted(let points, _, _): HistoryPlanner.advance(&job, .accepted(points: points), calendar: calendar)
             case .tooLarge: HistoryPlanner.advance(&job, .tooLarge, calendar: calendar)
             case .failed, .stale, .unsupported: return // Leave the types pending; regular sync is unaffected.
             }
@@ -1146,7 +1146,8 @@ final class SyncEngine {
 /// The result of sending one history chunk.
 enum HistoryStep: Sendable {
     /// Points sent, and wake dates the server's sleep package did not store.
-    case accepted(Int, notStored: [String])
+    /// `posted`: a request was sent (false for an empty chunk).
+    case accepted(Int, notStored: [String], posted: Bool = true)
     /// The server acknowledged a history chunk without the history marker.
     case unsupported
     case tooLarge
@@ -1312,35 +1313,45 @@ extension SyncEngine {
 
     private func writeHistoryExport(depth: HistoryDepth, config: SyncConfiguration,
                                     exporter: SyncRequestExporting, to directory: URL) async throws -> URL {
-        let job = try await makeHistoryJob(depth: depth, config: config)
+        // The export walks the same queue as the runner, with the same
+        // planner: an oversized request is split before it is written, an
+        // empty chunk writes nothing, and every request carries the session
+        // total the runner would send at that point.
+        var job = try await makeHistoryJob(depth: depth, config: config)
         try checkExportStop()
         let calendar = job.calendar(fallback: currentTimeZone())
-        exportProgress?.planned = job.queue.count
+        let plannedChunks = job.queue.count
+        exportProgress?.planned = plannedChunks
         exportProgress?.timeZoneID = calendar.timeZone.identifier
         let created = clock()
         let writer = try ZipArchiveWriter(url: HistoryExportWriter.archiveURL(in: directory, date: created), date: created)
         var counts = HistoryExportManifest.Counts()
-        for chunk in job.queue {
+        var splitNumbers: Set<Int> = []
+        var pieceIndex: [Int: Int] = [:]
+        var splits = 0
+        while let chunk = job.queue.first {
             try checkExportStop()
             exportProgress?.phase = .reading(chunk.channel, chunk.start)
-            let payload = try await historyPayload(chunk, calendar: calendar)
+            let prepared = try await prepareHistoryRequest(chunk, job: job, config, wire: exporter, calendar: calendar)
             try checkExportStop()
-            var request: ExportedSyncRequest?
-            switch payload {
-            case .metrics(let payload):
-                if payload.hasUploadableContent {
-                    request = try await exporter.exportMetricsRequest(payload, configuration: config,
-                                                                      session: historySession(chunk, job: job))
-                }
-            case .workouts(let items):
-                if !items.isEmpty {
-                    request = try exporter.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
-                }
-            }
-            if let request {
+            switch prepared {
+            case .empty:
+                HistoryPlanner.advance(&job, .accepted(points: 0, posted: false), calendar: calendar)
+            case .tooLarge:
+                splitNumbers.insert(chunk.number)
+                if HistoryPlanner.split(chunk, calendar: calendar) != nil { splits += 1 }
+                HistoryPlanner.advance(&job, .tooLarge, calendar: calendar)
+            case .request(let request, let count):
                 let label = switch chunk.channel { case .sleep: "sleep"; case .metrics: "metrics"; case .workouts: "workouts" }
+                // Pieces of a split chunk keep its number and sort after it.
+                var name = String(format: "%04d", chunk.number)
+                if splitNumbers.contains(chunk.number) {
+                    let index = (pieceIndex[chunk.number] ?? 0) + 1
+                    pieceIndex[chunk.number] = index
+                    name += String(format: "-%03d", index)
+                }
                 // Streamed into the archive right away: memory holds one body.
-                for entry in try HistoryExportWriter.entries(String(format: "%04d-%@", chunk.number, label), request) {
+                for entry in try HistoryExportWriter.entries("\(name)-\(label)", request) {
                     try writer.add(entry.name, entry.data)
                 }
                 switch chunk.channel {
@@ -1349,17 +1360,28 @@ extension SyncEngine {
                 case .workouts: counts.workouts += 1
                 }
                 exportProgress?.written += 1
+                HistoryPlanner.advance(&job, .accepted(points: count), calendar: calendar)
             }
             exportProgress?.done += 1
+            let done = exportProgress?.done ?? 0
+            exportProgress?.planned = done + job.queue.count
             exportProgress?.bytes = Int64(writer.bytesWritten)
         }
+        // Debug: which sleep sources HealthKit returns for the window.
+        let sleepSources = HistoryUploadPolicy.scope(for: config).sleep
+            ? try await health.sleepSourceCensus(since: job.start, until: job.end, timeZone: calendar.timeZone)
+            : nil
+        try checkExportStop()
         let info = Bundle.main.infoDictionary ?? [:]
         let manifest = HistoryExportManifest(
             appVersion: info["CFBundleShortVersionString"] as? String ?? "?",
             build: info["CFBundleVersion"] as? String ?? "?",
             timeZone: calendar.timeZone.identifier, depth: depth.rawValue,
-            plannedChunks: job.queue.count, requests: counts,
-            createdAt: ISO8601DateFormatter().string(from: created))
+            plannedChunks: plannedChunks, requests: counts,
+            createdAt: ISO8601DateFormatter().string(from: created),
+            sessionTotal: job.sessionTotal, splits: splits,
+            tooLarge: job.oversized.isEmpty ? nil : job.incompleteDates,
+            sleepSources: sleepSources)
         try writer.add("manifest.json", try manifest.encoded())
         try writer.finish()
         exportProgress?.bytes = Int64(writer.bytesWritten)
@@ -1455,8 +1477,9 @@ extension SyncEngine {
                 current.historyJob = updated
                 if save(current, config) { discardSentRequest(job: job, head: head) }
                 return
-            case .accepted(let points, let notStored):
-                HistoryPlanner.advance(&updated, .accepted(points: points, notStored: notStored), calendar: calendar)
+            case .accepted(let points, let notStored, let posted):
+                HistoryPlanner.advance(&updated, .accepted(points: points, notStored: notStored, posted: posted),
+                                       calendar: calendar)
             case .tooLarge:
                 HistoryPlanner.advance(&updated, .tooLarge, calendar: calendar)
             }
@@ -1482,26 +1505,23 @@ extension SyncEngine {
             let inFlight: HistoryInFlightRequest
             if let saved = historyInFlight.load(), saved.fingerprint == config.fingerprint,
                saved.jobID == job.id, saved.chunk == chunk {
+                // Saved bytes are resent exactly, unless the server can never
+                // accept them (a request saved by an older build).
+                if saved.request.body.count > HistoryUploadPolicy.maxRequestBytes { return .tooLarge }
                 inFlight = saved
             } else {
                 historyInFlight.delete()
-                let fetched = try await historyPayload(chunk, calendar: calendar)
+                let prepared = try await prepareHistoryRequest(chunk, job: job, config, wire: wire, calendar: calendar)
                 guard isCurrent(config) else { return .stale }
                 if Task.isCancelled { return .failed(cancelledFailure) }
                 let request: ExportedSyncRequest
                 let count: Int
-                switch fetched {
-                case .workouts(let items):
-                    guard !items.isEmpty else { return .accepted(0, notStored: []) }
-                    request = try wire.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
-                    count = items.count
-                case .metrics(let payload):
-                    guard payload.hasUploadableContent else { return .accepted(0, notStored: []) }
-                    request = try await wire.exportMetricsRequest(payload, configuration: config,
-                                                                  session: historySession(chunk, job: job))
-                    count = payload.pointCount
+                switch prepared {
+                case .empty: return .accepted(0, notStored: [], posted: false)
+                // Split before sending: no 413 round trip.
+                case .tooLarge: return .tooLarge
+                case .request(let built, let points): request = built; count = points
                 }
-                guard isCurrent(config) else { return .stale }
                 inFlight = HistoryInFlightRequest(fingerprint: config.fingerprint, jobID: job.id, chunk: chunk,
                                                   request: request, count: count)
                 do { try historyInFlight.save(inFlight) } catch { return .failed(stateFailureValue) }
@@ -1565,6 +1585,37 @@ extension SyncEngine {
 
     enum HistoryPayload { case metrics(HealthPayload), workouts([WorkoutItem]) }
 
+    /// One history request built from a chunk descriptor, the step shared by
+    /// the runner and the export so both send exactly the same requests.
+    enum PreparedHistoryRequest {
+        /// Nothing to send for this chunk.
+        case empty
+        /// The encoded body is over the size target and the planner can still
+        /// split it, or it is over the hard limit: never sent as is.
+        case tooLarge
+        /// The request and the points (metrics) or workouts it carries.
+        case request(ExportedSyncRequest, count: Int)
+    }
+
+    func prepareHistoryRequest(_ chunk: HistoryChunk, job: HistoryJobState, _ config: SyncConfiguration,
+                               wire: SyncRequestExporting, calendar: Calendar) async throws -> PreparedHistoryRequest {
+        let request: ExportedSyncRequest
+        let count: Int
+        switch try await historyPayload(chunk, calendar: calendar) {
+        case .workouts(let items):
+            guard !items.isEmpty else { return .empty }
+            request = try wire.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
+            count = items.count
+        case .metrics(let payload):
+            guard payload.hasUploadableContent else { return .empty }
+            request = try await wire.exportMetricsRequest(payload, configuration: config,
+                                                          session: historySession(chunk, job: job))
+            count = payload.pointCount
+        }
+        if HistoryPlanner.isTooLarge(bytes: request.body.count, chunk, calendar: calendar) { return .tooLarge }
+        return .request(request, count: count)
+    }
+
     static let historyNoDataFailure = SyncFailure(.healthData, .historyNoReadableData)
 
     /// The payload of one chunk, built only from its descriptor and the job's
@@ -1582,9 +1633,16 @@ extension SyncEngine {
                                                                publishWakeDates: owned, timeZone: calendar.timeZone)
                 return .metrics(HistoryPayloadOrder.canonical(sleep))
             case .metrics:
-                let metrics = try await health.fetchHistoryMetrics(groups: chunk.groups, since: chunk.start,
+                // A piece split by metric reads and sends only its keys.
+                guard !chunk.keys.isEmpty else {
+                    let metrics = try await health.fetchHistoryMetrics(groups: chunk.groups, since: chunk.start,
+                                                                       until: chunk.end, timeZone: calendar.timeZone)
+                    return .metrics(HistoryPayloadOrder.canonical(metrics))
+                }
+                let keys = Set(chunk.keys)
+                let metrics = try await health.fetchHistoryMetrics(groups: chunk.groups, keys: keys, since: chunk.start,
                                                                    until: chunk.end, timeZone: calendar.timeZone)
-                return .metrics(HistoryPayloadOrder.canonical(metrics))
+                return .metrics(HistoryPayloadOrder.canonical(HistoryPayloadOrder.restrict(metrics, to: keys)))
             case .workouts:
                 let items = try await health.fetchHistoryWorkouts(since: chunk.start, until: chunk.end,
                                                                   includeHRTimeline: chunk.workoutHRTimeline ?? false)
@@ -1600,7 +1658,7 @@ extension SyncEngine {
 
     private func historySession(_ chunk: HistoryChunk, job: HistoryJobState) -> SyncUploadSession? {
         guard chunk.mode == .history else { return nil }
-        return SyncUploadSession(id: job.id, total: job.totalChunks, chunk: chunk.number,
+        return SyncUploadSession(id: job.id, total: job.sessionTotal, chunk: chunk.number,
                                  kind: HistoryUploadPolicy.syncKind)
     }
 }

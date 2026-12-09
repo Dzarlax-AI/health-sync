@@ -94,18 +94,19 @@ struct WorkoutItem: Encodable, Sendable {
 /// gracefully (the workout still records, just without a specific filter
 /// label in `list_workout_types`).
 ///
-/// The set of strings here is the same human convention Health Auto Export
-/// used, which is what the existing DB rows (pre-handoff) were labelled
-/// with — kept identical so downstream queries
-/// (`name = 'Outdoor Run'`, MCP tool filters, etc.) keep working without
-/// migration.
+/// The strings match the server's canonical names: the Apple Health XML
+/// importer (`internal/applehealth/parse.go::workoutName`) and the Health
+/// Auto Export rows stored before the app, which both use "Indoor Cycling",
+/// "Outdoor Cycling", "Swimming" and "Downhill Skiing". The server stores
+/// `name` verbatim (no normalization), so a different spelling splits one
+/// activity into two names in filters and MCP tools.
 nonisolated func workoutDisplayName(_ type: HKWorkoutActivityType, isIndoor: Bool) -> String {
     switch type {
     case .running:                          return isIndoor ? "Indoor Run" : "Outdoor Run"
     case .walking:                          return "Walking"
     case .hiking:                           return "Hiking"
-    case .cycling:                          return isIndoor ? "Indoor Cycle" : "Outdoor Cycle"
-    case .swimming:                         return isIndoor ? "Pool Swim" : "Open Water Swim"
+    case .cycling:                          return isIndoor ? "Indoor Cycling" : "Outdoor Cycling"
+    case .swimming:                         return "Swimming"
     case .rowing:                           return "Rowing"
     case .elliptical:                       return "Elliptical"
     case .stairClimbing, .stairs,
@@ -136,8 +137,54 @@ nonisolated func workoutDisplayName(_ type: HKWorkoutActivityType, isIndoor: Boo
     case .surfingSports:                    return "Surfing"
     case .waterSports:                      return "Water Sports"
     case .play:                             return "Play"
+    case .downhillSkiing:                   return "Downhill Skiing"
+    case .equestrianSports:                 return "Equestrian Sports"
+    case .underwaterDiving:                 return "Underwater Diving"
     case .other:                            return "Other"
     default:                                return "Workout"
+    }
+}
+
+// MARK: - Distance type selection
+
+/// Which distance a workout reports. Pure, so the choice is testable
+/// without HealthKit objects.
+nonisolated enum WorkoutDistance {
+    /// The distance type that matches an activity, or nil when the activity
+    /// has no distance.
+    static func matchingType(for activity: HKWorkoutActivityType) -> HKQuantityTypeIdentifier? {
+        switch activity {
+        case .running, .walking, .hiking:                       return .distanceWalkingRunning
+        case .cycling:                                          return .distanceCycling
+        case .swimming:                                         return .distanceSwimming
+        case .wheelchairWalkPace, .wheelchairRunPace, .handCycling: return .distanceWheelchair
+        case .downhillSkiing, .snowboarding:                    return .distanceDownhillSnowSports
+        case .crossCountrySkiing:                               return .distanceCrossCountrySkiing
+        case .rowing:                                           return .distanceRowing
+        case .paddleSports:                                     return .distancePaddleSports
+        case .skatingSports:                                    return .distanceSkatingSports
+        default:                                                return nil
+        }
+    }
+
+    /// Every distance type a workout's statistics may carry, in the order
+    /// used when the matching type has none.
+    static let allTypes: [HKQuantityTypeIdentifier] = [
+        .distanceWalkingRunning, .distanceCycling, .distanceSwimming, .distanceWheelchair,
+        .distanceDownhillSnowSports, .distanceCrossCountrySkiing, .distanceRowing,
+        .distancePaddleSports, .distanceSkatingSports,
+    ]
+
+    /// The distance (km) from the workout's statistics: the matching type
+    /// first, else the first other distance type with a positive total
+    /// (e.g. an "Other" workout saved with a walking distance).
+    static func fromStatistics(activity: HKWorkoutActivityType,
+                               statisticsKm: [HKQuantityTypeIdentifier: Double]) -> Double? {
+        func valid(_ id: HKQuantityTypeIdentifier) -> Double? {
+            statisticsKm[id].flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        }
+        if let id = matchingType(for: activity), let km = valid(id) { return km }
+        return allTypes.lazy.compactMap(valid).first
     }
 }
 
@@ -343,31 +390,29 @@ extension HealthKitManager {
     }
 
     private func distanceQuantity(for w: HKWorkout) async throws -> WorkoutItem.Quantity? {
-        // Pick the distance HKQuantityType that matches the activity. For
-        // activities that don't track distance (yoga, strength training)
-        // both branches yield nil and we report no distance.
-        let type: HKQuantityType?
-        switch w.workoutActivityType {
-        case .running, .walking, .hiking:
-            type = HKQuantityType(.distanceWalkingRunning)
-        case .cycling:
-            type = HKQuantityType(.distanceCycling)
-        case .swimming:
-            type = HKQuantityType(.distanceSwimming)
-        case .wheelchairWalkPace, .wheelchairRunPace, .handCycling:
-            type = HKQuantityType(.distanceWheelchair)
-        case .downhillSkiing, .snowboarding, .crossCountrySkiing:
-            type = HKQuantityType(.distanceDownhillSnowSports)
-        default:
-            type = nil
+        // 1. The workout's own statistics (`statistics(for:)`, iOS 16+): the
+        //    total its recording app saved with it. Many workouts (third-party
+        //    apps, older watchOS, a large share of walks) carry a distance
+        //    total there but no distance samples linked to the workout, so
+        //    the sample queries below found nothing for them. This is also
+        //    what the Apple Health XML export reports as the workout's
+        //    distance.
+        let statisticsKm = Dictionary(uniqueKeysWithValues: WorkoutDistance.allTypes.compactMap { id in
+            w.statistics(for: HKQuantityType(id))?.sumQuantity().map { (id, $0.doubleValue(for: .meterUnit(with: .kilo))) }
+        })
+        if let km = WorkoutDistance.fromStatistics(activity: w.workoutActivityType, statisticsKm: statisticsKm) {
+            return WorkoutItem.Quantity(qty: km, units: "km")
         }
-        guard let type else { return nil }
+        // Then the distance type that matches the activity. For activities
+        // that don't track distance (yoga, strength training) there is none.
+        guard let id = WorkoutDistance.matchingType(for: w.workoutActivityType) else { return nil }
+        let type = HKQuantityType(id)
         // Two-stage query identical in shape to stepCountSamples below:
         //
-        //   1. Workout-scoped via predicateForObjects(from:) — catches
+        //   2. Workout-scoped via predicateForObjects(from:) — catches
         //      samples that Apple linked to the workout (typical for
         //      Watch-recorded walks).
-        //   2. Source-filtered time-overlap on the workout's source,
+        //   3. Source-filtered time-overlap on the workout's source,
         //      with manual apportionment for partial-overlap samples.
         //      Catches CMPedometer distance for passive iPhone walks.
         //

@@ -393,8 +393,16 @@ actor HealthKitManager: HealthDataFetching {
         }
         types.insert(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!)
         types.insert(HKObjectType.workoutType())
+        // Read-only for workout distance totals (`statistics(for:)` needs
+        // read access to the type); never uploaded as metric keys.
+        for id in workoutDistanceReadTypes { types.insert(HKQuantityType(id)) }
         return types
     }
+
+    /// Every workout distance type: those with a metric key are already read
+    /// above; the rest (snow sports, wheelchair, rowing, paddle sports,
+    /// skating, cross-country skiing) are read only for workout distance.
+    nonisolated static var workoutDistanceReadTypes: [HKQuantityTypeIdentifier] { WorkoutDistance.allTypes }
 
     // MARK: - Authorization
 
@@ -459,9 +467,67 @@ actor HealthKitManager: HealthDataFetching {
                                candidateBundles: nil, options: .history(timeZone))
     }
 
+    /// A history metrics piece split by metric: the same reads, limited to
+    /// the definitions behind `keys` (a definition stays when its cycle
+    /// start key is asked for).
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, keys: Set<String>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload {
+        try await fetchMetrics(groups: groups.subtracting([.sleep]), since: since, until: until,
+                               candidateBundles: nil, options: .history(timeZone), keys: keys)
+    }
+
+    /// Debug census for the export manifest: sleep samples per source
+    /// bundle, year and value, so an export shows which sources HealthKit
+    /// returns (and with which values) before any session building.
+    func sleepSourceCensus(since: Date, until: Date, timeZone: TimeZone) async throws -> [String: [String: [String: Int]]] {
+        let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
+        let pred = HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
+        let rows: [SleepCensusRow] = try await runQuery { completion in
+            HKSampleQuery(sampleType: sleepType, predicate: pred, limit: HKObjectQueryNoLimit,
+                          sortDescriptors: nil) { _, raw, err in
+                if let err { completion(.failure(err)); return }
+                completion(.success(((raw as? [HKCategorySample]) ?? []).map {
+                    SleepCensusRow(bundle: $0.sourceRevision.source.bundleIdentifier, start: $0.startDate, value: $0.value)
+                }))
+            }
+        }
+        return Self.sleepCensus(rows, timeZone: timeZone)
+    }
+
+    nonisolated struct SleepCensusRow: Sendable {
+        let bundle: String
+        let start: Date
+        let value: Int
+    }
+
+    nonisolated static func sleepCensus(_ rows: [SleepCensusRow], timeZone: TimeZone) -> [String: [String: [String: Int]]] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        var census: [String: [String: [String: Int]]] = [:]
+        for row in rows {
+            let year = String(calendar.component(.year, from: row.start))
+            census[row.bundle, default: [:]][year, default: [:]][sleepValueName(row.value), default: 0] += 1
+        }
+        return census
+    }
+
+    nonisolated static func sleepValueName(_ raw: Int) -> String {
+        switch HKCategoryValueSleepAnalysis(rawValue: raw) {
+        case .inBed: "inBed"
+        case .asleepUnspecified: "asleepUnspecified"
+        case .awake: "awake"
+        case .asleepCore: "asleepCore"
+        case .asleepDeep: "asleepDeep"
+        case .asleepREM: "asleepREM"
+        case .none, .some: "value\(raw)"
+        }
+    }
+
     private func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?,
                               candidateBundles: Set<String>?,
-                              options: HealthReadOptions = .regular) async throws -> HealthPayload {
+                              options: HealthReadOptions = .regular,
+                              keys: Set<String>? = nil) async throws -> HealthPayload {
+        func wanted(_ defs: [MetricDef]) -> [MetricDef] { keys.map { k in defs.filter { k.contains($0.name) } } ?? defs }
         var metrics: [MetricData] = []
         var sleepCandidateCapture: SleepCandidateCapture?
         var nightSleepCoverage: [NightSleepCoverage] = []
@@ -469,14 +535,14 @@ actor HealthKitManager: HealthDataFetching {
         var completedSleepEpisodes: [CompletedSleepEpisode] = []
 
         if groups.contains(.vitals) {
-            metrics += try await fetchAVGMetrics(definitions: Self.vitalsMetrics, since: since, until: until, options: options)
+            metrics += try await fetchAVGMetrics(definitions: wanted(Self.vitalsMetrics), since: since, until: until, options: options)
         }
         if groups.contains(.activity) {
             metrics += try await fetchAVGMetrics(
-                definitions: Self.gaitMetrics + Self.runningMetrics + Self.cyclingMetrics + Self.effortMetrics,
+                definitions: wanted(Self.gaitMetrics + Self.runningMetrics + Self.cyclingMetrics + Self.effortMetrics),
                 since: since, until: until, options: options
             )
-            metrics += try await fetchSUMMetrics(definitions: Self.sumMetrics, since: since, until: until, options: options)
+            metrics += try await fetchSUMMetrics(definitions: wanted(Self.sumMetrics), since: since, until: until, options: options)
         }
         if groups.contains(.sleep) {
             let sleep = try await fetchSleep(since: since, until: until, candidateBundles: candidateBundles)
@@ -488,11 +554,17 @@ actor HealthKitManager: HealthDataFetching {
         }
         if groups.contains(.other) {
             metrics += try await fetchAVGMetrics(
-                definitions: Self.bodyMetrics + Self.cardioMetrics + Self.environmentMetrics + Self.dietaryMetrics,
+                definitions: wanted(Self.bodyMetrics + Self.cardioMetrics + Self.environmentMetrics + Self.dietaryMetrics),
                 since: since, until: until, options: options
             )
-            metrics += try await fetchCategoryEvents(definitions: Self.categoryEvents, since: since, until: until, options: options)
-            metrics += try await fetchStateOfMind(definitions: HealthKitIngress.stateOfMind, since: since, until: until, options: options)
+            let events = keys.map { k in
+                Self.categoryEvents.filter { k.contains($0.name) || ($0.cycleStart.map { k.contains($0.name) } ?? false) }
+            } ?? Self.categoryEvents
+            metrics += try await fetchCategoryEvents(definitions: events, since: since, until: until, options: options)
+            let moods = keys.map { k in HealthKitIngress.stateOfMind.filter { k.contains($0.name) } } ?? HealthKitIngress.stateOfMind
+            if !moods.isEmpty {
+                metrics += try await fetchStateOfMind(definitions: moods, since: since, until: until, options: options)
+            }
         }
         return HealthPayload(
             metrics: metrics.filter { !$0.data.isEmpty },

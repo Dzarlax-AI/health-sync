@@ -80,6 +80,11 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     var requiresAuthorization = false
     var authorizationRequests = 0
     func requestAuthorization() async throws { authorizationRequests += 1 }
+    /// The sleep census of the export manifest.
+    var sleepCensus: [String: [String: [String: Int]]] = [:]
+    func sleepSourceCensus(since: Date, until: Date, timeZone: TimeZone) async throws -> [String: [String: [String: Int]]] {
+        sleepCensus
+    }
     /// Whether HealthKit would still show its prompt (`authorizationRequestNeeded`).
     var authorizationNeeded = false
     func authorizationRequestNeeded() async -> Bool { authorizationNeeded }

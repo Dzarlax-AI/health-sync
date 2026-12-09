@@ -23,16 +23,82 @@ struct WorkoutSyncTests {
     }
 
     @Test func cyclingIndoorVsOutdoor() {
-        #expect(workoutDisplayName(.cycling, isIndoor: false) == "Outdoor Cycle")
-        #expect(workoutDisplayName(.cycling, isIndoor: true)  == "Indoor Cycle")
+        #expect(workoutDisplayName(.cycling, isIndoor: false) == "Outdoor Cycling")
+        #expect(workoutDisplayName(.cycling, isIndoor: true)  == "Indoor Cycling")
     }
 
-    @Test func swimmingPoolVsOpenWater() {
-        // isIndoor=true on a swim is the pool-swim convention; HAE used
-        // the same. Server stores `is_indoor` separately so the
-        // distinction survives even if the display name is later changed.
-        #expect(workoutDisplayName(.swimming, isIndoor: true)  == "Pool Swim")
-        #expect(workoutDisplayName(.swimming, isIndoor: false) == "Open Water Swim")
+    @Test func swimmingUsesTheServerName() {
+        // The XML importer and the Health Auto Export rows both store
+        // "Swimming"; pool vs open water stays in `is_indoor`.
+        #expect(workoutDisplayName(.swimming, isIndoor: true)  == "Swimming")
+        #expect(workoutDisplayName(.swimming, isIndoor: false) == "Swimming")
+    }
+
+    /// Names the server's XML importer gives explicitly
+    /// (`internal/applehealth/parse.go::workoutName`); the app used to send
+    /// "Workout" for these.
+    @Test func serverNamedActivities() {
+        #expect(workoutDisplayName(.downhillSkiing, isIndoor: false) == "Downhill Skiing")
+        #expect(workoutDisplayName(.equestrianSports, isIndoor: false) == "Equestrian Sports")
+        #expect(workoutDisplayName(.underwaterDiving, isIndoor: false) == "Underwater Diving")
+        #expect(workoutDisplayName(.crossTraining, isIndoor: false) == "Cross Training")
+    }
+
+    // MARK: - Distance from the workout's statistics
+
+    @Test func distanceComesFromTheMatchingStatistic() {
+        let km = WorkoutDistance.fromStatistics(activity: .walking,
+                                                statisticsKm: [.distanceWalkingRunning: 3.2, .distanceCycling: 9])
+        #expect(km == 3.2)
+        #expect(WorkoutDistance.fromStatistics(activity: .cycling, statisticsKm: [.distanceCycling: 21.5]) == 21.5)
+        #expect(WorkoutDistance.fromStatistics(activity: .swimming, statisticsKm: [.distanceSwimming: 1.25]) == 1.25)
+        #expect(WorkoutDistance.fromStatistics(activity: .running, statisticsKm: [.distanceWalkingRunning: 5]) == 5)
+    }
+
+    @Test func distanceFallsBackToAnotherDistanceStatistic() {
+        // An "Other" or mismatched workout saved with a walking distance.
+        #expect(WorkoutDistance.fromStatistics(activity: .other, statisticsKm: [.distanceWalkingRunning: 2]) == 2)
+        #expect(WorkoutDistance.fromStatistics(activity: .cycling, statisticsKm: [.distanceWalkingRunning: 4]) == 4)
+    }
+
+    @Test func emptyOrInvalidStatisticsGiveNoDistance() {
+        #expect(WorkoutDistance.fromStatistics(activity: .walking, statisticsKm: [:]) == nil)
+        #expect(WorkoutDistance.fromStatistics(activity: .walking, statisticsKm: [.distanceWalkingRunning: 0]) == nil)
+        #expect(WorkoutDistance.fromStatistics(activity: .yoga, statisticsKm: [.distanceCycling: .nan]) == nil)
+        // A zero matching total does not hide a real other total.
+        #expect(WorkoutDistance.fromStatistics(activity: .walking,
+                                               statisticsKm: [.distanceWalkingRunning: 0, .distanceSwimming: 0.8]) == 0.8)
+    }
+
+    /// Every distance type a workout total can come from is in the read
+    /// authorization, but only walking/running, cycling and swimming are
+    /// uploaded as metrics (they have server catalog keys).
+    @Test func workoutDistanceTypesAreReadButNotUploadedAsMetrics() {
+        let read = Set(HealthKitManager.allReadTypes.map(\.identifier))
+        for id in WorkoutDistance.allTypes { #expect(read.contains(id.rawValue), "\(id.rawValue)") }
+        for id: HKQuantityTypeIdentifier in [.distanceDownhillSnowSports, .distanceWheelchair, .distanceRowing,
+                                             .distancePaddleSports, .distanceSkatingSports, .distanceCrossCountrySkiing] {
+            #expect(WorkoutDistance.allTypes.contains(id))
+        }
+        let uploaded = Set((HealthKitManager.avgMetrics + HealthKitManager.sumMetrics).map(\.identifier))
+        #expect(uploaded.intersection(WorkoutDistance.allTypes) == [.distanceWalkingRunning, .distanceCycling, .distanceSwimming])
+        let all: Set<MetricGroup> = Set(MetricGroup.allCases)
+        let keys = HealthKitManager.readKeys(for: all)
+        #expect(!keys.contains { $0.contains("snow") || $0.contains("rowing") || $0.contains("wheelchair") })
+    }
+
+    @Test func matchingDistanceTypes() {
+        #expect(WorkoutDistance.matchingType(for: .walking) == .distanceWalkingRunning)
+        #expect(WorkoutDistance.matchingType(for: .hiking) == .distanceWalkingRunning)
+        #expect(WorkoutDistance.matchingType(for: .cycling) == .distanceCycling)
+        #expect(WorkoutDistance.matchingType(for: .swimming) == .distanceSwimming)
+        #expect(WorkoutDistance.matchingType(for: .downhillSkiing) == .distanceDownhillSnowSports)
+        #expect(WorkoutDistance.matchingType(for: .yoga) == nil)
+        // Every matching type is one the statistics lookup reads.
+        for activity: HKWorkoutActivityType in [.walking, .cycling, .swimming, .downhillSkiing, .rowing,
+                                                .paddleSports, .skatingSports, .crossCountrySkiing, .handCycling] {
+            if let id = WorkoutDistance.matchingType(for: activity) { #expect(WorkoutDistance.allTypes.contains(id)) }
+        }
     }
 
     @Test func strengthTrainingNames() {

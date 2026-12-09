@@ -161,10 +161,21 @@ struct HistoryExportManifest: Codable, Equatable {
     var plannedChunks: Int
     var requests: Counts
     var createdAt: String
+    /// The `X-Sync-Session-Total` the last request carries: the distinct
+    /// `/health` chunk numbers written (workouts are not part of the session).
+    var sessionTotal: Int? = nil
+    /// Chunks split before writing because they were over the size target.
+    var splits: Int? = nil
+    /// Pieces too large to send at their smallest size (never written).
+    var tooLarge: [String]? = nil
+    /// Debug: sleep samples in the export window per source bundle, year and
+    /// sleep value, read before any session building.
+    var sleepSources: [String: [String: [String: Int]]]? = nil
 
     enum CodingKeys: String, CodingKey {
         case appVersion = "app_version", build, timeZone = "time_zone", depth
         case plannedChunks = "planned_chunks", requests, createdAt = "created_at"
+        case sessionTotal = "session_total", splits, tooLarge = "too_large", sleepSources = "sleep_sources"
     }
 
     func encoded() throws -> Data {

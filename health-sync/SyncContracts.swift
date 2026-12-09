@@ -153,6 +153,13 @@ protocol HealthDataFetching: Sendable {
     /// `[since, until)`, hourly buckets by hour start, in the job's time zone.
     func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
                              timeZone: TimeZone) async throws -> HealthPayload
+    /// A history metrics piece split by metric: reads only the types behind
+    /// `keys` (the caller still restricts the result to `keys`).
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, keys: Set<String>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload
+    /// Debug census for the export manifest: sleep samples in `[since, until)`
+    /// per source bundle, year (`yyyy` in `timeZone`) and sleep value name.
+    func sleepSourceCensus(since: Date, until: Date, timeZone: TimeZone) async throws -> [String: [String: [String: Int]]]
     /// One history workouts chunk: workouts owned by start instant.
     func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem]
     /// The earliest stored sample of every type a history run of this scope
@@ -171,6 +178,15 @@ extension HealthDataFetching {
     func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
                              timeZone: TimeZone) async throws -> HealthPayload {
         try await fetchMetrics(groups: groups, since: since, until: until)
+    }
+
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, keys: Set<String>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload {
+        try await fetchHistoryMetrics(groups: groups, since: since, until: until, timeZone: timeZone)
+    }
+
+    func sleepSourceCensus(since: Date, until: Date, timeZone: TimeZone) async throws -> [String: [String: [String: Int]]] {
+        [:]
     }
 
     func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
