@@ -54,6 +54,9 @@ final class SyncEngine {
     private var transientPersistenceFailure: SyncFailure?
     /// True while the deep history runner owns a task.
     private(set) var isUploadingHistory = false
+    /// True from a Start until its run owns the history task (covers the
+    /// "All time" discovery), so a second Start cannot replace the job.
+    private(set) var isStartingHistory = false
     /// Why the history runner last paused on its own (network, server).
     private(set) var historyFailure: SyncFailure?
     private var historyTask: Task<Void, Never>?
@@ -1150,26 +1153,35 @@ extension SyncEngine {
     /// Plans a new deep history run and starts it in the foreground.
     func startHistoryUpload(depth: HistoryDepth) async {
         if productionComposition && SyncRuntime.isTestMode { return }
-        guard historyTask == nil, let config = try? configuration.snapshot() else { return }
+        // Reserve ownership synchronously, before the first suspension.
+        guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot() else { return }
+        isStartingHistory = true
         let job: HistoryJobState
         do {
             job = try await makeHistoryJob(depth: depth, config: config)
         } catch {
             // A failed discovery must not start a shorter run silently.
+            isStartingHistory = false
             historyFailure = failure(error)
             return
         }
-        guard isCurrent(config), var current = historyState(config) else { return }
+        guard isCurrent(config), var current = historyState(config) else { isStartingHistory = false; return }
         historyInFlight.delete()
         current.historyJob = job
         historyFailure = nil
-        guard save(current, config) else { return }
-        await resumeHistoryUpload()
+        guard save(current, config) else { isStartingHistory = false; return }
+        await resumeHistoryUpload(owningStart: true)
     }
 
     /// Continues a paused or interrupted run from its saved queue.
-    func resumeHistoryUpload() async {
+    func resumeHistoryUpload() async { await resumeHistoryUpload(owningStart: false) }
+
+    /// `owningStart`: called by the Start that holds the reservation, which
+    /// is released once this run owns the history task.
+    private func resumeHistoryUpload(owningStart: Bool) async {
+        defer { if owningStart { isStartingHistory = false } }
         if productionComposition && SyncRuntime.isTestMode { return }
+        guard owningStart || !isStartingHistory else { return }
         guard historyTask == nil, let config = try? configuration.snapshot(),
               var current = historyState(config), var job = current.historyJob, !job.isFinished else { return }
         if job.status != .running {
@@ -1184,6 +1196,7 @@ extension SyncEngine {
             await self.runHistory(config)
         }
         historyTask = task
+        if owningStart { isStartingHistory = false }
         await task.value
         historyTask = nil
         isUploadingHistory = false
@@ -1306,16 +1319,18 @@ extension SyncEngine {
             case .unsupported:
                 updated.status = .serverUnsupported
                 current.historyJob = updated
-                _ = save(current, config)
+                if save(current, config) { discardSentRequest(job: job, head: head) }
                 return
             case .accepted(let points, let notStored):
                 HistoryPlanner.advance(&updated, .accepted(points: points, notStored: notStored), calendar: calendar)
             case .tooLarge:
                 HistoryPlanner.advance(&updated, .tooLarge, calendar: calendar)
             }
-            if updated.isFinished { historyInFlight.delete() }
             current.historyJob = updated
+            // Checkpoint first, then drop the replay file. If the checkpoint
+            // fails, the file stays and the next resume resends its bytes.
             guard save(current, config) else { return }
+            discardSentRequest(job: job, head: head)
         }
         setHistoryStatus(.paused, onlyIf: .running)
     }
@@ -1360,12 +1375,10 @@ extension SyncEngine {
             if Task.isCancelled { return .failed(cancelledFailure) }
             if chunk.isWorkouts {
                 _ = try await wire.sendPreparedWorkouts(inFlight.request, expected: inFlight.count, configuration: config)
-                historyInFlight.delete()
                 guard isCurrent(config) else { return .stale }
                 return .accepted(inFlight.count, notStored: [])
             }
             let receipt = try await wire.sendPreparedMetrics(inFlight.request, configuration: config)
-            historyInFlight.delete()
             guard isCurrent(config) else { return .stale }
             // An old server stores the chunk as a regular sync; stop instead
             // of sending the rest without the history marker.
@@ -1375,11 +1388,9 @@ extension SyncEngine {
             } ?? []
             return .accepted(inFlight.count, notStored: notStored)
         } catch {
-            // 413: the saved bytes can never be accepted; the pieces are new reads.
-            if Self.isPayloadTooLarge(error) {
-                historyInFlight.delete()
-                return .tooLarge
-            }
+            // 413: the saved bytes can never be accepted; the pieces are new
+            // reads. The file is dropped once the split queue is saved.
+            if Self.isPayloadTooLarge(error) { return .tooLarge }
             return .failed(failure(error))
         }
     }
@@ -1400,6 +1411,12 @@ extension SyncEngine {
         } catch {
             return Self.isPayloadTooLarge(error) ? .tooLarge : .failed(failure(error))
         }
+    }
+
+    /// Drops the replay file of a chunk whose result is now checkpointed.
+    private func discardSentRequest(job: HistoryJobState, head: HistoryChunk) {
+        guard let saved = historyInFlight.load(), saved.jobID == job.id, saved.chunk == head else { return }
+        historyInFlight.delete()
     }
 
     /// Drops a saved in-flight request that no longer belongs to the current

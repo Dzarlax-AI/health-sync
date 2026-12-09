@@ -46,6 +46,7 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     var earliestSample: Date?
     var earliestError: Error?
     var earliestScopes: [HistoryScope] = []
+    var onEarliest: (() async -> Void)?
     /// The time zone of every history read, in call order.
     var historyTimeZones: [String] = []
     struct HistoryMetricsFetch { let groups: Set<MetricGroup>; let since: Date; let until: Date }
@@ -70,6 +71,7 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     }
     func earliestSampleDate(scope: HistoryScope) async throws -> Date? {
         earliestScopes.append(scope)
+        if let onEarliest { await onEarliest() }
         if let earliestError { throw earliestError }
         return earliestSample
     }

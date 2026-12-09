@@ -63,7 +63,8 @@ struct HistoryUploadView: View {
             Button("Start upload", systemImage: "icloud.and.arrow.up", action: start)
                 .frame(maxWidth: .infinity)
                 .buttonStyle(DSPrimaryButtonStyle())
-                .disabled(engine.isSyncing || engine.isUploadingHistory || engine.status == .notConfigured)
+                .disabled(engine.isSyncing || engine.isUploadingHistory || engine.isStartingHistory
+                           || engine.status == .notConfigured)
                 .accessibilityIdentifier("history-start")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

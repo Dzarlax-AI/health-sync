@@ -520,9 +520,19 @@ final class HistoryInFlightFileStore: HistoryInFlightStoring {
                                       count: meta.count)
     }
 
+    /// Creates the directory and excludes it from backup before any body is
+    /// written (like SleepCandidateJournal): the bytes are device-local.
+    func prepareDirectory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+    }
+
     func save(_ value: HistoryInFlightRequest) throws {
         delete()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepareDirectory()
         try value.request.body.write(to: bodyURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         let meta = Meta(fingerprint: value.fingerprint, jobID: value.jobID, chunk: value.chunk,
                         method: value.request.method, path: value.request.path,

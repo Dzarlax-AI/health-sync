@@ -750,6 +750,9 @@ extension HistoryJobTests {
         #expect(loaded.request.body == body)
         #expect(loaded.request.headers == ["X-Sync-Chunk": "1"])
         #expect(loaded.chunk == chunk && loaded.count == 3)
+        // Codex r2 #1: the replay directory is excluded from backup.
+        let flags = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(flags.isExcludedFromBackup == true)
         let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         for file in files {
             let text = String(decoding: try Data(contentsOf: directory.appendingPathComponent(file)), as: UTF8.self)
@@ -872,5 +875,96 @@ extension HistoryJobTests {
         }
         #expect(endless.start == since.addingTimeInterval(-HealthKitManager.historySleepReadCap))
         #expect(endless.end == until.addingTimeInterval(HealthKitManager.historySleepReadCap))
+    }
+}
+
+/// Holds callers until opened.
+private actor TestGate {
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func open() { opened = true; waiters.forEach { $0.resume() }; waiters.removeAll() }
+}
+
+extension HistoryJobTests {
+    /// Codex r2 #2: the replay file outlives a failed checkpoint after an
+    /// ACK, so the resume resends the exact bytes although HealthKit changed.
+    @Test func failedCheckpointAfterAckResendsTheSavedBytes() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 40, scope: sleepOnly)
+        var revision = 0
+        health.historySleep = { _, _, owned in
+            HealthPayload(metrics: self.sleepPayload(owned).data.metrics + [
+                .init(name: "sleep_marker", units: "count", data: [.qty(date: "\(owned.lowerBound) 00:00:00 +0100",
+                                                                         value: Double(revision), source: "Watch")])])
+        }
+        var armed = true
+        transport.onMetricUpload = { if armed { armed = false; state.failNextSave = true } }
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let saved = try #require(engine.historyInFlight.load()) // kept: the checkpoint failed
+        #expect(state.value.historyJob?.queue.first == saved.chunk)
+        state.failNextSave = false
+        revision = 1
+        engine.refreshConfiguration()
+        await engine.resumeHistoryUpload()
+        #expect(transport.sentBodies.count == 3)
+        #expect(transport.sentBodies[0] == transport.sentBodies[1])
+        #expect(health.historySleepFetches.count == 2) // chunk 1 once, chunk 2 once
+        #expect(engine.historyInFlight.load() == nil)
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// Codex r2 #2: a replay file whose chunk is already checkpointed is
+    /// dropped, never resent.
+    @Test func replayFileOfACheckpointedChunkIsNotResent() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 40, scope: sleepOnly)
+        transport.metricErrorsByUpload = [2: .network]
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let second = try #require(engine.historyInFlight.load())
+        let job = try #require(state.value.historyJob)
+        // Simulate a crash between the chunk-1 checkpoint and its file delete.
+        let firstChunk = HistoryPlanner.plan(start: job.start, end: job.end, scope: sleepOnly, calendar: calendar)[0]
+        var stale = second
+        stale.chunk = firstChunk
+        stale.request = ExportedSyncRequest(method: second.request.method, path: second.request.path,
+                                            headers: second.request.headers, body: Data("stale".utf8))
+        try engine.historyInFlight.save(stale)
+        await engine.resumeHistoryUpload()
+        #expect(!transport.sentBodies.contains(Data("stale".utf8)))
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// Codex r2 #3: a second Start during discovery is rejected; one job,
+    /// and the first job's replay file is untouched.
+    @Test func concurrentStartsProduceExactlyOneJob() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        health.earliestSample = calendar.date(byAdding: .day, value: -40, to: now)!
+        transport.metricErrorsByUpload = [1: .network] // the first job keeps a replay file
+        let gate = TestGate()
+        health.onEarliest = { await gate.wait() }
+        let engine = try makeEngine(state, health, transport)
+        let first = Task { await engine.startHistoryUpload(depth: .all) }
+        while health.earliestScopes.isEmpty { await Task.yield() }
+        #expect(engine.isStartingHistory)
+        let second = Task { await engine.startHistoryUpload(depth: .all) }
+        for _ in 0..<20 { await Task.yield() } // the second Start runs while discovery is held
+        await gate.open()
+        await first.value
+        await second.value
+        #expect(health.earliestScopes.count == 1)
+        let job = try #require(state.value.historyJob)
+        let replay = try #require(engine.historyInFlight.load())
+        #expect(replay.jobID == job.id)
+        #expect((engine.historyInFlight as? InMemoryHistoryInFlightStore)?.saveCount == 1)
+        #expect(!engine.isStartingHistory)
+        // A Start after the first one finished starting is allowed again.
+        #expect(job.status == .paused)
     }
 }
