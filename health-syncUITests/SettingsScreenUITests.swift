@@ -77,7 +77,7 @@ final class SettingsScreenUITests: XCTestCase {
         let row = app.buttons["settings-upload-history"]
         scrollToElement(row, in: app)
         row.tap()
-        XCTAssertTrue(app.navigationBars["Upload history"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Upload data again"].waitForExistence(timeout: 5))
         app.terminate()
     }
 

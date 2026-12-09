@@ -319,14 +319,14 @@ struct SettingsView: View {
             // a divider above so it reads as an action, not floating text.
             Divider()
             NavigationLink(destination: SyncStatusView(onConfigure: openAccountFromStatus)) {
-                uploadLinkRow(systemImage: "clock.arrow.circlepath", title: "Recent activity & re-sync")
+                uploadLinkRow(systemImage: "clock.arrow.circlepath", title: "Sync log")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("sync-status-details")
 
             Divider()
             NavigationLink(value: SettingsRoute.uploadHistory) {
-                uploadLinkRow(systemImage: "calendar.badge.clock", title: "Upload history")
+                uploadLinkRow(systemImage: "icloud.and.arrow.up", title: "Upload data again")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settings-upload-history")

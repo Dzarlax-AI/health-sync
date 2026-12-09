@@ -2941,28 +2941,6 @@
         }
       }
     },
-    "Data & sync": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data & sync"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Данные и синхронизация"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podaci i sinhronizacija"
-          }
-        }
-      }
-    },
     "Data sync": {
       "localizations": {
         "en": {
@@ -3003,28 +2981,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Datum"
-          }
-        }
-      }
-    },
-    "Date range": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Date range"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Диапазон дат"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opseg datuma"
           }
         }
       }
@@ -3627,24 +3583,24 @@
         }
       }
     },
-    "History & re-sync": {
+    "Recent activity": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "History & re-sync"
+            "value": "Recent activity"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "История и повторная синхронизация"
+            "value": "Недавняя активность"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Istorija i ponovna sinhronizacija"
+            "value": "Nedavna aktivnost"
           }
         }
       }
@@ -4913,72 +4869,6 @@
         }
       }
     },
-    "Re-reads Health data for this range and retries any incomplete channel delivery.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Re-reads Health data for this range and retries any incomplete channel delivery."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повторно читает данные «Здоровья» за этот период и повторяет незавершённую отправку каналов."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovo čita Health podatke za ovaj period i ponavlja slanje nedovršenih kanala."
-          }
-        }
-      }
-    },
-    "Re-sync": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Re-sync"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повторная синхронизация"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovna sinhronizacija"
-          }
-        }
-      }
-    },
-    "Re-sync a date range…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Re-sync a date range…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Повторить синхронизацию за период…"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovo sinhronizuj period…"
-          }
-        }
-      }
-    },
     "Readiness": {
       "localizations": {
         "en": {
@@ -5093,24 +4983,24 @@
         }
       }
     },
-    "Recent activity & re-sync": {
+    "Sync log": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recent activity & re-sync"
+            "value": "Sync log"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "История и ре-синк"
+            "value": "Журнал синхронизации"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Istorija i ponovna sinhronizacija"
+            "value": "Dnevnik sinhronizacije"
           }
         }
       }
@@ -5724,28 +5614,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Faza"
-          }
-        }
-      }
-    },
-    "Start re-sync": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start re-sync"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Начать пере-синк"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pokreni ponovnu sinhronizaciju"
           }
         }
       }
@@ -12369,24 +12237,24 @@
         }
       }
     },
-    "Upload history": {
+    "Upload data again": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upload history"
+            "value": "Upload data again"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Загрузить историю"
+            "value": "Загрузить данные заново"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pošalji istoriju"
+            "value": "Ponovo pošalji podatke"
           }
         }
       }
@@ -12453,72 +12321,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Već poslati delovi ostaju na serveru. Slanje možete kasnije pokrenuti ponovo."
-          }
-        }
-      }
-    },
-    "Older nights for your scores": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Older nights for your scores"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Прошлые ночи для ваших оценок"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ranije noći za vaše ocene"
-          }
-        }
-      }
-    },
-    "Sends older sleep nights and steps from Apple Health so the server can score past days. Workouts and other metrics are not included. Keep the app open: the upload pauses in the background.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sends older sleep nights and steps from Apple Health so the server can score past days. Workouts and other metrics are not included. Keep the app open: the upload pauses in the background."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отправляет прошлые ночи сна и шаги из Apple Health, чтобы сервер мог оценить прошедшие дни. Тренировки и другие метрики не отправляются. Не закрывайте приложение: в фоне загрузка встаёт на паузу."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Šalje ranije noći sna i korake iz aplikacije Apple Health kako bi server mogao da oceni protekle dane. Treninzi i druge metrike se ne šalju. Držite aplikaciju otvorenom: u pozadini se slanje pauzira."
-          }
-        }
-      }
-    },
-    "Depth": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Depth"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Глубина"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Period"
           }
         }
       }
@@ -13223,6 +13025,248 @@
           "stringUnit": {
             "state": "translated",
             "value": "Obaveštenja o sinhronizaciji"
+          }
+        }
+      }
+    },
+    "Period": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Period"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Период"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Period"
+          }
+        }
+      }
+    },
+    "7 days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 days"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 дней"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 dana"
+          }
+        }
+      }
+    },
+    "30 days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 days"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 дней"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 dana"
+          }
+        }
+      }
+    },
+    "120 days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "120 days"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "120 дней"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "120 dana"
+          }
+        }
+      }
+    },
+    "All time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All time"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё время"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sve vreme"
+          }
+        }
+      }
+    },
+    "For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За период больше 120 дней загружаются только сон и шаги — остальное за старые даты уже есть на сервере"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za period duži od 120 dana šalju se samo san i koraci: sve ostalo za starije datume već je na serveru."
+          }
+        }
+      }
+    },
+    "Data uploaded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data uploaded"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные загружены"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podaci su poslati"
+          }
+        }
+      }
+    },
+    "The upload did not finish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The upload did not finish"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка не завершилась"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slanje nije završeno"
+          }
+        }
+      }
+    },
+    "A sync is already running. Try again when it finishes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A sync is already running. Try again when it finishes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизация уже идёт. Попробуйте снова, когда она закончится."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sinhronizacija je već u toku. Pokušajte ponovo kada se završi."
+          }
+        }
+      }
+    },
+    "See the sync log for details.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See the sync log for details."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробности — в журнале синхронизации."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detalji su u dnevniku sinhronizacije."
+          }
+        }
+      }
+    },
+    "Keep the app open: the upload pauses in the background.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the app open: the upload pauses in the background."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не закрывайте приложение: в фоне загрузка приостанавливается."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne zatvarajte aplikaciju: u pozadini se slanje pauzira."
           }
         }
       }

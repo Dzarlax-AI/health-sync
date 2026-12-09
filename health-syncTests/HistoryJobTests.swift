@@ -403,6 +403,12 @@ struct HistoryJobTests {
         #expect(transport.metricUploadCount == 1)
     }
 
+    @Test func uploadDepthUsesResyncUpTo120DaysAndHistoryBeyond() {
+        #expect(UploadDepth.allCases.map(\.resyncDays) == [7, 30, 120, nil, nil, nil])
+        #expect(UploadDepth.allCases.map(\.historyDepth) == [nil, nil, nil, .oneYear, .threeYears, .all])
+        #expect(UploadDepth.allCases.allSatisfy { ($0.resyncDays == nil) != ($0.historyDepth == nil) })
+    }
+
     @Test func minimalPackageKeepsOnlyCoveredNightsAndTheirDates() {
         let payload = HistorySleepPackage.minimal(sleepPayload("2026-01-05"..."2026-02-03"))
         #expect(payload.data.metrics.map(\.name) == ["night_sleep_total"])

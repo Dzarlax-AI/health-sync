@@ -1,6 +1,6 @@
 import Foundation
 
-/// Deep HealthKit history upload ("Upload history"), plan
+/// Deep HealthKit history upload (the "Upload data again" screen beyond 120 days), plan
 /// `2026-12-09-readiness-v5-night-reconstruction.md` §3.
 ///
 /// History mode sends only the minimal sleep package and the metrics in
@@ -30,6 +30,36 @@ enum HistoryDepth: String, Codable, CaseIterable, Sendable {
     case oneYear
     case threeYears
     case all
+}
+
+/// The single depth picker of "Upload data again". Up to the manual resync
+/// limit it re-reads everything through the regular resync path; beyond it
+/// it starts the deep history job (sleep and allowlisted metrics only).
+enum UploadDepth: String, CaseIterable, Sendable {
+    case days7, days30, days120, oneYear, threeYears, all
+
+    /// The longest window the regular manual resync covers.
+    static let resyncLimitDays = 120
+
+    /// Days for `SyncEngine.syncFullDays`, or nil for a history job.
+    var resyncDays: Int? {
+        switch self {
+        case .days7: 7
+        case .days30: 30
+        case .days120: Self.resyncLimitDays
+        case .oneYear, .threeYears, .all: nil
+        }
+    }
+
+    /// The history job depth, or nil for a regular resync.
+    var historyDepth: HistoryDepth? {
+        switch self {
+        case .oneYear: .oneYear
+        case .threeYears: .threeYears
+        case .all: .all
+        case .days7, .days30, .days120: nil
+        }
+    }
 }
 
 /// The saved descriptor of one history request. A retry, including a retry

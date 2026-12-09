@@ -1,23 +1,31 @@
 import SwiftUI
 
-/// "Upload history": a one-off, user-started upload of older HealthKit sleep
-/// (and the allowlisted metrics) in 30-day chunks. Runs only while the app is
-/// in the foreground; it pauses in the background and resumes on request.
+/// "Upload data again": the single user-started upload screen. Up to 120 days
+/// it runs the regular full resync (all metrics, sleep and workouts); longer
+/// periods start the deep history job, which sends only sleep and steps in
+/// 30-day chunks while the app is in the foreground.
 struct HistoryUploadView: View {
     private let engine = SyncEngine.shared
-    @State private var depth: HistoryDepth = .oneYear
+    @State private var depth: UploadDepth = .days7
     @State private var confirmCancel = false
+    @State private var isResyncing = false
+    @State private var resyncOutcome: SyncOutcome?
 
     private var job: HistoryJobState? { engine.historyJob }
 
     var body: some View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
-                explanationCard
                 if let job, !job.isFinished {
                     progressCard(job)
+                } else if isResyncing {
+                    resyncProgressCard
                 } else {
-                    if let job { resultCard(job) }
+                    if let resyncOutcome {
+                        resyncResultCard(resyncOutcome)
+                    } else if let job {
+                        resultCard(job)
+                    }
                     startCard
                 }
             }
@@ -25,7 +33,7 @@ struct HistoryUploadView: View {
         }
         .background(Color.dsHorizonBackground)
         .scrollEdgeEffectStyle(.hard, for: .top)
-        .navigationTitle("Upload history")
+        .navigationTitle("Upload data again")
         .navigationBarTitleDisplayMode(.inline)
         .task { engine.refreshConfiguration() }
         .confirmationDialog("Stop the history upload?", isPresented: $confirmCancel, titleVisibility: .visible) {
@@ -35,44 +43,99 @@ struct HistoryUploadView: View {
         }
     }
 
-    private var explanationCard: some View {
-        VStack(alignment: .leading, spacing: .dsSpacingSm) {
-            Label("Older nights for your scores", systemImage: "moon.zzz.fill")
-                .font(.dsSubhead)
-                .foregroundStyle(Color.dsHorizonText)
-            Text("Sends older sleep nights and steps from Apple Health so the server can score past days. Workouts and other metrics are not included. Keep the app open: the upload pauses in the background.")
+    private var startCard: some View {
+        VStack(alignment: .leading, spacing: .dsSpacing) {
+            Picker("Period", selection: $depth) {
+                Text("7 days").tag(UploadDepth.days7)
+                Text("30 days").tag(UploadDepth.days30)
+                Text("120 days").tag(UploadDepth.days120)
+                Text("1 year").tag(UploadDepth.oneYear)
+                Text("3 years").tag(UploadDepth.threeYears)
+                Text("All time").tag(UploadDepth.all)
+            }
+            .pickerStyle(.menu)
+            .tint(Color.dsHorizonAccent)
+            .accessibilityIdentifier("upload-depth")
+            Text("For periods longer than 120 days, only sleep and steps are uploaded: everything else for older dates is already on the server.")
                 .font(.dsBodySm)
                 .foregroundStyle(Color.dsHorizonTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Button("Start upload", systemImage: "icloud.and.arrow.up", action: start)
+                .frame(maxWidth: .infinity)
+                .buttonStyle(DSPrimaryButtonStyle())
+                .disabled(engine.isSyncing || engine.isUploadingHistory || engine.status == .notConfigured)
+                .accessibilityIdentifier("history-start")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
         .dsCard()
     }
 
-    private var startCard: some View {
-        VStack(alignment: .leading, spacing: .dsSpacing) {
-            Text("Depth")
-                .font(.dsCaption)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-            Picker("Depth", selection: $depth) {
-                Text("1 year").tag(HistoryDepth.oneYear)
-                Text("3 years").tag(HistoryDepth.threeYears)
-                Text("All available").tag(HistoryDepth.all)
+    private func start() {
+        resyncOutcome = nil
+        if let days = depth.resyncDays {
+            isResyncing = true
+            Task {
+                // The existing manual resync path, unchanged.
+                resyncOutcome = await engine.syncFullDays(daysBack: days)
+                isResyncing = false
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("history-depth")
-            Button("Start upload", systemImage: "icloud.and.arrow.up") {
-                Task { await engine.startHistoryUpload(depth: depth) }
-            }
-            .frame(maxWidth: .infinity)
-            .buttonStyle(DSPrimaryButtonStyle())
-            .disabled(engine.isUploadingHistory || engine.status == .notConfigured)
-            .accessibilityIdentifier("history-start")
+        } else if let historyDepth = depth.historyDepth {
+            Task { await engine.startHistoryUpload(depth: historyDepth) }
+        }
+    }
+
+    // MARK: Regular resync (up to 120 days)
+
+    private var resyncProgressCard: some View {
+        HStack(spacing: .dsSpacing) {
+            ProgressView()
+            Text("Uploading…")
+                .font(.dsHeading)
+                .foregroundStyle(Color.dsHorizonText)
+            Spacer(minLength: 0)
         }
         .padding(.dsSpacing)
         .dsCard()
+        .accessibilityIdentifier("resync-progress")
     }
+
+    private func resyncResultCard(_ outcome: SyncOutcome) -> some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            switch outcome {
+            case .accepted, .acceptedNoData:
+                Label("Data uploaded", systemImage: "checkmark.circle.fill")
+                    .font(.dsSubhead)
+                    .foregroundStyle(Color.dsGood)
+            case .partial(_, let failure), .deferred(let failure):
+                Label("The upload did not finish", systemImage: "exclamationmark.triangle.fill")
+                    .font(.dsSubhead)
+                    .foregroundStyle(Color.dsDangerText)
+                Text(verbatim: failure.localizedMessage)
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .alreadyRunning:
+                Label("A sync is already running. Try again when it finishes.", systemImage: "clock")
+                    .font(.dsSubhead)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .locked, .disabled, .cancelled:
+                Label("The upload did not finish", systemImage: "exclamationmark.triangle.fill")
+                    .font(.dsSubhead)
+                    .foregroundStyle(Color.dsDangerText)
+                Text("See the sync log for details.")
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.dsSpacing)
+        .dsCard()
+        .accessibilityIdentifier("resync-result")
+    }
+
+    // MARK: History job (more than 120 days)
 
     private func progressCard(_ job: HistoryJobState) -> some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
@@ -85,6 +148,10 @@ struct HistoryUploadView: View {
             if job.metricChunks > 0 {
                 progressRow(title: "Steps", done: job.finishedMetricChunks, total: job.metricChunks)
             }
+            Text("Keep the app open: the upload pauses in the background.")
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let failure = engine.historyFailure, !engine.isUploadingHistory {
                 Text(verbatim: failure.message)
                     .font(.dsCaption)
