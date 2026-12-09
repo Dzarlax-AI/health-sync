@@ -144,9 +144,20 @@ protocol HealthDataFetching: Sendable {
     /// Fetches only the named metrics, for the one-time history backfill.
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload
     func cancelActiveQueries() async
+    /// One deep-history sleep chunk: candidates off, no empty periods, only
+    /// the owned wake dates, read over the chunk extended by 36 hours.
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload
+    /// The earliest stored sample among these metrics (and sleep).
+    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date?
 }
 
 extension HealthDataFetching {
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+        HealthPayload(metrics: [])
+    }
+
+    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? { nil }
+
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
         HealthPayload(metrics: [])
     }
@@ -177,6 +188,12 @@ protocol SyncTransport: Sendable {
 struct SyncUploadSession: Sendable, Equatable {
     let id: String
     let total: Int
+    /// `X-Sync-Chunk`: the history chunk number. A repeated chunk (lost
+    /// acknowledgement, resume) keeps its number.
+    var chunk: Int? = nil
+    /// `X-Sync-Kind`; `"history"` marks deep-history uploads, which the
+    /// server records in `health_records.processing_kind`.
+    var kind: String? = nil
 }
 
 struct TransportReceipt: Sendable, Equatable {

@@ -26,6 +26,27 @@ nonisolated struct MetricDef: Sendable {
 }
 
 
+// MARK: - Sleep samples
+
+/// The fields of one `HKCategorySample` sleep sample that the sleep
+/// aggregation reads. Plain values keep `buildSleep` pure and testable.
+nonisolated struct SleepSampleRecord: Sendable, Equatable {
+    /// `HKObject.uuid.uuidString`; part of the night coverage generation.
+    let uuid: String
+    let source: String
+    let value: Int
+    let start: Date
+    let end: Date
+}
+
+/// Everything `buildSleep` derives from one read window.
+nonisolated struct SleepBuild: Sendable {
+    let metrics: [MetricData]
+    let nightSleepCoverage: [NightSleepCoverage]
+    let sleepPeriodCoverage: [SleepPeriodCoverage]
+    let completedSleepEpisodes: [CompletedSleepEpisode]
+}
+
 // MARK: - HealthKitManager
 
 actor HealthKitManager: HealthDataFetching {
@@ -511,6 +532,40 @@ actor HealthKitManager: HealthDataFetching {
     /// migration keeps this explicit protocol hook while individual query
     /// wrappers are upgraded below. Cancellation still prevents an old engine
     /// run from publishing after its owning background task expires.
+    /// One deep-history sleep chunk: no candidate journal, no empty periods,
+    /// and only the wake dates the chunk owns (§3.1 of the history plan).
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+        let sleep = try await fetchSleep(since: since, until: until, candidateBundles: nil,
+                                         emitEmptyPeriods: false, publishWakeDates: publishWakeDates)
+        return HealthPayload(
+            metrics: sleep.metrics.filter { !$0.data.isEmpty },
+            nightSleepCoverage: sleep.nightSleepCoverage,
+            sleepPeriodCoverage: sleep.sleepPeriodCoverage,
+            completedSleepEpisodes: sleep.completedSleepEpisodes
+        )
+    }
+
+    /// The start of the earliest stored sample among the given metric names
+    /// (and sleep, when asked). Used for the "all available" history depth.
+    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? {
+        var types: [HKSampleType] = (Self.avgMetrics + Self.sumMetrics)
+            .filter { metricKeys.contains($0.name) }
+            .map { HKQuantityType($0.identifier) }
+        if includeSleep { types.append(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!) }
+        var earliest: Date?
+        for type in types {
+            let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+            let first: Date? = try await runQuery { completion in
+                HKSampleQuery(sampleType: type, predicate: nil, limit: 1, sortDescriptors: [sort]) { _, raw, err in
+                    if let err { completion(.failure(err)); return }
+                    completion(.success(raw?.first?.startDate))
+                }
+            }
+            if let first { earliest = min(earliest ?? first, first) }
+        }
+        return earliest
+    }
+
     func cancelActiveQueries() async {
         let cancellations = activeQueries.values
         activeQueries.removeAll()
@@ -768,7 +823,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: - Sleep
 
-    private struct SleepFetch: Sendable {
+    nonisolated private struct SleepFetch: Sendable {
         let metrics: [MetricData]
         let nightSleepCoverage: [NightSleepCoverage]
         let sleepPeriodCoverage: [SleepPeriodCoverage]
@@ -776,9 +831,20 @@ actor HealthKitManager: HealthDataFetching {
         let candidateCapture: SleepCandidateCapture?
     }
 
-    private func fetchSleep(since: Date, until: Date? = nil,
-                            candidateBundles: Set<String>? = nil) async throws -> SleepFetch {
-        let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
+    /// Hours added on each side of a history chunk's read window. A session
+    /// that wakes on an owned date is always fully inside it, so a chunk's
+    /// published dates equal what one large read would produce (C11).
+    nonisolated static let historySleepReadMargin: TimeInterval = 36 * 3600
+
+    /// The HealthKit read window for sleep. Regular syncs look back at least
+    /// 7 days; a history chunk (`publishWakeDates` set) reads its own
+    /// interval extended by `historySleepReadMargin` on both sides.
+    nonisolated static func sleepReadWindow(since: Date, until: Date?, now: Date,
+                                            history: Bool) -> (start: Date, end: Date) {
+        if history {
+            let end = effectiveSleepQueryEnd(until: until.map { $0.addingTimeInterval(historySleepReadMargin) }, now: now)
+            return (since.addingTimeInterval(-historySleepReadMargin), end)
+        }
         // Always look back at least 7 days so any "live" sync (regular
         // foreground / background / HKObserverQuery wake) sees full sleep
         // sessions for recent nights, not just whatever sliver overlaps the
@@ -788,15 +854,22 @@ actor HealthKitManager: HealthDataFetching {
         // inflation guard before the next chunked re-sync can correct it.
         // Sleep is low-volume (~1–10 samples/day), the extra fetch is free.
         // For long re-sync windows we still honour `since`.
-        let now = Date()
         let sevenDaysAgo = now.addingTimeInterval(-7 * 24 * 3600)
         let twelveBefore = since.addingTimeInterval(-12 * 3600)
-        let sleepWindowStart = min(twelveBefore, sevenDaysAgo)
         // A full-resync may be asked for through today's nominal end-of-day.
         // HealthKit cannot have observed the future part of that interval, so
         // use the actual query time for both the predicate and attestation.
-        let queryEnd = Self.effectiveSleepQueryEnd(until: until, now: now)
-        let pred = HKQuery.predicateForSamples(withStart: sleepWindowStart, end: queryEnd)
+        return (min(twelveBefore, sevenDaysAgo), effectiveSleepQueryEnd(until: until, now: now))
+    }
+
+    private func fetchSleep(since: Date, until: Date? = nil,
+                            candidateBundles: Set<String>? = nil,
+                            emitEmptyPeriods: Bool = true,
+                            publishWakeDates: ClosedRange<String>? = nil) async throws -> SleepFetch {
+        let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
+        let window = Self.sleepReadWindow(since: since, until: until, now: Date(),
+                                          history: publishWakeDates != nil)
+        let pred = HKQuery.predicateForSamples(withStart: window.start, end: window.end)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
         let samples: [HKCategorySample] = try await runQuery { completion in
@@ -809,8 +882,33 @@ actor HealthKitManager: HealthDataFetching {
             }
         }
         let candidateCapture = candidateBundles.map {
-            Self.captureSleepCandidates(samples, from: sleepWindowStart, to: queryEnd, verifiedBundles: $0)
+            Self.captureSleepCandidates(samples, from: window.start, to: window.end, verifiedBundles: $0)
         }
+        let records = samples.map {
+            SleepSampleRecord(uuid: $0.uuid.uuidString, source: $0.sourceRevision.source.name,
+                              value: $0.value, start: $0.startDate, end: $0.endDate)
+        }
+        let build = Self.buildSleep(records: records, windowStart: window.start, queryEnd: window.end,
+                                    calendar: .current, emitEmptyPeriods: emitEmptyPeriods,
+                                    publishWakeDates: publishWakeDates)
+        return SleepFetch(metrics: build.metrics, nightSleepCoverage: build.nightSleepCoverage,
+                          sleepPeriodCoverage: build.sleepPeriodCoverage,
+                          completedSleepEpisodes: build.completedSleepEpisodes,
+                          candidateCapture: candidateCapture)
+    }
+
+    /// Pure sleep aggregation over the samples of one read window, so the
+    /// history contract (empty periods, wake-date ownership) is testable
+    /// without HealthKit. `samples` must be every sample that intersects
+    /// `[windowStart, queryEnd]`, in HealthKit start-date order.
+    /// - Parameters:
+    ///   - emitEmptyPeriods: false suppresses both empty-period paths.
+    ///   - publishWakeDates: when set, only these wake dates (`yyyy-MM-dd`)
+    ///     are emitted for every result type.
+    nonisolated static func buildSleep(records samples: [SleepSampleRecord], windowStart sleepWindowStart: Date,
+                                       queryEnd: Date, calendar: Calendar,
+                                       emitEmptyPeriods: Bool = true,
+                                       publishWakeDates: ClosedRange<String>? = nil) -> SleepBuild {
         struct NightKey: Hashable, Sendable { let source: String; let date: String }
         struct SleepInterval: Sendable {
             var start: Date
@@ -828,8 +926,13 @@ actor HealthKitManager: HealthDataFetching {
         // Plain tuple — avoids @MainActor contamination that affects SleepPhases when used in this file
         typealias Accum = (deep: Double, rem: Double, core: Double, awake: Double, total: Double)
 
+        func serverDate(_ date: Date) -> String { formatForServer(date, in: calendar.timeZone) }
+        // History chunks read an extended window but publish only the wake
+        // dates they own, so the union of chunks equals one large read.
+        func owns(_ wakeDate: String) -> Bool { publishWakeDates?.contains(String(wakeDate.prefix(10))) ?? true }
+
         var grouped: [NightKey: Accum] = [:]
-        let cal = Calendar.current
+        let cal = calendar
         let iso8601 = ISO8601DateFormatter()
         let periodWindows = Self.completeSleepPeriodWindows(
             queryStart: sleepWindowStart,
@@ -860,7 +963,11 @@ actor HealthKitManager: HealthDataFetching {
         // adapter actually read that noon-to-noon window and found no asleep
         // samples. It must be uploaded even though it creates no MetricData.
         guard !samples.isEmpty else {
-            let coverage = periodWindows.map { period in
+            // History mode never sends empty periods: a fresh empty
+            // attestation replaces a useful stored period and its episodes.
+            guard emitEmptyPeriods else { return SleepBuild(metrics: [], nightSleepCoverage: [],
+                                                            sleepPeriodCoverage: [], completedSleepEpisodes: []) }
+            let coverage = periodWindows.filter { owns($0.wakeDate) }.map { period in
                 SleepPeriodCoverage(
                     wakeDate: period.wakeDate,
                     sourceEpoch: "health-sync-ios-v1",
@@ -870,9 +977,9 @@ actor HealthKitManager: HealthDataFetching {
                     coveredIntervalEnd: iso8601.string(from: period.end)
                 )
             }
-            return SleepFetch(
+            return SleepBuild(
                 metrics: [], nightSleepCoverage: [],
-                sleepPeriodCoverage: coverage, completedSleepEpisodes: [], candidateCapture: candidateCapture
+                sleepPeriodCoverage: coverage, completedSleepEpisodes: []
             )
         }
 
@@ -888,33 +995,33 @@ actor HealthKitManager: HealthDataFetching {
         // ≤ 30 min. Inactivity longer than that = different session.
         let sessionGap: TimeInterval = 30 * 60
         let sortedBySource = samples.sorted {
-            if $0.sourceRevision.source.name == $1.sourceRevision.source.name {
-                return $0.startDate < $1.startDate
+            if $0.source == $1.source {
+                return $0.start < $1.start
             }
-            return $0.sourceRevision.source.name < $1.sourceRevision.source.name
+            return $0.source < $1.source
         }
 
         struct Session {
             let source: String
-            var samples: [HKCategorySample]
+            var samples: [SleepSampleRecord]
             var lastAsleepEnd: Date? // wake-up moment for date assignment
         }
         var sessions: [Session] = []
 
         for s in sortedBySource {
-            let src = s.sourceRevision.source.name
+            let src = s.source
             if var last = sessions.last,
                last.source == src,
-               let prevEnd = last.samples.last?.endDate,
-               s.startDate.timeIntervalSince(prevEnd) <= sessionGap {
+               let prevEnd = last.samples.last?.end,
+               s.start.timeIntervalSince(prevEnd) <= sessionGap {
                 last.samples.append(s)
-                if isAsleepValue(s.value) { last.lastAsleepEnd = s.endDate }
+                if isAsleepValue(s.value) { last.lastAsleepEnd = s.end }
                 sessions[sessions.count - 1] = last
             } else {
                 sessions.append(Session(
                     source: src,
                     samples: [s],
-                    lastAsleepEnd: isAsleepValue(s.value) ? s.endDate : nil
+                    lastAsleepEnd: isAsleepValue(s.value) ? s.end : nil
                 ))
             }
         }
@@ -941,8 +1048,8 @@ actor HealthKitManager: HealthDataFetching {
                     continue
                 }
                 for period in periodWindows {
-                    let start = max(sample.startDate, period.start)
-                    let end = min(sample.endDate, period.end)
+                    let start = max(sample.start, period.start)
+                    let end = min(sample.end, period.end)
                     guard end > start else { continue }
                     periodIntervals[PeriodSourceKey(wakeDate: period.wakeDate, source: session.source), default: []]
                         .append(SleepInterval(start: start, end: end))
@@ -1026,7 +1133,7 @@ actor HealthKitManager: HealthDataFetching {
                 if hasSpecificStages && raw == .asleepUnspecified {
                     return
                 }
-                acc += s.endDate.timeIntervalSince(s.startDate) / 3600.0
+                acc += s.end.timeIntervalSince(s.start) / 3600.0
             }
         }
 
@@ -1036,9 +1143,9 @@ actor HealthKitManager: HealthDataFetching {
         // canonical night while a late vendor correction does.
         func coverageGeneration(for session: Session) -> String {
             let material = session.samples
-                .sorted { $0.uuid.uuidString < $1.uuid.uuidString }
+                .sorted { $0.uuid < $1.uuid }
                 .map { sample in
-                    "\(sample.uuid.uuidString)|\(sample.startDate.timeIntervalSince1970)|\(sample.endDate.timeIntervalSince1970)|\(sample.value)"
+                    "\(sample.uuid)|\(sample.start.timeIntervalSince1970)|\(sample.end.timeIntervalSince1970)|\(sample.value)"
                 }
                 .joined(separator: "\u{1f}")
             let digest = SHA256.hash(data: Data(material.utf8))
@@ -1062,7 +1169,7 @@ actor HealthKitManager: HealthDataFetching {
         }
         var sessionsByDay: [DayKey: [Session]] = [:]
         for session in sessions {
-            let wakeMoment = session.lastAsleepEnd ?? session.samples.last!.endDate
+            let wakeMoment = session.lastAsleepEnd ?? session.samples.last!.end
             let day = cal.startOfDay(for: wakeMoment)
             let dk = DayKey(source: session.source, date: serverDate(day), wakeDay: day)
             sessionsByDay[dk, default: []].append(session)
@@ -1077,7 +1184,7 @@ actor HealthKitManager: HealthDataFetching {
 
         // Preserve source and timestamp for the server's awake-window,
         // overnight RHR baseline, and hourly stress calculations.
-        var perSegmentByPhase: [String: [(source: String, sample: HKCategorySample)]] = [
+        var perSegmentByPhase: [String: [(source: String, wakeDate: String, sample: SleepSampleRecord)]] = [
             "sleep_deep":        [],
             "sleep_rem":         [],
             "sleep_core":        [],
@@ -1124,7 +1231,7 @@ actor HealthKitManager: HealthDataFetching {
                     }
                 }
                 for s in session.samples {
-                    let hrs = s.endDate.timeIntervalSince(s.startDate) / 3600.0
+                    let hrs = s.end.timeIntervalSince(s.start) / 3600.0
                     switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
                     case .asleepDeep:               p.deep += hrs; p.total += hrs
                     case .asleepREM:                p.rem  += hrs; p.total += hrs
@@ -1152,7 +1259,7 @@ actor HealthKitManager: HealthDataFetching {
                     let skipCoarseOverlap = hasSpecificStages &&
                         raw == .asleepUnspecified
                     if !skipCoarseOverlap, let phase = Self.sleepPhaseName(for: s.value) {
-                        perSegmentByPhase[phase]?.append((source: dk.source, sample: s))
+                        perSegmentByPhase[phase]?.append((source: dk.source, wakeDate: String(dk.date.prefix(10)), sample: s))
                     }
                 }
                 if isMain {
@@ -1167,15 +1274,19 @@ actor HealthKitManager: HealthDataFetching {
             napTotals[dk]  = napHrs
         }
 
+        // Date, then source: a stable order keeps repeated history requests
+        // byte-identical when several sources share a wake date.
         let sleepAnalysisData = grouped
-            .sorted { $0.key.date < $1.key.date }
+            .filter { owns($0.key.date) }
+            .sorted { ($0.key.date, $0.key.source) < ($1.key.date, $1.key.source) }
             .map { (key, p) -> MetricSample in
                 .sleep(date: key.date, deep: p.deep, rem: p.rem,
                        core: p.core, awake: p.awake, total: p.total, source: key.source)
             }
 
         let emittedMainTotals = mainTotals
-            .sorted { $0.key.date < $1.key.date }
+            .filter { owns($0.key.date) }
+            .sorted { ($0.key.date, $0.key.source) < ($1.key.date, $1.key.source) }
         let mainData = emittedMainTotals
             .map { dk, hrs in
                 MetricSample.qty(date: dk.date, value: hrs, source: dk.source)
@@ -1203,8 +1314,13 @@ actor HealthKitManager: HealthDataFetching {
             )
         }
 
-        let sleepPeriodCoverage = periodWindows.map { period in
+        // Two paths can produce an empty period: a request with no samples
+        // (above) and a period without selected asleep intervals inside a
+        // non-empty window (here, e.g. a day with only inBed/awake).
+        let publishedPeriods = periodWindows.filter { owns($0.wakeDate) }
+        let sleepPeriodCoverage = publishedPeriods.compactMap { period -> SleepPeriodCoverage? in
             let selected = selectedPeriodSleep[period.wakeDate]
+            if selected == nil && !emitEmptyPeriods { return nil }
             return SleepPeriodCoverage(
                 wakeDate: period.wakeDate,
                 sourceEpoch: "health-sync-ios-v1",
@@ -1218,7 +1334,7 @@ actor HealthKitManager: HealthDataFetching {
                 coveredIntervalEnd: iso8601.string(from: period.end)
             )
         }
-        let completedSleepEpisodes = periodWindows.flatMap { period -> [CompletedSleepEpisode] in
+        let completedSleepEpisodes = publishedPeriods.flatMap { period -> [CompletedSleepEpisode] in
             guard let selected = selectedPeriodSleep[period.wakeDate] else { return [] }
             let periodGeneration = generation(
                 for: period, source: selected.source, intervals: selected.intervals
@@ -1235,7 +1351,8 @@ actor HealthKitManager: HealthDataFetching {
             }
         }
         let napData = napTotals
-            .sorted { $0.key.date < $1.key.date }
+            .filter { owns($0.key.date) }
+            .sorted { ($0.key.date, $0.key.source) < ($1.key.date, $1.key.source) }
             .map { dk, hrs in
                 MetricSample.qty(date: dk.date, value: hrs, source: dk.source)
             }
@@ -1243,11 +1360,12 @@ actor HealthKitManager: HealthDataFetching {
         // Per-segment payloads — one MetricSample.qty per HKCategorySample.
         func buildSegmentData(_ phase: String) -> [MetricSample] {
             (perSegmentByPhase[phase] ?? [])
-                .sorted { $0.sample.startDate < $1.sample.startDate }
+                .filter { owns($0.wakeDate) }
+                .sorted { ($0.sample.start, $0.source, $0.sample.uuid) < ($1.sample.start, $1.source, $1.sample.uuid) }
                 .map { entry -> MetricSample in
-                    let hrs = entry.sample.endDate.timeIntervalSince(entry.sample.startDate) / 3600.0
+                    let hrs = entry.sample.end.timeIntervalSince(entry.sample.start) / 3600.0
                     return MetricSample.qty(
-                        date: formatForServer(entry.sample.startDate),
+                        date: formatForServer(entry.sample.start, in: calendar.timeZone),
                         value: hrs,
                         source: entry.source
                     )
@@ -1274,7 +1392,7 @@ actor HealthKitManager: HealthDataFetching {
         // (name,date) pair growing/shrinking, which is what we want for
         // multi-source nightly aggregates but not a concern for per-second
         // start-timestamped fragments.
-        return SleepFetch(metrics: [
+        return SleepBuild(metrics: [
             MetricData(name: "sleep_analysis",   units: "hr", data: sleepAnalysisData),
             MetricData(name: "night_sleep_total", units: "hr", data: mainData),
             MetricData(name: "nap_total",        units: "hr", data: napData),
@@ -1290,9 +1408,9 @@ actor HealthKitManager: HealthDataFetching {
         ],
         nightSleepCoverage: nightSleepCoverage,
         sleepPeriodCoverage: sleepPeriodCoverage,
-        completedSleepEpisodes: completedSleepEpisodes,
-        candidateCapture: candidateCapture)
+        completedSleepEpisodes: completedSleepEpisodes)
     }
+
 
     private nonisolated static func captureSleepCandidates(
         _ samples: [HKCategorySample], from start: Date, to end: Date, verifiedBundles: Set<String>
@@ -1410,7 +1528,7 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: - Helpers
 
-    private func isAppleWatch(_ source: String) -> Bool {
+    nonisolated private static func isAppleWatch(_ source: String) -> Bool {
         source.localizedCaseInsensitiveContains("Ultra")       ||
         source.localizedCaseInsensitiveContains("Apple Watch") ||
         source.localizedCaseInsensitiveContains("Watch")
@@ -1420,7 +1538,7 @@ actor HealthKitManager: HealthDataFetching {
     /// sleep (any phase). Used to identify the "wake-up" boundary of a
     /// sleep session — the moment of the last asleep fragment, regardless
     /// of trailing awake/inBed records.
-    private func isAsleepValue(_ raw: Int) -> Bool {
+    nonisolated private static func isAsleepValue(_ raw: Int) -> Bool {
         switch HKCategoryValueSleepAnalysis(rawValue: raw) {
         case .asleepDeep, .asleepREM, .asleepCore, .asleepUnspecified:
             return true
