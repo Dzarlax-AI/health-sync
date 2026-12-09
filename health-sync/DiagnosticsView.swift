@@ -18,6 +18,7 @@ struct DiagnosticsView: View {
                         sectionView(section)
                     }
                 }
+                BackgroundDiagnosticsView()
             }
             .padding(.dsSpacing)
         }

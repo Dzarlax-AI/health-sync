@@ -40,6 +40,7 @@ final class health_syncUITests: XCTestCase {
         launchTestApplication(app)
 
         app.tabBars.buttons["Settings"].tap()
+        openSettingsDestination("settings-data-link", in: app)
 
         let toggle = app.switches["Background sync"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -62,6 +63,7 @@ final class health_syncUITests: XCTestCase {
         launchTestApplication(app)
 
         app.tabBars.buttons["Settings"].tap()
+        openSettingsDestination("settings-data-link", in: app)
 
         let toggle = app.switches["Background sync"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -88,6 +90,7 @@ final class health_syncUITests: XCTestCase {
             app.launchArguments = ["--ui-test-mode", "-AppleLanguages", "(\(locale))", "-AppleLocale", locale]
             launchTestApplication(app)
             app.tabBars.buttons[settings].tap()
+            openSettingsDestination("settings-data-link", in: app)
             let toggle = app.switches[label]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             scrollToElement(toggle, in: app)
