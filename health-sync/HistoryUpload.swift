@@ -469,6 +469,21 @@ enum HistoryExportWriter {
         return base.appendingPathComponent("history-export-\(stamp)-\(UUID().uuidString)", isDirectory: true)
     }
 
+    /// The single archive of one export attempt.
+    static func archiveURL(in directory: URL, date: Date) -> URL {
+        let stamp = ISO8601DateFormatter().string(from: date).replacingOccurrences(of: ":", with: "-")
+        return directory.appendingPathComponent("health-history-export-\(stamp).zip")
+    }
+
+    /// The `NNNN-label.request.json` / `.body.json` pair of one request.
+    static func entries(_ name: String, _ request: ExportedSyncRequest) throws -> [(name: String, data: Data)] {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let fields = ["method": request.method, "path": request.path]
+            .merging(ExportedSyncRequest.exportable(request.headers).mapKeys { "header:\($0)" }) { $1 }
+        return [("\(name).request.json", try encoder.encode(fields)), ("\(name).body.json", request.body)]
+    }
+
     /// Writes one request as soon as it is built, so an export holds at
     /// most one body in memory. Returns the request and body file URLs.
     static func write(_ name: String, _ request: ExportedSyncRequest, to directory: URL) throws -> [URL] {

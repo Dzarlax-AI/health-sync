@@ -15,6 +15,17 @@ enum SettingsFixtures {
         active && arguments.contains("--notification-permission-granted-fixture")
     }
 
+    /// `--export-progress-fixture` shows a running history export in Diagnostics.
+    @MainActor
+    static var exportProgress: HistoryExportProgress? {
+        guard active, arguments.contains("--export-progress-fixture") else { return nil }
+        var march2019 = DateComponents(year: 2019, month: 3, day: 10)
+        march2019.timeZone = TimeZone(identifier: "Europe/Belgrade")
+        return HistoryExportProgress(phase: .reading(.metrics, Calendar(identifier: .gregorian).date(from: march2019)!),
+                                     done: 37, planned: 390, written: 30, bytes: 12_345_678,
+                                     timeZoneID: "Europe/Belgrade")
+    }
+
     /// Opens the hidden diagnostics sheet on launch.
     static var opensDiagnostics: Bool { active && arguments.contains("--open-diagnostics-fixture") }
 

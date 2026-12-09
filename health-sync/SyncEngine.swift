@@ -57,6 +57,12 @@ final class SyncEngine {
     /// True from a Start until its run owns the history task (covers the
     /// "All time" discovery), so a second Start cannot replace the job.
     private(set) var isStartingHistory = false
+    /// The Diagnostics history export in progress (or its last result).
+    private(set) var exportProgress: HistoryExportProgress?
+    /// Set by Cancel or backgrounding; the export stops at its next step.
+    private var exportStop: HistoryExportStop?
+    /// Keeps the screen on during an export.
+    var screenAwake: ScreenAwakeControlling = NoScreenAwake()
     /// The Start in progress. Backgrounding clears it, so a Start whose
     /// discovery finishes in the background never hands its plan to the runner.
     private var pendingHistoryStart: UUID?
@@ -114,6 +120,7 @@ final class SyncEngine {
     private init() {
         configuration = UserDefaultsSyncConfiguration.shared
         health = HealthKitManager.shared
+        screenAwake = IdleTimerScreenAwake()
         let uploader = URLSessionSyncTransport()
         transport = uploader
         candidateDelivery = SleepCandidateDelivery(journal: SleepCandidateJournal(), transport: uploader,
@@ -144,6 +151,7 @@ final class SyncEngine {
         self.stateStore = stateStore; self.defaults = defaults; self.historyStore = historyStore; self.clock = clock
         self.productionComposition = false
         self.historyInFlight = InMemoryHistoryInFlightStore()
+        self.screenAwake = NoScreenAwake()
         self.history = []
         self.legacyHistory = []
         self.lastPointCount = 0
@@ -1258,40 +1266,112 @@ extension SyncEngine {
     /// Diagnostics export for a dry run on a database copy (§3.7): writes the
     /// exact requests a run of this depth would send, workouts included,
     /// without sending them. The API key is never written. Returns the files.
+    /// The export runs in the foreground only: it keeps the screen on,
+    /// publishes `exportProgress`, and stops on Cancel or backgrounding. The
+    /// result is ONE zip in `directory` (request pairs plus `manifest.json`);
+    /// a stopped or failed export deletes the directory.
     func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> [URL] {
+        guard exportProgress?.isRunning != true else { throw HistoryExportStop.user }
         guard let exporter = transport as? SyncRequestExporting,
               let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
+        exportStop = nil
+        exportProgress = HistoryExportProgress(phase: .requestingAccess)
+        screenAwake.begin()
+        defer { screenAwake.end() }
         do {
             try await health.requestAuthorization()
-            return try await writeHistoryExport(depth: depth, config: config, exporter: exporter, to: directory)
+            try checkExportStop()
+            exportProgress?.phase = .discovering
+            let archive = try await writeHistoryExport(depth: depth, config: config, exporter: exporter, to: directory)
+            exportProgress?.phase = .finished
+            return [archive]
         } catch {
-            // A failed export leaves no partial health data behind.
+            // A stopped or failed export leaves no partial health data behind.
             try? FileManager.default.removeItem(at: directory)
+            if let stop = exportStop {
+                exportStop = nil
+                exportProgress?.phase = stop == .background ? .interrupted : .cancelled
+                throw stop
+            }
+            exportProgress?.phase = .failed
             throw error
         }
     }
 
+    /// Stops a running export at its next step and deletes its directory.
+    func cancelHistoryExport(_ reason: HistoryExportStop = .user) {
+        guard exportProgress?.isRunning == true, exportStop == nil else { return }
+        exportStop = reason
+        Task { await health.cancelActiveQueries() }
+    }
+
+    private func checkExportStop() throws {
+        if let exportStop { throw exportStop }
+        try Task.checkCancellation()
+    }
+
     private func writeHistoryExport(depth: HistoryDepth, config: SyncConfiguration,
-                                    exporter: SyncRequestExporting, to directory: URL) async throws -> [URL] {
+                                    exporter: SyncRequestExporting, to directory: URL) async throws -> URL {
         let job = try await makeHistoryJob(depth: depth, config: config)
+        try checkExportStop()
         let calendar = job.calendar(fallback: currentTimeZone())
-        var files: [URL] = []
+        exportProgress?.planned = job.queue.count
+        exportProgress?.timeZoneID = calendar.timeZone.identifier
+        let created = clock()
+        let writer = try ZipArchiveWriter(url: HistoryExportWriter.archiveURL(in: directory, date: created), date: created)
+        var counts = HistoryExportManifest.Counts()
         for chunk in job.queue {
-            let request: ExportedSyncRequest
-            switch try await historyPayload(chunk, calendar: calendar) {
+            try checkExportStop()
+            exportProgress?.phase = .reading(chunk.channel, chunk.start)
+            let payload = try await historyPayload(chunk, calendar: calendar)
+            try checkExportStop()
+            var request: ExportedSyncRequest?
+            switch payload {
             case .metrics(let payload):
-                guard payload.hasUploadableContent else { continue }
-                request = try await exporter.exportMetricsRequest(payload, configuration: config,
-                                                                  session: historySession(chunk, job: job))
+                if payload.hasUploadableContent {
+                    request = try await exporter.exportMetricsRequest(payload, configuration: config,
+                                                                      session: historySession(chunk, job: job))
+                }
             case .workouts(let items):
-                guard !items.isEmpty else { continue }
-                request = try exporter.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
+                if !items.isEmpty {
+                    request = try exporter.exportWorkoutsRequest(WorkoutsPayload(items: items), configuration: config)
+                }
             }
-            let label = switch chunk.channel { case .sleep: "sleep"; case .metrics: "metrics"; case .workouts: "workouts" }
-            // Written right away: memory holds one body, not the whole export.
-            files += try HistoryExportWriter.write(String(format: "%04d-%@", chunk.number, label), request, to: directory)
+            if let request {
+                let label = switch chunk.channel { case .sleep: "sleep"; case .metrics: "metrics"; case .workouts: "workouts" }
+                // Streamed into the archive right away: memory holds one body.
+                for entry in try HistoryExportWriter.entries(String(format: "%04d-%@", chunk.number, label), request) {
+                    try writer.add(entry.name, entry.data)
+                }
+                switch chunk.channel {
+                case .sleep: counts.sleep += 1
+                case .metrics: counts.metrics += 1
+                case .workouts: counts.workouts += 1
+                }
+                exportProgress?.written += 1
+            }
+            exportProgress?.done += 1
+            exportProgress?.bytes = Int64(writer.bytesWritten)
         }
-        return files
+        let info = Bundle.main.infoDictionary ?? [:]
+        let manifest = HistoryExportManifest(
+            appVersion: info["CFBundleShortVersionString"] as? String ?? "?",
+            build: info["CFBundleVersion"] as? String ?? "?",
+            timeZone: calendar.timeZone.identifier, depth: depth.rawValue,
+            plannedChunks: job.queue.count, requests: counts,
+            createdAt: ISO8601DateFormatter().string(from: created))
+        try writer.add("manifest.json", try manifest.encoded())
+        try writer.finish()
+        exportProgress?.bytes = Int64(writer.bytesWritten)
+        return writer.url
+    }
+
+    /// Asks for HealthKit read access from the screen that opens Diagnostics
+    /// (not from inside the sheet), so the system prompt has a presenter.
+    func prepareHealthAccessIfNeeded() async {
+        if productionComposition && SyncRuntime.isTestMode { return }
+        guard await health.authorizationRequestNeeded() else { return }
+        try? await health.requestAuthorization()
     }
 
     private func makeHistoryJob(depth: HistoryDepth, config: SyncConfiguration) async throws -> HistoryJobState {

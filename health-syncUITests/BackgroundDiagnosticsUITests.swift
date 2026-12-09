@@ -9,6 +9,31 @@ final class BackgroundDiagnosticsUITests: XCTestCase {
     @MainActor
     func testDiagnosticsDarkLargeText() throws { try checkDiagnostics(dark: true, largeText: true) }
 
+    /// A running history export shows its progress, the keep-open line and Cancel.
+    @MainActor
+    func testExportProgressIsVisible() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-mode", "--open-diagnostics-fixture", "--export-progress-fixture",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        launchTestApplication(app)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Diagnostics"].waitForExistence(timeout: 5))
+        let headline = app.staticTexts["export-progress-headline"]
+        XCTAssertTrue(headline.waitForExistence(timeout: 5))
+        XCTAssertEqual(headline.label, "37 of ~390")
+        let detail = app.staticTexts["export-progress-detail"]
+        XCTAssertTrue(detail.exists)
+        XCTAssertEqual(detail.label, "Metrics · March 2019")
+        XCTAssertTrue(app.staticTexts["export-progress-bytes"].label.hasSuffix("written"))
+        XCTAssertTrue(app.staticTexts["Keep the app open while exporting."].exists)
+        XCTAssertTrue(app.buttons["export-cancel"].exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Export progress"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        app.terminate()
+    }
+
     @MainActor
     private func checkDiagnostics(dark: Bool, largeText: Bool) throws {
         let app = XCUIApplication()

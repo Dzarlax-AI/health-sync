@@ -10,6 +10,8 @@ struct DiagnosticsView: View {
     @State private var exportStatus: String?
     @State private var exportFiles: [URL] = []
     @State private var exporting = false
+    /// The engine's export progress, or the UI-test fixture.
+    private var exportProgress: HistoryExportProgress? { SettingsFixtures.exportProgress ?? engine.exportProgress }
     private let engine = SyncEngine.shared
 
     var body: some View {
@@ -74,20 +76,59 @@ struct DiagnosticsView: View {
             } label: {
                 Label(exporting ? "Exporting…" : "Export history requests", systemImage: "square.and.arrow.down")
             }
-            .disabled(exporting)
-            if let exportStatus {
+            .disabled(exporting || exportProgress?.isRunning == true)
+            if let progress = exportProgress, progress.isRunning {
+                exportProgressView(progress)
+            } else if let exportStatus {
                 Text(verbatim: exportStatus)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .textSelection(.enabled)
             }
-            if !exportFiles.isEmpty {
+            if !exportFiles.isEmpty, exportProgress?.isRunning != true {
                 ShareLink(items: exportFiles) { Label("Share export", systemImage: "square.and.arrow.up") }
             }
         }
         .buttonStyle(.bordered)
         .tint(Color.dsHorizonAccent)
         .font(.dsCaption)
+    }
+
+    private func exportProgressView(_ progress: HistoryExportProgress) -> some View {
+        VStack(alignment: .leading, spacing: .dsSpacingXs) {
+            HStack(spacing: .dsSpacingSm) {
+                ProgressView()
+                Text(verbatim: HistoryProgressText.headline(progress))
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonText)
+                    .accessibilityIdentifier("export-progress-headline")
+            }
+            if progress.planned > 0 {
+                ProgressView(value: Double(min(progress.done, progress.planned)), total: Double(progress.planned))
+                    .tint(Color.dsHorizonAccent)
+            }
+            if case .reading(let channel, let start) = progress.phase {
+                Text(verbatim: HistoryProgressText.detail(
+                    channel, start, timeZone: progress.timeZoneID.flatMap(TimeZone.init(identifier:)) ?? .current))
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .accessibilityIdentifier("export-progress-detail")
+            }
+            if progress.bytes > 0 {
+                Text(verbatim: HistoryProgressText.bytes(progress.bytes))
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .accessibilityIdentifier("export-progress-bytes")
+            }
+            Text("Keep the app open while exporting.")
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Cancel export", systemImage: "xmark.circle", role: .destructive) {
+                engine.cancelHistoryExport()
+            }
+            .accessibilityIdentifier("export-cancel")
+        }
+        .font(.dsCaption)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("export-progress")
     }
 
     private func export(_ depth: HistoryDepth) {
@@ -97,9 +138,15 @@ struct DiagnosticsView: View {
         let directory = HistoryExportWriter.attemptDirectory()
         Task {
             do {
+                // One zip: the request pairs plus manifest.json.
                 let files = try await engine.exportHistoryRequests(depth: depth, to: directory)
-                exportStatus = String(localized: "\(files.count / 2) requests exported") + " → \(directory.lastPathComponent)"
+                let written = engine.exportProgress?.written ?? 0
+                exportStatus = String(localized: "\(written) requests exported") + " → \(files.first?.lastPathComponent ?? "")"
                 exportFiles = files
+            } catch let stop as HistoryExportStop {
+                exportStatus = HistoryProgressText.headline(HistoryExportProgress(
+                    phase: stop == .background ? .interrupted : .cancelled))
+                exportFiles = []
             } catch {
                 exportStatus = String(describing: error)
                 exportFiles = []
