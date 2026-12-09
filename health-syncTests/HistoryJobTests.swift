@@ -346,6 +346,18 @@ struct HistoryJobTests {
         #expect(job.incompleteDates.isEmpty)
     }
 
+    @Test func pendingSleepPackageIsTreatedAsAccepted() async throws {
+        let state = InMemoryTestSyncState(); savedJob(state, days: 30)
+        let health = makeHealth(), transport = SuccessTestTransport()
+        transport.receiptProvider = sleepReceipt(.pending, dates: ["2026-11-20"], rejected: ["2026-11-20"])
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .completed)
+        #expect(job.incompleteDates.isEmpty)
+        #expect(transport.metricUploadCount == 2)
+    }
+
     @Test func partialSleepPackageRecordsRejectedDatesAndContinuesWithoutResend() async throws {
         let state = InMemoryTestSyncState(); savedJob(state, days: 30)
         let health = makeHealth(), transport = SuccessTestTransport()

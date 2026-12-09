@@ -1,27 +1,26 @@
 import SwiftUI
 import UserNotifications
 
+/// Destinations pushed from the Settings main screen.
+enum SettingsRoute: Hashable {
+    case account
+    case notifications
+    case data
+    case uploadHistory
+}
+
 struct SettingsView: View {
     var connectionRequest: UUID? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("health-sync.config-revision") private var configRevision = 0
-    @AppStorage("backgroundSync") private var backgroundSync = true
-    @AppStorage("syncOnLaunch") private var syncOnLaunch = true
     @AppStorage("notifyOnSync") private var notifyOnSync = false
     @AppStorage(PushNotificationConstants.enabledDefaultsKey) private var morningPushEnabled = false
-    @AppStorage("syncIntervalMinutes") private var syncIntervalMinutes = 15
-    @AppStorage("syncVitals") private var syncVitals = true
-    @AppStorage("syncActivity") private var syncActivity = true
-    @AppStorage("syncSleep") private var syncSleep = true
-    @AppStorage("syncOther") private var syncOther = true
-    @AppStorage("syncWorkouts") private var syncWorkouts = true
-    @AppStorage("workoutHRTimeline") private var workoutHRTimeline = true
-    @AppStorage("workoutGPS") private var workoutGPS = false
 
+    @State private var path: [SettingsRoute] = SettingsFixtures.initialRoute.map { [$0] } ?? []
     @State private var apiKey = KeychainStore.apiKey ?? ""
-    @State private var connectionState: ConnectionState = .idle
-    @State private var account: UserSettings?
+    @State private var connectionState: ServerConnectionState = .idle
+    @State private var account: UserSettings? = SettingsFixtures.account
     @State private var showServerDetails = false
     @State private var connectionProbeID = UUID()
     @State private var appliedServerEndpoint: String?
@@ -35,22 +34,16 @@ struct SettingsView: View {
         SyncUIFixtures.state ?? engine.uiState
     }
 
-    enum ConnectionState {
-        case idle, testing, ok, failed(String)
-    }
-
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
-                    serverSection
+                    if !isServerConfigured { connectCallout }
+                    uploadCard
+                    notificationsCard
+                    dataCard
+                    accountCard
                     informationSection
-                    syncStatusSection
-                    accountSection
-                    syncSection
-                    BackgroundDiagnosticsView()
-                    metricsSection
-                    workoutsSection
                     versionFooter
                 }
                 .padding(.dsSpacing)
@@ -61,31 +54,58 @@ struct SettingsView: View {
             .background(Color.dsHorizonBackground)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: SettingsRoute.self) { route in
+                switch route {
+                case .account:
+                    AccountServerView(
+                        serverURL: $serverURL,
+                        apiKey: $apiKey,
+                        showDetails: $showServerDetails,
+                        connectionState: $connectionState,
+                        account: $account,
+                        onTestConnection: testConnection,
+                        onCommit: commitServerConfiguration
+                    )
+                case .notifications:
+                    NotificationSettingsView(isServerConfigured: isServerConfigured)
+                case .data:
+                    DataSettingsView()
+                case .uploadHistory:
+                    HistoryUploadEntry()
+                }
+            }
             .task {
                 appliedServerEndpoint = normalizedServerURL?.absoluteString
-                applyBackgroundSyncSetting()
-                await loadAccount()
+                if !isServerConfigured { showServerDetails = true }
+                engine.refreshConfiguration()
+                BackgroundSyncManager.shared.applyConfiguration()
+                if SettingsFixtures.opensDiagnostics { showDiagnostics = true }
+                if SettingsFixtures.account == nil { await loadAccount() }
             }
             .onChange(of: connectionRequest, initial: true) { _, request in
-                if request != nil { showServerDetails = true }
+                if request != nil { openAccount() }
             }
             .onChange(of: serverURL) { _, _ in
                 resetConnectionState()
             }
-            .onChange(of: backgroundSync) { applyBackgroundSyncSetting() }
-            .onChange(of: syncOnLaunch) { engine.refreshConfiguration() }
-            .onChange(of: syncIntervalMinutes) { applyBackgroundSyncSetting() }
-            .onChange(of: syncVitals) { engine.refreshConfiguration() }
-            .onChange(of: syncActivity) { engine.refreshConfiguration() }
-            .onChange(of: syncSleep) { engine.refreshConfiguration() }
-            .onChange(of: syncOther) { engine.refreshConfiguration() }
-            .onChange(of: syncWorkouts) { engine.refreshConfiguration() }
-            .onChange(of: workoutHRTimeline) { engine.refreshConfiguration() }
+            .onChange(of: apiKey) { _, new in
+                do {
+                    try KeychainStore.shared.write(new)
+                    invalidateConnection()
+                } catch {
+                    connectionState = .failed(String(localized: "Unable to save API key"))
+                }
+            }
             .sheet(isPresented: $showDiagnostics) {
                 NavigationStack { DiagnosticsView() }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: diagnosticsOpenCount)
         }
+    }
+
+    private func openAccount() {
+        showServerDetails = true
+        path = [.account]
     }
 
     // MARK: - Version
@@ -110,7 +130,38 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings-version")
     }
 
-    // MARK: - Account
+    // MARK: - Connect call to action
+
+    /// First-run state: the server has to be connected before anything else
+    /// on this screen is useful, so the call to action leads the screen.
+    private var connectCallout: some View {
+        VStack(alignment: .leading, spacing: .dsSpacing) {
+            HStack(alignment: .top, spacing: .dsSpacing) {
+                Image(systemName: "server.rack")
+                    .font(.dsTitle)
+                    .foregroundStyle(Color.dsAccent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                    Text("Connect your server")
+                        .font(.dsSubhead)
+                        .foregroundStyle(Color.dsHorizonText)
+                    Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button("Connect server", systemImage: "server.rack", action: openAccount)
+                .frame(maxWidth: .infinity)
+                .buttonStyle(DSPrimaryButtonStyle())
+                .accessibilityIdentifier("settings-connect-server")
+        }
+        .padding(.dsSpacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dsCard()
+    }
+
+    // MARK: - Privacy & support
 
     private var informationSection: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
@@ -162,69 +213,56 @@ struct SettingsView: View {
         .contentShape(Rectangle())
     }
 
-    /// Compact identity block — confirms which user / tenant the API key
-    /// resolves to on the server, so a wrong key doesn't silently route
-    /// to someone else's data. Read-only; everything is managed on the web.
-    @ViewBuilder
-    private var accountSection: some View {
-        if let account {
-            VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Account")
-                VStack(alignment: .leading, spacing: 0) {
-                    if let username = account.username, !username.isEmpty {
-                        accountRow(label: "Logged in as", value: username,
-                                   trailing: account.isAdmin == true ? "admin" : nil)
-                    }
-                    if let tenant = account.tenant, !tenant.isEmpty,
-                       tenant != account.username {
-                        Divider().padding(.leading, .dsSpacing)
-                        accountRow(label: "Tenant", value: tenant, trailing: nil)
-                    }
-                    if let timezone = account.timezone, !timezone.isEmpty {
-                        Divider().padding(.leading, .dsSpacing)
-                        accountRow(label: "Time zone", value: timezone, trailing: nil)
-                    }
-                    if let reportLang = account.reportLang, !reportLang.isEmpty {
-                        Divider().padding(.leading, .dsSpacing)
-                        accountRow(label: "Report language", value: Self.languageName(reportLang), trailing: nil)
-                    }
-                }
-            }
-            .dsCard()
+    // MARK: - Navigation cards
+
+    private var notificationsCard: some View {
+        NavigationLink(value: SettingsRoute.notifications) {
+            SettingsLinkRow(systemImage: "bell", title: "Notifications", subtitle: notificationsSummary)
+        }
+        .buttonStyle(.plain)
+        .dsCard()
+        .accessibilityIdentifier("settings-notifications-link")
+    }
+
+    /// One-line state so the row says what is on without opening the screen.
+    private var notificationsSummary: LocalizedStringKey {
+        switch (morningPushEnabled, notifyOnSync) {
+        case (true, true): "Push and sync alerts on"
+        case (true, false): "Push alerts on"
+        case (false, true): "Sync alerts on"
+        case (false, false): "Off"
         }
     }
 
-    /// Shows "Russian" rather than the raw `ru` code, in the device language.
-    /// Unknown codes fall back to the code itself.
-    static func languageName(_ code: String) -> String {
-        Locale.current.localizedString(forIdentifier: code)?.localizedCapitalized ?? code
+    private var dataCard: some View {
+        NavigationLink(value: SettingsRoute.data) {
+            SettingsLinkRow(systemImage: "slider.horizontal.3", title: "What to upload",
+                            subtitle: "Metrics, workouts and background sync")
+        }
+        .buttonStyle(.plain)
+        .dsCard()
+        .accessibilityIdentifier("settings-data-link")
     }
 
-    private func accountRow(label: LocalizedStringKey, value: String, trailing: String?) -> some View {
-        let visibleTrailing = trailing == value ? nil : trailing
-        return DSAdaptiveRow {
-            Text(label)
-                .font(.dsBody)
-                .foregroundStyle(Color.dsHorizonText)
-        } trailing: {
+    private var accountCard: some View {
+        NavigationLink(value: SettingsRoute.account) {
             HStack(spacing: .dsSpacing) {
-                Text(value)
-                    .font(.dsMono)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                if let trailing = visibleTrailing {
-                    Text(trailing)
-                        .font(.dsCaption.weight(.medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.dsAccent.opacity(0.10))
-                        .foregroundStyle(Color.dsAccent)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                ServerSummaryRow(serverURL: serverURL, apiKey: apiKey, state: connectionState,
+                                 accountName: account?.username, identified: true)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "chevron.right")
+                        .font(.dsCaption.weight(.semibold))
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .accessibilityHidden(true)
                 }
             }
+            .padding(.dsSpacing)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, .dsSpacing)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .dsCard()
+        .accessibilityIdentifier("settings-account-link")
     }
 
     private func loadAccount(expectedProbeID: UUID? = nil) async {
@@ -238,9 +276,9 @@ struct SettingsView: View {
         account = loaded
     }
 
-    // MARK: - Sync status
+    // MARK: - Upload
 
-    private var syncStatusSection: some View {
+    private var uploadCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: "HealthKit upload")
 
@@ -280,29 +318,40 @@ struct SettingsView: View {
             // Recent activity row: full-width tappable list-style row with
             // a divider above so it reads as an action, not floating text.
             Divider()
-            NavigationLink(destination: SyncStatusView(onConfigure: openServerDetailsFromStatus)) {
-                HStack(spacing: .dsSpacing) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .frame(minWidth: 20)
-                        .accessibilityHidden(true)
-                    Text("Recent activity & re-sync")
-                        .font(.dsBody)
-                        .foregroundStyle(Color.dsHorizonText)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(Color.dsHorizonTextSecondary)
-                        .font(.dsCaption.weight(.semibold))
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, .dsSpacing)
-                .padding(.vertical, 14)
-                .contentShape(Rectangle())
+            NavigationLink(destination: SyncStatusView(onConfigure: openAccountFromStatus)) {
+                uploadLinkRow(systemImage: "clock.arrow.circlepath", title: "Recent activity & re-sync")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("sync-status-details")
+
+            Divider()
+            NavigationLink(value: SettingsRoute.uploadHistory) {
+                uploadLinkRow(systemImage: "calendar.badge.clock", title: "Upload history")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-upload-history")
         }
         .dsCard()
+    }
+
+    private func uploadLinkRow(systemImage: String, title: LocalizedStringKey) -> some View {
+        HStack(spacing: .dsSpacing) {
+            Image(systemName: systemImage)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .frame(minWidth: 20)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.dsBody)
+                .foregroundStyle(Color.dsHorizonText)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .font(.dsCaption.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, .dsSpacing)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 
     private var syncSummary: SyncStatusSummary { SyncStatusSummary(state: visibleSyncState) }
@@ -385,8 +434,10 @@ struct SettingsView: View {
         Group {
             switch visibleSyncState.primaryAction {
             case .configure:
-                Button("Connect server", systemImage: "server.rack") {
-                    showServerDetails = true
+                // The first-run call to action at the top of the screen
+                // already leads here; do not offer the same button twice.
+                if isServerConfigured {
+                    Button("Connect server", systemImage: "server.rack", action: openAccount)
                 }
             case .sync:
                 Button(engine.isSyncing ? "Syncing…" : "Sync now",
@@ -428,323 +479,21 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Sections
 
-    private var serverSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Server connection")
-
-            VStack(alignment: .leading, spacing: .dsSpacing) {
-                // At accessibility sizes the badge moves below the summary,
-                // so the title and host are not squeezed into a narrow column.
-                DSAdaptiveRow(alignment: .top) {
-                    HStack(alignment: .top, spacing: .dsSpacing) {
-                        Image(systemName: "server.rack")
-                            .foregroundStyle(Color.dsAccent)
-                            .frame(minWidth: 22)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(serverSummaryTitle)
-                                .font(.dsBody)
-                                .foregroundStyle(Color.dsHorizonText)
-                                .accessibilityIdentifier("settings-server-summary")
-                            Text(serverSummarySubtitle)
-                                .font(.dsCaption)
-                                .foregroundStyle(Color.dsHorizonTextSecondary)
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        }
-                    }
-                } trailing: {
-                    connectionBadge
-                        .accessibilityIdentifier("settings-connection-badge")
-                }
-
-                Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                DisclosureGroup(isExpanded: $showServerDetails) {
-                    VStack(spacing: .dsSpacingSm) {
-                        DSTextField(label: "URL", placeholder: "https://health.example.com", text: $serverURL)
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
-                            .autocorrectionDisabled()
-                            .onSubmit(commitServerConfiguration)
-                            .accessibilityIdentifier("settings-server-url")
-
-                        DSSecureField(label: "API Key", placeholder: "your-secret-key", text: $apiKey)
-                            .accessibilityIdentifier("settings-api-key")
-                            .onChange(of: apiKey) { _, new in
-                                do {
-                                    try KeychainStore.shared.write(new)
-                                    invalidateConnection()
-                                } catch {
-                                    connectionState = .failed(String(localized: "Unable to save API key"))
-                                }
-                            }
-
-                        HStack {
-                            Button(action: testConnection) {
-                                Label("Test connection", systemImage: "network")
-                            }
-                            .buttonStyle(DSSecondaryButtonStyle())
-
-                            Spacer()
-                        }
-                        .padding(.horizontal, .dsSpacing)
-                        .padding(.top, .dsSpacingXs)
-                    }
-                    .padding(.top, .dsSpacingSm)
-                } label: {
-                    Text("Connection details")
-                        .font(.dsBodySm.weight(.medium))
-                        .foregroundStyle(Color.dsHorizonText)
-                }
-                .tint(Color.dsHorizonTextSecondary)
-            }
-            .padding(.horizontal, .dsSpacing)
-            .padding(.top, .dsSpacingSm)
-            .padding(.bottom, .dsSpacing)
-        }
-        .dsCard()
-    }
-
-    private var syncSection: some View {
-        VStack(alignment: .leading, spacing: .dsSpacing) {
-            SectionHeader(title: "Background sync")
-
-            VStack(spacing: 0) {
-                DSToggleRow(label: "Background sync", isOn: $backgroundSync)
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(label: "Sync on launch", isOn: $syncOnLaunch)
-                Divider().padding(.leading, .dsSpacing)
-                DSPickerRow(
-                    label: "Sync frequency",
-                    selection: $syncIntervalMinutes,
-                    options: [
-                        (1,   "Every 1 min"),
-                        (15,  "Every 15 min"),
-                        (30,  "Every 30 min"),
-                        (60,  "Every hour"),
-                        (180, "Every 3 hours"),
-                        (360, "Every 6 hours"),
-                    ]
-                )
-                Text("Foreground checks follow this interval when the app is open; iOS may delay background work.")
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, .dsSpacing)
-                    .padding(.vertical, .dsSpacingSm)
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(
-                    label: "Notify on sync",
-                    subtitle: "Local push after each successful sync",
-                    isOn: Binding(
-                        get: { notifyOnSync },
-                        set: { newValue in
-                            if newValue {
-                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                                    DispatchQueue.main.async { notifyOnSync = granted }
-                                }
-                            } else {
-                                notifyOnSync = false
-                            }
-                        }
-                    )
-                )
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(
-                    label: "Morning & check-in pushes",
-                    subtitle: "Push notifications for reports, updates, and check-ins",
-                    isOn: Binding(
-                        get: { morningPushEnabled },
-                        set: { newValue in
-                            if newValue {
-                                Task { await PushRegistrationManager.enablePushNotifications() }
-                            } else {
-                                morningPushEnabled = false
-                                UIApplication.shared.unregisterForRemoteNotifications()
-                                Task { await PushRegistrationManager.shared.disablePushNotifications() }
-                            }
-                        }
-                    )
-                )
-                if morningPushEnabled {
-                    switch PushRegistrationManager.shared.pushServerStatus {
-                    case .notConfiguredOnServer:
-                        Text("Push notifications are not configured on this server.")
-                            .font(.dsCaption)
-                            .foregroundStyle(Color.dsHorizonTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, .dsSpacing)
-                            .padding(.bottom, .dsSpacingSm)
-                    case .untrustedRelayURL:
-                        Text("Untrusted push relay configuration on this server.")
-                            .font(.dsCaption)
-                            .foregroundStyle(Color.dsDangerText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, .dsSpacing)
-                            .padding(.bottom, .dsSpacingSm)
-                    case .appAttestUnsupported:
-                        Text("App Attest is not supported on this device.")
-                            .font(.dsCaption)
-                            .foregroundStyle(Color.dsHorizonTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, .dsSpacing)
-                            .padding(.bottom, .dsSpacingSm)
-                    case .unknown, .direct, .relay:
-                        EmptyView()
-                    }
-                }
-                if isServerConfigured {
-                    Divider().padding(.leading, .dsSpacing)
-                    NavigationLink(destination: NotificationPreferencesView()) {
-                        HStack(spacing: .dsSpacing) {
-                            Image(systemName: "bell.badge")
-                                .foregroundStyle(Color.dsHorizonTextSecondary)
-                                .frame(minWidth: 20)
-                                .accessibilityHidden(true)
-                            Text("Notification preferences")
-                                .font(.dsBody)
-                                .foregroundStyle(Color.dsHorizonText)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(Color.dsHorizonTextSecondary)
-                                .font(.dsCaption.weight(.semibold))
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, .dsSpacing)
-                        .padding(.vertical, 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("notification-preferences-link")
-                }
-            }
-        }
-        .dsCard()
-    }
-
-    private var metricsSection: some View {
-        VStack(alignment: .leading, spacing: .dsSpacing) {
-            SectionHeader(title: "Metrics")
-
-            VStack(spacing: 0) {
-                DSToggleRow(
-                    label: "Vital signs",
-                    subtitle: "Heart rate, HRV, SpO₂ and body signals",
-                    color: .dsHeart,
-                    isOn: $syncVitals
-                )
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(
-                    label: "Activity",
-                    subtitle: "Steps, calories, distance and movement",
-                    color: .dsActivity,
-                    isOn: $syncActivity
-                )
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(
-                    label: "Sleep",
-                    subtitle: "Sleep duration and stages",
-                    color: .dsSleep,
-                    isOn: $syncSleep
-                )
-                Divider().padding(.leading, .dsSpacing)
-                DSToggleRow(
-                    label: "Other metrics",
-                    subtitle: "Cardio, body, environment and dietary data",
-                    color: .dsCardio,
-                    isOn: $syncOther
-                )
-            }
-        }
-        .dsCard()
-    }
-
-    private var workoutsSection: some View {
-        VStack(alignment: .leading, spacing: .dsSpacing) {
-            SectionHeader(title: "Workouts")
-
-            VStack(spacing: 0) {
-                DSToggleRow(label: "Sync workouts", isOn: $syncWorkouts)
-
-                if syncWorkouts {
-                    Divider().padding(.leading, .dsSpacing)
-                    DSToggleRow(
-                        label: "Heart rate timeline",
-                        subtitle: "Per-minute HR during workout",
-                        isOn: $workoutHRTimeline
-                    )
-                    Divider().padding(.leading, .dsSpacing)
-                    DSToggleRow(
-                        label: "GPS route",
-                        subtitle: "Increases payload size",
-                        isOn: $workoutGPS
-                    )
-                }
-            }
-        }
-        .dsCard()
-    }
-
-    // MARK: - Connection test
-
-    @ViewBuilder
-    private var connectionBadge: some View {
-        switch connectionState {
-        case .idle:
-            if isServerConfigured {
-                DSStatusBadge(text: "Configured", status: .neutral)
-            } else {
-                DSStatusBadge(text: "Missing", status: .warn)
-            }
-        case .testing:
-            ProgressView().accessibilityLabel("Loading").scaleEffect(0.8)
-        case .ok:
-            DSStatusBadge(text: "Connected", status: .good)
-        case .failed(let msg):
-            DSStatusBadge(verbatim: msg, status: .danger)
-        }
-    }
+    // MARK: - Connection
 
     private var normalizedServerURL: URL? {
         UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL)
     }
 
     private var isServerConfigured: Bool {
-        normalizedServerURL != nil
-            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ServerSummary.isConfigured(serverURL: serverURL, apiKey: apiKey)
     }
 
-    private var serverSummaryTitle: LocalizedStringKey {
-        isServerConfigured ? "Dashboard API configured" : "Dashboard API not configured"
-    }
-
-    private var serverSummarySubtitle: String {
-        guard !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return String(localized: "Add the server URL and API key to read dashboard data.")
-        }
-        guard let endpoint = normalizedServerURL else {
-            return String(localized: "Invalid server URL")
-        }
-        let host = endpoint.host ?? endpoint.absoluteString
-        let keyState = apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? String(localized: "API key missing")
-            : String(localized: "API key saved")
-        return "\(host) · \(keyState)"
-    }
-
-    private func openServerDetailsFromStatus() {
+    private func openAccountFromStatus() {
         Task { @MainActor in
             await Task.yield()
-            showServerDetails = true
+            openAccount()
         }
     }
 
@@ -784,7 +533,7 @@ struct SettingsView: View {
 
     private func resetConnectionState() {
         connectionState = .idle
-        account = nil
+        account = SettingsFixtures.account
         connectionProbeID = UUID()
     }
 
@@ -795,11 +544,6 @@ struct SettingsView: View {
         guard endpoint != appliedServerEndpoint else { return }
         appliedServerEndpoint = endpoint
         invalidateConnection()
-    }
-
-    private func applyBackgroundSyncSetting() {
-        engine.refreshConfiguration()
-        BackgroundSyncManager.shared.applyConfiguration()
     }
 }
 
@@ -817,7 +561,7 @@ struct SectionHeader: View {
     }
 }
 
-private struct DSTextField: View {
+struct DSTextField: View {
     let label: LocalizedStringKey
     let placeholder: LocalizedStringKey
     @Binding var text: String
@@ -840,7 +584,7 @@ private struct DSTextField: View {
     }
 }
 
-private struct DSSecureField: View {
+struct DSSecureField: View {
     let label: LocalizedStringKey
     let placeholder: LocalizedStringKey
     @Binding var text: String
@@ -861,7 +605,7 @@ private struct DSSecureField: View {
     }
 }
 
-private struct DSPickerRow: View {
+struct DSPickerRow: View {
     let label: LocalizedStringKey
     @Binding var selection: Int
     let options: [(Int, LocalizedStringKey)]
@@ -889,7 +633,7 @@ private struct DSPickerRow: View {
     }
 }
 
-private struct DSToggleRow: View {
+struct DSToggleRow: View {
     let label: LocalizedStringKey
     var subtitle: LocalizedStringKey? = nil
     /// Metric rows supply their semantic colour. Rows without one use the
@@ -921,7 +665,7 @@ private struct DSToggleRow: View {
 
 /// Toggle row whose title and subtitle are server-localized text shown as-is
 /// (never looked up in the strings catalog).
-private struct DSVerbatimToggleRow: View {
+struct DSVerbatimToggleRow: View {
     let title: String
     let subtitle: String
     @Binding var isOn: Bool
@@ -949,7 +693,7 @@ private struct DSVerbatimToggleRow: View {
 /// switch's off-track. Keep the interaction a Button rather than a bare tap
 /// gesture: it preserves an actionable accessibility element and announces
 /// both the label and current state.
-private struct DSSwitchStyle: ToggleStyle {
+struct DSSwitchStyle: ToggleStyle {
     let onColor: Color
     let thumbOnColor: Color
 

@@ -209,7 +209,9 @@ struct TransportReceipt: Sendable, Equatable {
 /// leniently: unknown status values and malformed fields are ignored.
 /// Rejections are deterministic, so a rejected package is never resent.
 struct SleepPackageReceipt: Sendable, Equatable {
-    enum Status: String, Sendable { case accepted, partial, rejected }
+    /// `pending`: a transient server failure the server retries itself;
+    /// treated like `accepted`.
+    enum Status: String, Sendable { case accepted, partial, rejected, pending }
     let status: Status?
     let dates: [String]
     let rejectedDates: [String]?
@@ -219,7 +221,7 @@ struct SleepPackageReceipt: Sendable, Equatable {
     var notStoredDates: [String] {
         switch status {
         case .partial, .rejected: return rejectedDates ?? dates
-        case .accepted, nil: return []
+        case .accepted, .pending, nil: return []
         }
     }
 }

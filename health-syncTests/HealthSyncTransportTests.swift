@@ -91,6 +91,9 @@ struct HealthSyncTransportTests {
         #expect(rejected.sleepPackage?.notStoredDates == ["2026-01-01"])
         let accepted = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"accepted","dates":["2026-01-01"]}}"#)
         #expect(accepted.sleepPackage?.notStoredDates == [])
+        let pending = try await receipt(#"{"status":"ok","id":7,"sleep_package":{"status":"pending","dates":["2026-01-01"]}}"#)
+        #expect(pending.sleepPackage?.status == .pending)
+        #expect(pending.sleepPackage?.notStoredDates == [])
         // Unknown status and wrong types are ignored, never a failed upload.
         let unknown = try await receipt(#"{"status":"ok","id":7,"sync_kind":5,"sleep_package":{"status":"later","dates":"x","rejected_dates":[1,"2026-01-03"]}}"#)
         #expect(unknown.syncKind == nil)

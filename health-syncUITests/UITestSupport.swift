@@ -73,4 +73,16 @@ extension XCTestCase {
         XCTFail("Cannot reach \(element)", file: file, line: line)
         return element
     }
+
+    /// Scrolls the Settings main screen to a navigation card and opens it.
+    /// Identifiers: `settings-data-link`, `settings-notifications-link`,
+    /// `settings-account-link`, `settings-upload-history`.
+    @MainActor
+    func openSettingsDestination(_ identifier: String, in app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let link = app.buttons[identifier]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "Missing \(identifier)", file: file, line: line)
+        scrollToElement(link, in: app)
+        link.tap()
+    }
 }
