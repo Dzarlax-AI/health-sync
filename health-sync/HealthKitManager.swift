@@ -798,11 +798,6 @@ actor HealthKitManager: HealthDataFetching {
         }
     }
 
-    // Raw point collected inside nonisolated closure — no HealthKit types, no formatForServer
-    private struct SumPoint: Sendable {
-        let date: Date; let value: Double; let source: String
-    }
-
     private func fetchSUMMetric(_ def: MetricDef, since: Date, until: Date? = nil,
                                 options: HealthReadOptions = .regular) async throws -> MetricData? {
         var cal = Calendar.current
@@ -813,8 +808,12 @@ actor HealthKitManager: HealthDataFetching {
         // Retain the complete first bucket when a retry begins mid-hour.
         let pred = HKQuery.predicateForSamples(withStart: anchor, end: until)
         let endDate = until ?? Date()
+        let unit = def.unit
 
-        let rawPoints: [SumPoint]? = try await runQuery { completion in
+        // Hour buckets as HealthKit's statistics see them (one source per
+        // hour, Watch first, then iPhone). Collected inside the nonisolated
+        // closure as plain values — no HealthKit types, no formatForServer.
+        let buckets: [SummedSampleDedup.Bucket]? = try await runQuery { completion in
             let q = HKStatisticsCollectionQuery(
                 quantityType: HKQuantityType(def.identifier),
                 quantitySamplePredicate: pred,
@@ -826,37 +825,56 @@ actor HealthKitManager: HealthDataFetching {
                 if let err { completion(.failure(err)); return }
                 guard let collection else { completion(.success(nil)); return }
 
-                var points: [SumPoint] = []
+                var buckets: [SummedSampleDedup.Bucket] = []
+                var anyValue = false
                 collection.enumerateStatistics(from: anchor, to: endDate) { stats, _ in
                     let sources = stats.sources ?? []
-                    let best = sources.first(where: {
-                        $0.name.localizedCaseInsensitiveContains("Ultra") ||
-                        $0.name.localizedCaseInsensitiveContains("Apple Watch") ||
-                        $0.name.localizedCaseInsensitiveContains("Watch")
-                    }) ?? sources.first(where: {
-                        $0.name.localizedCaseInsensitiveContains("iPhone")
-                    }) ?? sources.first
-
-                    let qty = best.flatMap { stats.sumQuantity(for: $0) } ?? stats.sumQuantity()
-                    guard let qty, qty.is(compatibleWith: def.unit) else { return }
-                    let val = qty.doubleValue(for: def.unit)
-                    guard val > 0 else { return }
-                    points.append(SumPoint(date: stats.startDate, value: val, source: best?.name ?? "iPhone"))
+                    let best = SummedSampleDedup.bestSourceIndex(sources.map(\.name)).map { sources[$0] }
+                    let own = best.flatMap { stats.sumQuantity(for: $0) }
+                    let qty = own ?? stats.sumQuantity()
+                    let value = qty.flatMap { $0.is(compatibleWith: unit) ? $0.doubleValue(for: unit) : nil }
+                    if value != nil { anyValue = true }
+                    buckets.append(.init(start: stats.startDate, end: stats.endDate,
+                                         sourceName: best?.name, sourceBundle: best?.bundleIdentifier,
+                                         value: value, isMergedSum: own == nil))
                 }
-                completion(.success(points.isEmpty ? nil : points))
+                completion(.success(anyValue ? buckets : nil))
             }
             return q
         }
 
-        guard let rawPoints else { return nil }
+        guard let buckets else { return nil }
+
+        // Same-source duplicates: the samples of the same window, so the
+        // extra copies HealthKit summed can be taken back out of their hours.
+        // Read only when the hours hold data; bounded by the read window
+        // (≤ 30 days in history, the sync delta otherwise).
+        let samples: [SummedSampleDedup.Sample] = try await runQuery { completion in
+            HKSampleQuery(
+                sampleType: HKQuantityType(def.identifier),
+                predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil
+            ) { _, raw, err in
+                if let err { completion(.failure(err)); return }
+                let out: [SummedSampleDedup.Sample] = (raw ?? []).compactMap { obj in
+                    guard let s = obj as? HKQuantitySample, s.quantity.is(compatibleWith: unit) else { return nil }
+                    return .init(uuid: s.uuid.uuidString,
+                                 sourceBundle: s.sourceRevision.source.bundleIdentifier,
+                                 start: s.startDate, end: s.endDate,
+                                 value: s.quantity.doubleValue(for: unit))
+                }
+                completion(.success(out))
+            }
+        }
+
+        let rawPoints = SummedSampleDedup.points(buckets: buckets, samples: samples)
         // Format dates in actor-isolated context, after the await. In history
         // mode a bucket belongs to the chunk containing its hour start (the
         // predicate stays an overlap one, so every bucket sees all its samples).
-        let samples = rawPoints
+        let data = rawPoints
             .filter { options.ownsBucket($0.date, since: since, until: until) }
             .map { p in MetricSample.qty(date: serverDate(p.date, in: options.zone), value: p.value, source: p.source) }
-        guard !samples.isEmpty else { return nil }
-        return MetricData(name: def.name, units: def.serverUnits, data: samples)
+        guard !data.isEmpty else { return nil }
+        return MetricData(name: def.name, units: def.serverUnits, data: data)
     }
 
     // MARK: - Category events
