@@ -4,11 +4,12 @@ import Foundation
 //
 // `HKStatisticsCollectionQuery(.cumulativeSum, .separateBySource)` resolves
 // overlap only *between* sources. Inside one source every sample is summed,
-// so a source that writes the same sample several times (seen with Withings
-// basal energy in 2019–2020: identical daily samples) inflates the hourly
-// sums. The reader keeps the statistics query, so hours without duplicates
-// stay byte-identical to the Health app, and subtracts what the extra copies
-// added to the chosen source's hour buckets.
+// so a source that writes several samples with the same start (seen with
+// Withings basal energy in 2019–2020: a duplicated daily sample plus a
+// same-start sample ending at midnight) inflates the hourly sums. The reader
+// keeps the statistics query, so hours without such samples stay identical
+// to the Health app, and subtracts what the dropped samples added to the
+// chosen source's hour buckets.
 //
 // Pure values only: the HealthKit callbacks copy what they need into these
 // records, which keeps the logic testable without a health store.
@@ -66,33 +67,38 @@ nonisolated enum SummedSampleDedup {
     private struct Key: Hashable {
         let source: String
         let start: Date
-        let end: Date
     }
 
-    /// The samples to drop: in every group of two or more samples from the
-    /// same source with the same start and end, all but one. HealthKit does
-    /// not expose when a sample was created, so the kept copy is the one with
-    /// the largest UUID string; the choice only matters when the copies'
-    /// values differ, and it is deterministic across reads.
+    /// The samples to drop. Within one source, samples that share a start
+    /// collapse to the longest one: every other sample with that start lies
+    /// inside it and is dropped (one sample per source and start, as the old
+    /// XML importer kept). Identical copies (same start and end) are the
+    /// special case. Never across sources, and never for samples with
+    /// different starts, even when they overlap or nest.
+    ///
+    /// Among equally long samples the kept one has the largest UUID string:
+    /// HealthKit does not expose when a sample was created, and the choice
+    /// is deterministic across reads.
     static func extraCopies(_ samples: [Sample]) -> [Sample] {
         var groups: [Key: [Sample]] = [:]
         groups.reserveCapacity(samples.count)
         for s in samples {
-            groups[Key(source: s.sourceBundle, start: s.start, end: s.end), default: []].append(s)
+            groups[Key(source: s.sourceBundle, start: s.start), default: []].append(s)
         }
         var extra: [Sample] = []
         for (_, group) in groups where group.count > 1 {
-            let kept = group.max(by: { $0.uuid < $1.uuid })!
+            let kept = group.max(by: { ($0.end, $0.uuid) < ($1.end, $1.uuid) })!
+            // Same start and end ≤ kept.end: each one lies inside `kept`.
             extra.append(contentsOf: group.filter { $0.uuid != kept.uuid })
         }
         return extra
     }
 
-    /// Number of duplicate groups (same source, start and end, two or more
-    /// samples) in `samples`.
+    /// Number of groups (same source and start, two or more samples) in
+    /// `samples`.
     static func duplicateGroupCount(_ samples: [Sample]) -> Int {
         var counts: [Key: Int] = [:]
-        for s in samples { counts[Key(source: s.sourceBundle, start: s.start, end: s.end), default: 0] += 1 }
+        for s in samples { counts[Key(source: s.sourceBundle, start: s.start), default: 0] += 1 }
         return counts.values.filter { $0 > 1 }.count
     }
 

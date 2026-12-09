@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import health_sync
 
-/// Summed metrics drop same-source duplicate samples (same source, start and
-/// end) and keep the per-hour source rule (Watch first, then iPhone).
+/// Summed metrics keep one sample per source and start (the longest) and
+/// keep the per-hour source rule (Watch first, then iPhone).
 struct SummedSampleDedupTests {
     private typealias S = SummedSampleDedup.Sample
     private typealias B = SummedSampleDedup.Bucket
@@ -120,6 +120,46 @@ struct SummedSampleDedupTests {
         let b = buckets(2, samples: samples) { _ in ("Withings", withings) }
         let points = SummedSampleDedup.points(buckets: b, samples: samples)
         #expect(points.map(\.value) == [10])
+    }
+
+    @Test func withingsShapeFullDayPairPlusMidnightPartialYieldsV() {
+        // 2019–2020 Withings basal: two identical full-day samples and a
+        // same-start sample ending at local midnight (1 h in summer, 2 h in
+        // winter). One sample per source and start: the longest stays.
+        for partialHours in [1.0, 2.0] {
+            let v = 1_968.0
+            let day = [sample("A", withings, h(0), h(24), v),
+                       sample("B", withings, h(0), h(24), v),
+                       sample("C", withings, h(0), h(partialHours), v * (24 - 2 * partialHours) / 24)]
+            #expect(SummedSampleDedup.duplicateGroupCount(day) == 1)
+            #expect(Set(SummedSampleDedup.extraCopies(day).map(\.uuid)) == ["A", "C"])
+            let b = buckets(24, samples: day) { _ in ("Withings", withings) }
+            #expect(b.compactMap(\.value).reduce(0, +) > 2.8 * v) // what HealthKit sums
+            let points = SummedSampleDedup.points(buckets: b, samples: day)
+            #expect(points.count == 24)
+            #expect(points.allSatisfy { abs($0.value - v / 24) < 1e-9 })
+            #expect(abs(points.map(\.value).reduce(0, +) - v) < 1e-6)
+        }
+    }
+
+    @Test func sameStartLongerSampleFromAnotherSourceIsNotDeduplicated() {
+        let samples = [sample("W", withings, h(0), h(1), 50),
+                       sample("P", phone, h(0), h(24), 2_400)]
+        #expect(SummedSampleDedup.extraCopies(samples).isEmpty)
+        #expect(SummedSampleDedup.duplicateGroupCount(samples) == 0)
+        let b = buckets(2, samples: samples) { _ in ("Withings", withings) }
+        #expect(SummedSampleDedup.points(buckets: b, samples: samples).map(\.value) == [50])
+    }
+
+    @Test func nestedSamplesWithDifferentStartsAreNotDeduplicated() {
+        let samples = [sample("L", withings, h(0), h(24), 2_400),
+                       sample("N", withings, h(2), h(3), 30),
+                       sample("O", withings, h(2.5), h(26), 99)]
+        #expect(SummedSampleDedup.extraCopies(samples).isEmpty)
+        let b = buckets(24, samples: samples) { _ in ("Withings", withings) }
+        let points = SummedSampleDedup.points(buckets: b, samples: samples)
+        let expected = b.compactMap { x in x.value.map { SummedSampleDedup.Point(date: x.start, value: $0, source: "Withings") } }
+        #expect(points == expected)
     }
 
     @Test func dedupStaysFastOnAYearOfMinuteSamples() {
