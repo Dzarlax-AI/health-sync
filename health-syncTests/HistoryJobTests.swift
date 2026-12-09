@@ -125,7 +125,8 @@ struct HistoryJobTests {
         let sessions = transport.sessions.compactMap { $0 }
         #expect(sessions.count == transport.metricUploadCount)
         #expect(Set(sessions.map(\.id)) == [job.id])
-        #expect(sessions.allSatisfy { $0.total == job.totalChunks && $0.kind == "history" })
+        // The total counts only the /health chunks (workouts go elsewhere).
+        #expect(sessions.allSatisfy { $0.total == job.sleepChunks + job.metricChunks && $0.kind == "history" })
         let metricNumbers = (1...job.totalChunks).filter { $0 % 3 != 0 } // sleep, metrics, workouts per window
         #expect(sessions.map { $0.chunk! } == metricNumbers)
         // Oldest first.
@@ -253,7 +254,8 @@ struct HistoryJobTests {
         let pieces = try! #require(HistoryPlanner.split(chunk, calendar: calendar))
         #expect(pieces.map(\.groups) == [[.activity], [.vitals]])
         #expect(pieces.allSatisfy { $0.number == 4 && $0.start == chunk.start && $0.end == chunk.end })
-        #expect(HistoryPlanner.split(pieces[0], calendar: calendar) == nil)
+        // A single group then splits by metric (see HistoryByteCapTests).
+        #expect(HistoryPlanner.split(pieces[0], calendar: calendar)?.allSatisfy { !$0.keys.isEmpty } == true)
         #expect(HistoryPlanner.incompleteEntries(pieces[0], calendar: calendar)
                 == ["\(HistoryPlanner.wakeDate(start, calendar: calendar)) activity"])
         var backfill = chunk; backfill.mode = .newTypeBackfill; backfill.groups = []
@@ -423,7 +425,7 @@ struct HistoryJobTests {
         await engine.resumeHistoryUpload()
         let job = try #require(state.value.historyJob)
         #expect(job.status == .incomplete)
-        #expect(job.incompleteDates == ["\(HistoryPlanner.wakeDate(badDay, calendar: calendar)) workouts"])
+        #expect(job.incompleteDates == ["\(HistoryPlanner.wakeDate(badDay, calendar: calendar)) workouts (too large to send)"])
         #expect(job.oversized.count == 1 && job.oversized.first?.isWorkouts == true)
         #expect(job.oversized.first?.start == badDay)
     }

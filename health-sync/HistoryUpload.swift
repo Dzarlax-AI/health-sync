@@ -20,6 +20,14 @@ enum HistoryUploadPolicy {
     static let earliestPlausibleDay = "2000-01-01"
     /// `X-Sync-Kind` value; the server stores it in `processing_kind`.
     static let syncKind = "history"
+    /// A history request whose encoded body is larger than this is split
+    /// before it is sent, by the same planner as a 413 (`HistoryPlanner.split`).
+    static let targetRequestBytes = 8 << 20
+    /// The server rejects bodies above 16 MiB (`maxIngestBodyBytes`). A piece
+    /// that cannot shrink is still sent up to this size (a safety margin
+    /// below the server limit) and recorded as too large above it, without
+    /// a 413 round trip.
+    static let maxRequestBytes = 15 << 20
 
     /// What a history run of this configuration sends.
     static func scope(for config: SyncConfiguration) -> HistoryScope {
@@ -191,8 +199,12 @@ struct HistoryJobState: Codable, Equatable, Sendable {
     var queue: [HistoryChunk]
     /// Chunk numbers with no work left.
     var finishedChunks: [Int] = []
-    /// Unsendable requests (413 at the smallest piece), descriptor kept.
+    /// Unsendable requests (413 or over `maxRequestBytes` at the smallest
+    /// piece), descriptor kept.
     var oversized: [HistoryChunk] = []
+    /// Numbers of the sleep and metrics chunks that posted at least one
+    /// request to `/health`. Optional so jobs saved before it decode.
+    var postedChunks: [Int]? = nil
     /// Wake dates (sleep) or "date metric" entries (metrics) not sent.
     var incompleteDates: [String] = []
     var uploadedPoints: Int = 0
@@ -208,6 +220,21 @@ struct HistoryJobState: Codable, Equatable, Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZoneID.flatMap(TimeZone.init(identifier:)) ?? fallback
         return calendar
+    }
+
+    /// `X-Sync-Session-Total` for the next request: the distinct `/health`
+    /// chunk numbers already posted plus those still queued. Workouts go to
+    /// `/health/workouts`, which ignores the session, so they never count;
+    /// pieces share their chunk number, so splits never change it; an empty
+    /// chunk leaves the count once it is read. The server counts distinct
+    /// chunk numbers, so the last request of a run announces the exact
+    /// number posted unless trailing chunks turn out empty (then the
+    /// session ends by its timeout, as before). Jobs saved before posted
+    /// chunks were recorded count their finished chunks instead (an upper
+    /// bound).
+    var sessionTotal: Int {
+        let posted = Set(postedChunks ?? finishedChunks)
+        return posted.union(queue.filter { !$0.isWorkouts }.map(\.number)).count
     }
 
     var finishedSleepChunks: Int { sleepChunks - open(.sleep) }
@@ -282,7 +309,7 @@ enum HistoryPlanner {
                                sleepChunks: chunks.filter { $0.channel == .sleep }.count,
                                metricChunks: chunks.filter { $0.channel == .metrics }.count,
                                workoutChunks: chunks.filter { $0.channel == .workouts }.count,
-                               queue: chunks, status: chunks.isEmpty ? .completed : .running,
+                               queue: chunks, postedChunks: [], status: chunks.isEmpty ? .completed : .running,
                                timeZoneID: calendar.timeZone.identifier)
     }
 
@@ -300,9 +327,14 @@ enum HistoryPlanner {
                                queue: chunks, status: .running)
     }
 
-    /// Pieces for a retry after HTTP 413: halve the interval down to one day
-    /// (every channel), then split a metrics chunk by group, or a backfill
-    /// chunk by metric. Nil when it cannot shrink.
+    /// Pieces of a chunk that is too large: after HTTP 413, or before it is
+    /// sent when its encoded body is over `targetRequestBytes`. Halve the
+    /// interval down to one day (every channel), then split a history
+    /// metrics chunk by group, then by metric (halving the sorted key list),
+    /// then halve a single metric's day by hour ranges down to one hour.
+    /// Records are owned by start instant and hourly buckets by hour start,
+    /// so hour pieces partition the day. A backfill chunk splits by metric.
+    /// Nil when it cannot shrink.
     static func split(_ chunk: HistoryChunk, calendar: Calendar) -> [HistoryChunk]? {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: chunk.start),
                                            to: calendar.startOfDay(for: chunk.end)).day ?? 0
@@ -320,15 +352,38 @@ enum HistoryPlanner {
                 return piece
             }
         }
-        if chunk.keys.count > 1 {
+        switch chunk.mode {
+        case .newTypeBackfill:
+            guard chunk.keys.count > 1 else { return nil }
             return chunk.keys.map { piece(chunk, start: chunk.start, end: chunk.end, keys: [$0], calendar: calendar) }
+        case .history:
+            let keys = chunk.keys.isEmpty ? HealthKitManager.readKeys(for: chunk.groups).sorted() : chunk.keys
+            if keys.count > 1 {
+                let half = keys.count / 2
+                return [piece(chunk, start: chunk.start, end: chunk.end, keys: Array(keys[..<half]), calendar: calendar),
+                        piece(chunk, start: chunk.start, end: chunk.end, keys: Array(keys[half...]), calendar: calendar)]
+            }
+            let hours = calendar.dateComponents([.hour], from: chunk.start, to: chunk.end).hour ?? 0
+            guard hours > 1, let mid = calendar.date(byAdding: .hour, value: hours / 2, to: chunk.start),
+                  mid > chunk.start, mid < chunk.end else { return nil }
+            return [piece(chunk, start: chunk.start, end: mid, keys: keys, calendar: calendar),
+                    piece(chunk, start: mid, end: chunk.end, keys: keys, calendar: calendar)]
         }
-        return nil
+    }
+
+    /// Whether an encoded request of `bytes` must not be sent as is: over
+    /// the target while the planner can still split it, or over the hard
+    /// limit at the smallest piece (recorded as too large, never sent).
+    static func isTooLarge(bytes: Int, _ chunk: HistoryChunk, calendar: Calendar) -> Bool {
+        guard bytes > HistoryUploadPolicy.targetRequestBytes else { return false }
+        return bytes > HistoryUploadPolicy.maxRequestBytes || split(chunk, calendar: calendar) != nil
     }
 
     enum StepResult: Equatable {
         /// `notStored`: wake dates the server's `sleep_package` rejected.
-        case accepted(points: Int, notStored: [String] = [])
+        /// `posted`: a request went to `/health` (false for an empty chunk
+        /// and for workouts), for `X-Sync-Session-Total`.
+        case accepted(points: Int, notStored: [String] = [], posted: Bool = true)
         case tooLarge
     }
 
@@ -339,8 +394,15 @@ enum HistoryPlanner {
         guard !job.queue.isEmpty else { return }
         let head = job.queue.removeFirst()
         switch result {
-        case .accepted(let points, let notStored):
+        case .accepted(let points, let notStored, let posted):
             job.uploadedPoints += points
+            if posted, !head.isWorkouts {
+                // A job saved before posted chunks were recorded starts
+                // from its finished chunks (an upper bound).
+                var numbers = job.postedChunks ?? job.finishedChunks
+                if !numbers.contains(head.number) { numbers.append(head.number) }
+                job.postedChunks = numbers
+            }
             // A rejected package is final: record it, never resend it.
             job.incompleteDates += notStored.filter { !job.incompleteDates.contains($0) }
         case .tooLarge:
@@ -348,7 +410,7 @@ enum HistoryPlanner {
                 job.queue.insert(contentsOf: pieces, at: 0)
             } else {
                 job.oversized.append(head)
-                job.incompleteDates += incompleteEntries(head, calendar: calendar)
+                job.incompleteDates += oversizedEntries(head, calendar: calendar)
             }
         }
         if !job.queue.contains(where: { $0.number == head.number }), !job.finishedChunks.contains(head.number) {
@@ -377,10 +439,28 @@ enum HistoryPlanner {
             }
             return dates
         }
-        let day = wakeDate(chunk.start, calendar: calendar)
+        var day = wakeDate(chunk.start, calendar: calendar)
+        if let hours = hourRange(chunk, calendar: calendar) { day += " \(hours)" }
         if chunk.isWorkouts { return ["\(day) workouts"] }
         let names = chunk.keys.isEmpty ? chunk.groups.map(\.rawValue).sorted() : chunk.keys
         return names.map { "\(day) \($0)" }
+    }
+
+    /// The entries of a piece that cannot be sent at its smallest size,
+    /// with the reason (sleep keeps its plain wake dates).
+    static func oversizedEntries(_ chunk: HistoryChunk, calendar: Calendar) -> [String] {
+        let entries = incompleteEntries(chunk, calendar: calendar)
+        return chunk.isSleep ? entries : entries.map { "\($0) (too large to send)" }
+    }
+
+    /// `HH:mm–HH:mm` for a piece shorter than one day, else nil.
+    private static func hourRange(_ chunk: HistoryChunk, calendar: Calendar) -> String? {
+        guard (calendar.dateComponents([.day], from: chunk.start, to: chunk.end).day ?? 0) < 1 else { return nil }
+        func time(_ date: Date) -> String {
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
+            return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
+        return "\(time(chunk.start))–\(time(chunk.end))"
     }
 
     private static func piece(_ chunk: HistoryChunk, start: Date, end: Date, keys: [String],
