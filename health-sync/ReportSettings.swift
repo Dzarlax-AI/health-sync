@@ -211,17 +211,22 @@ enum TimeZoneCatalog {
 /// fixtures and unit tests can stand in for `ServerClient`.
 struct ReportSettingsService {
     var loadSettings: @MainActor () async throws -> ReportSettingsResponse
-    var saveSettings: @MainActor (ReportSettingsUpdate) async throws -> Void
+    /// Writes go only to the given account (fingerprint); the client refuses
+    /// them if the configured account is a different one.
+    var saveSettings: @MainActor (ReportSettingsUpdate, String) async throws -> Void
     var loadGoal: @MainActor () async throws -> SleepGoalResponse
-    var saveGoal: @MainActor (SleepGoalRequest) async throws -> SleepGoalResponse
+    var saveGoal: @MainActor (SleepGoalRequest, String) async throws -> SleepGoalResponse
+    /// The configured account's fingerprint.
+    var account: @MainActor () -> String?
 
     @MainActor
     static var live: ReportSettingsService {
         ReportSettingsService(
             loadSettings: { try await ServerClient.shared.reportSettings() },
-            saveSettings: { try await ServerClient.shared.updateReportSettings($0) },
+            saveSettings: { try await ServerClient.shared.updateReportSettings($0, account: $1) },
             loadGoal: { try await ServerClient.shared.sleepGoal() },
-            saveGoal: { try await ServerClient.shared.saveSleepGoal($0) }
+            saveGoal: { try await ServerClient.shared.saveSleepGoal($0, account: $1) },
+            account: { ServerClient.shared.accountFingerprint() }
         )
     }
 }
@@ -252,6 +257,8 @@ final class ReportSettingsModel {
     var sleepSource = ""
     private(set) var goalHours = 8.0
     private var goalEdited = false
+    /// The account the form was loaded for; every write is bound to it.
+    private var loadedAccount: String?
 
     init(service: ReportSettingsService, now: @escaping () -> Date = { .now }) {
         self.service = service
@@ -280,6 +287,7 @@ final class ReportSettingsModel {
     func load() async {
         phase = .loading
         saveState = .idle
+        loadedAccount = service.account()
         let loadedSettings: Result<ReportSettingsResponse, Error>
         do { loadedSettings = .success(try await service.loadSettings()) } catch { loadedSettings = .failure(error) }
         let loadedGoal: Result<SleepGoalResponse, Error>
@@ -335,8 +343,9 @@ final class ReportSettingsModel {
         let pending = update
         var settingsFailure: String?
         if !pending.isEmpty {
+            guard let account = currentLoadedAccount() else { return }
             do {
-                try await service.saveSettings(pending.validated())
+                try await service.saveSettings(pending.validated(), account)
                 if let value = pending.reportLang { savedLang = value }
                 if let value = pending.timezone { savedTimeZone = value }
                 if let value = pending.preferredSleepSource { savedSleepSource = value }
@@ -349,10 +358,11 @@ final class ReportSettingsModel {
             return
         }
         if goalIsDirty {
+            guard let account = currentLoadedAccount() else { return }
             do {
                 let zone = TimeZone(identifier: savedTimeZone) ?? .current
                 let request = try SleepGoalRequest.make(hours: goalHours, now: now(), timeZone: zone)
-                let saved = try await service.saveGoal(request)
+                let saved = try await service.saveGoal(request, account)
                 savedGoalHours = saved.goal?.goalHours ?? request.goalHours
                 goalEdited = false
             } catch {
@@ -364,6 +374,16 @@ final class ReportSettingsModel {
             }
         }
         saveState = .saved
+    }
+
+    /// The loaded account if it is still the configured one; otherwise the
+    /// save stops before sending anything to the other account.
+    private func currentLoadedAccount() -> String? {
+        guard let loadedAccount, service.account() == loadedAccount else {
+            saveState = .failed(String(localized: "The account changed. Open this screen again."))
+            return nil
+        }
+        return loadedAccount
     }
 
     private static func message(_ error: Error) -> String {

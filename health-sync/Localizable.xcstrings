@@ -13842,6 +13842,28 @@
           }
         }
       }
+    },
+    "The account changed. Open this screen again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account changed. Open this screen again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт сменился. Откройте этот экран заново."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nalog je promenjen. Ponovo otvorite ovaj ekran."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

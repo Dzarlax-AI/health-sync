@@ -30,6 +30,32 @@ enum HistoryUploadPolicy {
     }
 }
 
+/// How a HealthKit read assigns records. Regular sync keeps its overlap
+/// reads; a history chunk owns exactly the records that start inside it
+/// (`[since, until)`), and the hourly buckets whose hour starts inside it,
+/// so adjacent chunks and 413 pieces emit every record exactly once.
+nonisolated struct HealthReadOptions: Sendable, Equatable {
+    var ownsByStart = false
+    /// Formatting and hour anchoring; nil is the device time zone.
+    var timeZone: TimeZone?
+
+    static let regular = HealthReadOptions()
+    static func history(_ timeZone: TimeZone) -> HealthReadOptions {
+        HealthReadOptions(ownsByStart: true, timeZone: timeZone)
+    }
+
+    var zone: TimeZone { timeZone ?? .current }
+
+    /// Whether a raw record starting at `start` belongs to this read.
+    func owns(_ start: Date, since: Date, until: Date?) -> Bool {
+        guard ownsByStart else { return true }
+        return start >= since && until.map { start < $0 } ?? true
+    }
+
+    /// Whether an hourly bucket starting at `hour` belongs to this read.
+    func ownsBucket(_ hour: Date, since: Date, until: Date?) -> Bool { owns(hour, since: since, until: until) }
+}
+
 /// The channels of one history run, fixed into every chunk descriptor when
 /// the run is planned so a resend never depends on later settings (C9).
 struct HistoryScope: Equatable, Sendable {
@@ -166,6 +192,18 @@ struct HistoryJobState: Codable, Equatable, Sendable {
     var incompleteDates: [String] = []
     var uploadedPoints: Int = 0
     var status: Status
+    /// The planning calendar's time zone. Reads, wake-date formatting and
+    /// 413 splits use it, so a device time-zone change mid-job cannot move
+    /// a record or a wake date across a saved boundary. Optional so jobs
+    /// saved before it decode (they use the device zone).
+    var timeZoneID: String? = nil
+
+    /// The calendar every step of this job uses.
+    func calendar(fallback: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZoneID.flatMap(TimeZone.init(identifier:)) ?? fallback
+        return calendar
+    }
 
     var finishedSleepChunks: Int { sleepChunks - open(.sleep) }
     var finishedMetricChunks: Int { metricChunks - open(.metrics) }
@@ -234,11 +272,13 @@ enum HistoryPlanner {
     static func job(depth: HistoryDepth?, start: Date, end: Date, scope: HistoryScope,
                     calendar: Calendar, id: String = UUID().uuidString) -> HistoryJobState {
         let chunks = plan(start: start, end: end, scope: scope, calendar: calendar)
+        // A run with nothing to send is finished, never left running.
         return HistoryJobState(id: id, depth: depth, start: start, end: end, totalChunks: chunks.count,
                                sleepChunks: chunks.filter { $0.channel == .sleep }.count,
                                metricChunks: chunks.filter { $0.channel == .metrics }.count,
                                workoutChunks: chunks.filter { $0.channel == .workouts }.count,
-                               queue: chunks, status: .running)
+                               queue: chunks, status: chunks.isEmpty ? .completed : .running,
+                               timeZoneID: calendar.timeZone.identifier)
     }
 
     /// The new-type backfill as runner chunks: the same windows and keys as
@@ -309,9 +349,13 @@ enum HistoryPlanner {
         if !job.queue.contains(where: { $0.number == head.number }), !job.finishedChunks.contains(head.number) {
             job.finishedChunks.append(head.number)
         }
-        if job.queue.isEmpty {
-            job.status = job.oversized.isEmpty && job.incompleteDates.isEmpty ? .completed : .incomplete
-        }
+        finishIfDone(&job)
+    }
+
+    /// Marks a running job with no work left as finished.
+    static func finishIfDone(_ job: inout HistoryJobState) {
+        guard job.queue.isEmpty, !job.isFinished else { return }
+        job.status = job.oversized.isEmpty && job.incompleteDates.isEmpty ? .completed : .incomplete
     }
 
     /// What an unsendable piece leaves out of the result.
@@ -376,16 +420,25 @@ protocol SyncRequestExporting: Sendable {
                               session: SyncUploadSession?) async throws -> ExportedSyncRequest
     /// Builds exactly the request `uploadWorkouts` would send, without sending it.
     func exportWorkoutsRequest(_ payload: WorkoutsPayload, configuration: SyncConfiguration) throws -> ExportedSyncRequest
+    /// Sends a prepared metrics request byte for byte (adding only the API
+    /// key), so a retry after a lost acknowledgement repeats it exactly.
+    func sendPreparedMetrics(_ request: ExportedSyncRequest, configuration: SyncConfiguration) async throws -> TransportReceipt
+    /// Sends a prepared workouts request byte for byte; `expected` workouts
+    /// must be acknowledged.
+    func sendPreparedWorkouts(_ request: ExportedSyncRequest, expected: Int,
+                              configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt
 }
 
 extension ExportedSyncRequest {
     /// Only contract headers are ever exported: never the API key, a cookie
     /// or any other credential, whatever the transport adds later.
+    static let exportableHeaders: Set<String> = [
+        "content-type", "x-sync-session", "x-sync-session-total", "x-sync-chunk", "x-sync-kind",
+        "x-health-metrics-contract",
+    ]
+
     static func exportable(_ headers: [String: String]) -> [String: String] {
-        headers.filter { key, _ in
-            let lower = key.lowercased()
-            return lower == "content-type" || lower.hasPrefix("x-sync-") || lower.hasPrefix("x-health-")
-        }
+        headers.filter { exportableHeaders.contains($0.key.lowercased()) }
     }
 }
 
@@ -394,20 +447,92 @@ enum HistoryExportWriter {
     /// (method, path, non-secret headers) per request.
     @discardableResult
     static func write(_ requests: [(name: String, request: ExportedSyncRequest)], to directory: URL) throws -> [URL] {
+        try requests.flatMap { try write($0.name, $0.request, to: directory) }
+    }
+
+    /// Writes one request as soon as it is built, so an export holds at
+    /// most one body in memory. Returns the request and body file URLs.
+    static func write(_ name: String, _ request: ExportedSyncRequest, to directory: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var files: [URL] = []
-        for (name, request) in requests {
-            let body = directory.appendingPathComponent("\(name).body.json")
-            let meta = directory.appendingPathComponent("\(name).request.json")
-            try request.body.write(to: body, options: .atomic)
-            let fields = ["method": request.method, "path": request.path]
-                .merging(ExportedSyncRequest.exportable(request.headers).mapKeys { "header:\($0)" }) { $1 }
-            try encoder.encode(fields).write(to: meta, options: .atomic)
-            files += [meta, body]
-        }
-        return files
+        let body = directory.appendingPathComponent("\(name).body.json")
+        let meta = directory.appendingPathComponent("\(name).request.json")
+        try request.body.write(to: body, options: .atomic)
+        let fields = ["method": request.method, "path": request.path]
+            .merging(ExportedSyncRequest.exportable(request.headers).mapKeys { "header:\($0)" }) { $1 }
+        try encoder.encode(fields).write(to: meta, options: .atomic)
+        return [meta, body]
+    }
+}
+
+/// The encoded request of the history chunk in flight, saved before it is
+/// sent. A retry of an unacknowledged chunk resends these exact bytes, even
+/// if HealthKit data or the server contract changed meanwhile. Never holds
+/// the API key.
+struct HistoryInFlightRequest: Equatable, Sendable {
+    var fingerprint: String
+    var jobID: String
+    var chunk: HistoryChunk
+    var request: ExportedSyncRequest
+    /// Points (metrics) or workouts (workouts chunk) the request carries.
+    var count: Int
+}
+
+protocol HistoryInFlightStoring: AnyObject {
+    func load() -> HistoryInFlightRequest?
+    func save(_ request: HistoryInFlightRequest) throws
+    func delete()
+}
+
+/// Keeps the in-flight request in memory (injected engines and tests).
+final class InMemoryHistoryInFlightStore: HistoryInFlightStoring {
+    private(set) var value: HistoryInFlightRequest?
+    private(set) var saveCount = 0
+    func load() -> HistoryInFlightRequest? { value }
+    func save(_ request: HistoryInFlightRequest) throws { value = request; saveCount += 1 }
+    func delete() { value = nil }
+}
+
+/// Application Support/health-sync/history-in-flight: `request.json`
+/// (descriptor, method, path, contract headers) and `request.body`.
+final class HistoryInFlightFileStore: HistoryInFlightStoring {
+    private struct Meta: Codable {
+        var fingerprint: String; var jobID: String; var chunk: HistoryChunk
+        var method: String; var path: String; var headers: [String: String]; var count: Int
+    }
+    private let directory: URL
+
+    init(directory: URL? = nil) {
+        self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("health-sync/history-in-flight", isDirectory: true)
+    }
+
+    private var metaURL: URL { directory.appendingPathComponent("request.json") }
+    private var bodyURL: URL { directory.appendingPathComponent("request.body") }
+
+    func load() -> HistoryInFlightRequest? {
+        guard let data = try? Data(contentsOf: metaURL), let meta = try? JSONDecoder().decode(Meta.self, from: data),
+              let body = try? Data(contentsOf: bodyURL) else { return nil }
+        return HistoryInFlightRequest(fingerprint: meta.fingerprint, jobID: meta.jobID, chunk: meta.chunk,
+                                      request: ExportedSyncRequest(method: meta.method, path: meta.path,
+                                                                   headers: meta.headers, body: body),
+                                      count: meta.count)
+    }
+
+    func save(_ value: HistoryInFlightRequest) throws {
+        delete()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try value.request.body.write(to: bodyURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let meta = Meta(fingerprint: value.fingerprint, jobID: value.jobID, chunk: value.chunk,
+                        method: value.request.method, path: value.request.path,
+                        headers: ExportedSyncRequest.exportable(value.request.headers), count: value.count)
+        try JSONEncoder().encode(meta).write(to: metaURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func delete() {
+        try? FileManager.default.removeItem(at: metaURL)
+        try? FileManager.default.removeItem(at: bodyURL)
     }
 }
 

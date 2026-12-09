@@ -22,13 +22,46 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
                        configuration: SyncConfiguration,
                        session: SyncUploadSession? = nil) async throws -> TransportReceipt {
         let request = try await metricsRequest(payload, configuration: configuration, session: session)
-        let object = try await send(request).object
+        return try Self.metricsReceipt(try await send(request).object)
+    }
+
+    private static func metricsReceipt(_ object: JSONObject) throws -> TransportReceipt {
         guard object.string("status") == "ok", !object.hasMeaningfulError,
               let id = object.validID else {
             throw SyncTransportError.invalidAcknowledgement
         }
         return TransportReceipt(id: id, syncKind: object.string("sync_kind"),
                                 sleepPackage: object.sleepPackage)
+    }
+
+    func sendPreparedMetrics(_ request: ExportedSyncRequest,
+                             configuration: SyncConfiguration) async throws -> TransportReceipt {
+        try Self.metricsReceipt(try await send(preparedRequest(request, configuration: configuration)).object)
+    }
+
+    func sendPreparedWorkouts(_ request: ExportedSyncRequest, expected: Int,
+                              configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt {
+        try Self.workoutsReceipt(try await send(preparedRequest(request, configuration: configuration)).object,
+                                 expected: expected)
+    }
+
+    /// The saved request on the wire: its exact path, contract headers and
+    /// body, plus the API key of the current configuration.
+    private func preparedRequest(_ prepared: ExportedSyncRequest, configuration: SyncConfiguration) throws -> URLRequest {
+        guard var components = URLComponents(url: configuration.endpoint, resolvingAgainstBaseURL: false) else {
+            throw SyncTransportError.configuration
+        }
+        components.path = prepared.path
+        guard let url = components.url else { throw SyncTransportError.configuration }
+        var request = URLRequest(url: url, timeoutInterval: 120)
+        request.httpMethod = prepared.method
+        request.httpBody = prepared.body
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in ExportedSyncRequest.exportable(prepared.headers) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        request.setValue(configuration.apiKey, forHTTPHeaderField: "X-API-Key")
+        return request
     }
 
     func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
@@ -88,6 +121,10 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
                         configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt {
         let data = try Self.workoutsBody(payload)
         let object = try await post(path: "/health/workouts", body: data, configuration: configuration)
+        return try Self.workoutsReceipt(object, expected: payload.data.workouts.count)
+    }
+
+    private static func workoutsReceipt(_ object: JSONObject, expected: Int) throws -> WorkoutTransportReceipt {
         guard object.string("status") == "ok", !object.hasMeaningfulError,
               let id = object.validID else {
             throw SyncTransportError.invalidAcknowledgement
@@ -95,7 +132,6 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
         guard let ingested = object.int("ingested"), let failed = object.int("failed") else {
             throw SyncTransportError.invalidAcknowledgement
         }
-        let expected = payload.data.workouts.count
         guard failed == 0, ingested == expected else {
             throw SyncTransportError.partialAcknowledgement
         }

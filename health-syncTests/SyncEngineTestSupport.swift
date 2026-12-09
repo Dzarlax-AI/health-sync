@@ -44,12 +44,35 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     /// Builds the metrics payload of `fetchNewTypes`; `newTypeMetrics` by default.
     var newTypePayload: ((Set<String>, Date, Date?) -> HealthPayload)?
     var earliestSample: Date?
-    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+    var earliestError: Error?
+    var earliestScopes: [HistoryScope] = []
+    /// The time zone of every history read, in call order.
+    var historyTimeZones: [String] = []
+    struct HistoryMetricsFetch { let groups: Set<MetricGroup>; let since: Date; let until: Date }
+    var historyMetricsFetches: [HistoryMetricsFetch] = []
+    var historyWorkoutFetches: [(Date, Date)] = []
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>,
+                           timeZone: TimeZone) async throws -> HealthPayload {
         historySleepFetches.append(.init(since: since, until: until, owned: publishWakeDates))
+        historyTimeZones.append(timeZone.identifier)
         if let fetchError { throw fetchError }
         return historySleep?(since, until, publishWakeDates) ?? HealthPayload(metrics: [])
     }
-    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? { earliestSample }
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload {
+        historyMetricsFetches.append(.init(groups: groups, since: since, until: until))
+        historyTimeZones.append(timeZone.identifier)
+        return try await fetchMetrics(groups: groups, since: since, until: until)
+    }
+    func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
+        historyWorkoutFetches.append((since, until))
+        return try await fetchWorkouts(since: since, until: until, includeHRTimeline: includeHRTimeline)
+    }
+    func earliestSampleDate(scope: HistoryScope) async throws -> Date? {
+        earliestScopes.append(scope)
+        if let earliestError { throw earliestError }
+        return earliestSample
+    }
     func requestAuthorization() async throws {}
     /// Builds the `fetchMetrics` payload per call; the fixed fields by default.
     var metricsPayload: ((Set<MetricGroup>, Date, Date?) -> HealthPayload)?
@@ -84,7 +107,51 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     func cancelActiveQueries() async { cancelCount += 1 }
 }
 
-final class SuccessTestTransport: SyncTransport, @unchecked Sendable {
+final class SuccessTestTransport: SyncTransport, SyncRequestExporting, @unchecked Sendable {
+    /// Every prepared request body sent, in order (lost-ACK replay checks).
+    var sentBodies: [Data] = []
+    private var preparedMetrics: [String: (HealthPayload, SyncUploadSession?)] = [:]
+    private var preparedWorkouts: [String: WorkoutsPayload] = [:]
+    private static func key(_ request: ExportedSyncRequest) -> String {
+        request.headers.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
+            + "|" + request.body.base64EncodedString()
+    }
+    func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
+                              session: SyncUploadSession?) async throws -> ExportedSyncRequest {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        encoder.userInfo[healthMetricsContractCodingKey] = true
+        var headers = ["Content-Type": "application/json", "X-Health-Metrics-Contract": "2"]
+        if let session {
+            headers["X-Sync-Session"] = session.id
+            headers["X-Sync-Session-Total"] = String(session.total)
+            headers["X-Sync-Chunk"] = session.chunk.map(String.init)
+            headers["X-Sync-Kind"] = session.kind
+        }
+        let request = ExportedSyncRequest(method: "POST", path: "/health", headers: headers,
+                                          body: try encoder.encode(payload))
+        preparedMetrics[Self.key(request)] = (payload, session)
+        return request
+    }
+    func exportWorkoutsRequest(_ payload: WorkoutsPayload, configuration: SyncConfiguration) throws -> ExportedSyncRequest {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let request = ExportedSyncRequest(method: "POST", path: "/health/workouts",
+                                          headers: ["Content-Type": "application/json"], body: try encoder.encode(payload))
+        preparedWorkouts[Self.key(request)] = payload
+        return request
+    }
+    func sendPreparedMetrics(_ request: ExportedSyncRequest, configuration: SyncConfiguration) async throws -> TransportReceipt {
+        sentBodies.append(request.body)
+        guard let (payload, session) = preparedMetrics[Self.key(request)] else { throw SyncTransportError.configuration }
+        return try await uploadMetrics(payload, configuration: configuration, session: session)
+    }
+    func sendPreparedWorkouts(_ request: ExportedSyncRequest, expected: Int,
+                              configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt {
+        sentBodies.append(request.body)
+        guard let payload = preparedWorkouts[Self.key(request)] else { throw SyncTransportError.configuration }
+        return try await uploadWorkouts(payload, configuration: configuration)
+    }
     var metricError: SyncTransportError?
     var workoutError: SyncTransportError?
     var validationError: SyncTransportError?

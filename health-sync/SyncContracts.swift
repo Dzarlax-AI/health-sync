@@ -145,18 +145,37 @@ protocol HealthDataFetching: Sendable {
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload
     func cancelActiveQueries() async
     /// One deep-history sleep chunk: candidates off, no empty periods, only
-    /// the owned wake dates, read over the chunk extended by 36 hours.
-    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload
-    /// The earliest stored sample among these metrics (and sleep).
-    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date?
+    /// the owned wake dates, read over the chunk widened until the sessions
+    /// at its edges close, classified in the job's time zone.
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>,
+                           timeZone: TimeZone) async throws -> HealthPayload
+    /// One history metrics chunk: records owned by start instant in
+    /// `[since, until)`, hourly buckets by hour start, in the job's time zone.
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload
+    /// One history workouts chunk: workouts owned by start instant.
+    func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem]
+    /// The earliest stored sample of every type a history run of this scope
+    /// reads. Throws instead of returning a later date on failure.
+    func earliestSampleDate(scope: HistoryScope) async throws -> Date?
 }
 
 extension HealthDataFetching {
-    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>,
+                           timeZone: TimeZone) async throws -> HealthPayload {
         HealthPayload(metrics: [])
     }
 
-    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? { nil }
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload {
+        try await fetchMetrics(groups: groups, since: since, until: until)
+    }
+
+    func fetchHistoryWorkouts(since: Date, until: Date, includeHRTimeline: Bool) async throws -> [WorkoutItem] {
+        try await fetchWorkouts(since: since, until: until, includeHRTimeline: includeHRTimeline)
+    }
+
+    func earliestSampleDate(scope: HistoryScope) async throws -> Date? { nil }
 
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
         HealthPayload(metrics: [])
@@ -217,10 +236,15 @@ struct SleepPackageReceipt: Sendable, Equatable {
     let rejectedDates: [String]?
     let reason: String?
 
-    /// Wake dates the server did not store, or none when accepted.
-    var notStoredDates: [String] {
+    /// Wake dates the server did not store: none when accepted or pending;
+    /// for a rejection `rejected_dates`, else `dates`. Nil when the package
+    /// was not (fully) stored but the response names no usable date, so the
+    /// caller marks the chunk's own wake dates instead.
+    var notStoredDates: [String]? {
         switch status {
-        case .partial, .rejected: return rejectedDates ?? dates
+        case .partial, .rejected:
+            if let rejectedDates, !rejectedDates.isEmpty { return rejectedDates }
+            return dates.isEmpty ? nil : dates
         case .accepted, .pending, nil: return []
         }
     }

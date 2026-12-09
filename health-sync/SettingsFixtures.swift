@@ -60,18 +60,19 @@ enum SettingsFixtures {
         let store = ReportSettingsFixtureStore()
         return ReportSettingsService(
             loadSettings: { store.settings },
-            saveSettings: { update in
+            saveSettings: { update, _ in
                 if let value = update.reportLang { store.settings.reportLang = value }
                 if let value = update.timezone { store.settings.timezone = value }
                 if let value = update.preferredSleepSource { store.settings.preferredSleepSource = value }
             },
             loadGoal: { store.goal },
-            saveGoal: { request in
+            saveGoal: { request, _ in
                 store.goal = SleepGoalResponse(goal: .init(effectiveDate: request.effectiveDate,
                                                            goalHours: request.goalHours,
                                                            version: "manual-goal-v1"))
                 return store.goal
-            }
+            },
+            account: { "fixture-account" }
         )
     }
 }

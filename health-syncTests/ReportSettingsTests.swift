@@ -133,6 +133,11 @@ struct ReportSettingsTests {
         var goals: [SleepGoalRequest] = []
         var failSettings = false
         var failGoal = false
+        var account: String? = "account-a"
+        var settingsAccounts: [String] = []
+        var goalAccounts: [String] = []
+        /// Runs after the settings write (e.g. an account switch mid-save).
+        var afterSettings: (() -> Void)?
     }
 
     private func model(_ rec: Recorder, goal: Double? = 8) -> ReportSettingsModel {
@@ -142,21 +147,65 @@ struct ReportSettingsTests {
                 ReportSettingsResponse(reportLang: "en", timezone: "Europe/Belgrade",
                                        preferredSleepSource: "", sleepSources: ["Watch"])
             },
-            saveSettings: { update in
+            saveSettings: { update, account in
                 if rec.failSettings { throw Boom() }
                 rec.settings.append(update)
+                rec.settingsAccounts.append(account)
+                rec.afterSettings?()
             },
             loadGoal: {
                 SleepGoalResponse(goal: goal.map { .init(effectiveDate: "2026-12-01", goalHours: $0, version: "v") })
             },
-            saveGoal: { request in
+            saveGoal: { request, account in
                 if rec.failGoal { throw Boom() }
                 rec.goals.append(request)
+                rec.goalAccounts.append(account)
                 return SleepGoalResponse(goal: .init(effectiveDate: request.effectiveDate,
                                                      goalHours: request.goalHours, version: "v"))
-            }
+            },
+            account: { rec.account }
         )
         return ReportSettingsModel(service: service, now: { Date(timeIntervalSince1970: 1_796_000_000) })
+    }
+
+    /// Codex W8: both writes go to the account that loaded the form.
+    @Test
+    func saveIsBoundToTheAccountThatLoadedTheForm() async {
+        let rec = Recorder()
+        let m = model(rec)
+        await m.load()
+        m.lang = "ru"
+        m.setGoalHours(7)
+        await m.save()
+        #expect(rec.settingsAccounts == ["account-a"])
+        #expect(rec.goalAccounts == ["account-a"])
+    }
+
+    @Test
+    func accountSwitchBeforeSaveSendsNothing() async {
+        let rec = Recorder()
+        let m = model(rec)
+        await m.load()
+        m.lang = "ru"
+        m.setGoalHours(7)
+        rec.account = "account-b"
+        await m.save()
+        #expect(rec.settings.isEmpty)
+        #expect(rec.goals.isEmpty)
+        if case .failed = m.saveState {} else { Issue.record("expected a failed save, got \(m.saveState)") }
+    }
+
+    @Test
+    func accountSwitchBetweenTheTwoWritesStopsTheGoalWrite() async {
+        let rec = Recorder()
+        let m = model(rec)
+        await m.load()
+        m.lang = "ru"
+        m.setGoalHours(7)
+        rec.afterSettings = { rec.account = "account-b" }
+        await m.save()
+        #expect(rec.settingsAccounts == ["account-a"])
+        #expect(rec.goals.isEmpty)
     }
 
     @Test

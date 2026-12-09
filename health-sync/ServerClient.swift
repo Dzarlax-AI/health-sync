@@ -180,8 +180,9 @@ final class ServerClient {
         }
     }
 
-    private func post<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, inboxContract: Bool = false) async throws -> T {
-        try await send(type, method: "POST", path: path, body: body, inboxContract: inboxContract)
+    private func post<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, inboxContract: Bool = false,
+                                                     configuration: ClientConfiguration? = nil) async throws -> T {
+        try await send(type, method: "POST", path: path, body: body, inboxContract: inboxContract, configuration: configuration)
     }
 
     private func put<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false, configuration: ClientConfiguration? = nil) async throws -> T {
@@ -491,9 +492,10 @@ final class ServerClient {
     /// `POST /api/settings` with only the changed keys (flat string map).
     /// A changed report language refreshes the cached `?lang=` right away so
     /// server-localized texts follow it.
-    func updateReportSettings(_ update: ReportSettingsUpdate) async throws {
+    func updateReportSettings(_ update: ReportSettingsUpdate, account: String) async throws {
         let body = try update.payload()
-        let _: SettingsStatusResponse = try await post(SettingsStatusResponse.self, path: "/api/settings", body: body)
+        let _: SettingsStatusResponse = try await post(SettingsStatusResponse.self, path: "/api/settings", body: body,
+                                                       configuration: configuration(for: account))
         if body["report_lang"] != nil || body["timezone"] != nil {
             await refreshServerLang()
         }
@@ -503,8 +505,19 @@ final class ServerClient {
         try await get(SleepGoalResponse.self, path: "/api/sleep/goal")
     }
 
-    func saveSleepGoal(_ request: SleepGoalRequest) async throws -> SleepGoalResponse {
-        try await put(SleepGoalResponse.self, path: "/api/sleep/goal", body: request)
+    func saveSleepGoal(_ request: SleepGoalRequest, account: String) async throws -> SleepGoalResponse {
+        try await put(SleepGoalResponse.self, path: "/api/sleep/goal", body: request,
+                      configuration: configuration(for: account))
+    }
+
+    /// The fingerprint of the configured account, or nil when unconfigured.
+    func accountFingerprint() -> String? { try? config().fingerprint }
+
+    /// The current configuration, only if it is still the given account.
+    private func configuration(for account: String) throws -> ClientConfiguration {
+        let current = try config()
+        guard current.fingerprint == account else { throw ServerError.configurationChanged }
+        return current
     }
 
     func inbox(limit: Int = 20, cursor: String? = nil, filter: String? = nil, kind: String? = nil) async throws -> InboxFeedResponse {

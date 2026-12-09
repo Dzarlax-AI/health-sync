@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 import Testing
 @testable import health_sync
 
@@ -399,9 +400,11 @@ struct HistoryJobTests {
         await engine.resumeHistoryUpload()
         let job = try #require(state.value.historyJob)
         #expect(job.status == .completed)
-        // The failed window is fetched again; the accepted one is not.
-        #expect(health.workoutFetches.count == 4)
-        #expect(health.workoutFetches[1].0 == health.workoutFetches[2].0)
+        // The failed window is resent from its saved bytes, not read again
+        // (Codex C4); the accepted one is not resent.
+        #expect(health.workoutFetches.count == 3)
+        #expect(transport.sentBodies.count == 4)
+        #expect(transport.sentBodies[1] == transport.sentBodies[2])
     }
 
     @Test func oversizedWorkoutsAreHalvedDownToOneDay() async throws {
@@ -537,5 +540,337 @@ struct HistoryJobTests {
         #expect(UploadDepth.allCases.map(\.resyncDays) == [7, 30, 120, nil, nil, nil])
         #expect(UploadDepth.allCases.map(\.historyDepth) == [nil, nil, nil, .oneYear, .threeYears, .all])
         #expect(UploadDepth.allCases.allSatisfy { ($0.resyncDays == nil) != ($0.historyDepth == nil) })
+    }
+}
+
+// MARK: - Codex round 1
+
+/// Mutable flags shared between the fake transport's hooks and the test.
+private final class TurnLog: @unchecked Sendable {
+    var regularActive = false
+    var violations = 0
+    var events: [String] = []
+    var regularTask: Task<Void, Never>?
+}
+
+extension HistoryJobTests {
+    /// C1: a regular sync that starts while chunk 1 is in flight reserves its
+    /// turn; the runner must not start chunk 2 while it waits or runs.
+    @Test func regularSyncWaitingForAChunkKeepsItsTurn() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 75)
+        let engine = try makeEngine(state, health, transport)
+        let log = TurnLog()
+        transport.onMetricUploadAsync = { [transport] in
+            let isHistory = transport.sessions.last??.kind == "history"
+            log.events.append(isHistory ? "history" : "regular")
+            if isHistory && log.regularActive { log.violations += 1 }
+            guard isHistory, log.regularTask == nil else { return }
+            await MainActor.run {
+                log.regularActive = true
+                log.regularTask = Task { @MainActor in
+                    let outcome = await engine.syncNow()
+                    log.events.append("outcome:\(outcome)")
+                    log.regularActive = false
+                }
+            }
+            for _ in 0..<5 { await Task.yield() }
+        }
+        await engine.resumeHistoryUpload()
+        await log.regularTask?.value
+        #expect(log.violations == 0)
+        #expect(log.events.first == "history")
+        // The regular run finishes right after chunk 1, before chunk 2 starts.
+        #expect(log.events.dropFirst().first?.hasPrefix("outcome:accepted") == true, "\(log.events)")
+    }
+
+    /// C2: half-open start ownership. A raw record crossing a chunk border,
+    /// and an hourly bucket, belong to exactly one adjacent chunk and to
+    /// exactly one 413 piece.
+    @Test func borderCrossingRecordsHaveExactlyOneOwner() throws {
+        let end = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -60, to: end)!
+        let scope = HistoryScope(sleep: false, metricGroups: [.activity, .vitals], workouts: true, workoutHRTimeline: false)
+        let chunks = HistoryPlanner.plan(start: start, end: end, scope: scope, calendar: calendar)
+        let workoutChunks = chunks.filter { $0.channel == .workouts }
+        let metricChunks = chunks.filter { $0.channel == .metrics }
+        #expect(workoutChunks.count == 2)
+        let border = workoutChunks[1].start
+        let options = HealthReadOptions.history(calendar.timeZone)
+        // A workout from 23:30 to 00:30 across the border, and a sample at the border instant.
+        for recordStart in [border.addingTimeInterval(-1800), border, border.addingTimeInterval(-1)] {
+            #expect(workoutChunks.filter { options.owns(recordStart, since: $0.start, until: $0.end) }.count == 1)
+            #expect(metricChunks.filter { options.owns(recordStart, since: $0.start, until: $0.end) }.count == 1)
+            #expect(metricChunks.filter { options.ownsBucket(recordStart, since: $0.start, until: $0.end) }.count == 1)
+        }
+        // A 413 split of the first metrics chunk: every hour of it has one owner.
+        let pieces = try #require(HistoryPlanner.split(metricChunks[0], calendar: calendar))
+        let mid = pieces[0].end
+        #expect(pieces[1].start == mid)
+        for hourStart in [mid.addingTimeInterval(-3600), mid, mid.addingTimeInterval(-1)] {
+            #expect(pieces.filter { options.ownsBucket(hourStart, since: $0.start, until: $0.end) }.count == 1)
+        }
+        // Regular sync keeps its overlap reads.
+        #expect(HealthReadOptions.regular.owns(border.addingTimeInterval(-1800), since: border, until: nil))
+    }
+
+    /// C2: history chunks read through the start-owned history reads with
+    /// their exact chunk bounds, never the overlap reads of regular sync.
+    @Test func historyChunksUseTheOwnedReads() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        let scope = HistoryScope(sleep: false, metricGroups: [.activity], workouts: true, workoutHRTimeline: false)
+        savedJob(state, days: 40, scope: scope)
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        let planned = HistoryPlanner.plan(start: job.start, end: job.end, scope: scope, calendar: calendar)
+        #expect(health.historyMetricsFetches.map(\.since) == planned.filter { $0.channel == .metrics }.map(\.start))
+        #expect(health.historyMetricsFetches.map(\.until) == planned.filter { $0.channel == .metrics }.map(\.end))
+        #expect(health.historyWorkoutFetches.map(\.0) == planned.filter { $0.channel == .workouts }.map(\.start))
+        #expect(health.historyWorkoutFetches.map(\.1) == planned.filter { $0.channel == .workouts }.map(\.end))
+    }
+
+    /// C3: "All time" discovery covers every sample type the run sends.
+    @Test func earliestDiscoveryQueriesEverySentType() {
+        let full = HistoryScope(sleep: true, metricGroups: [.activity, .vitals, .other], workouts: true, workoutHRTimeline: false)
+        let ids = Set(HealthKitManager.historySampleTypes(full).map(\.identifier))
+        #expect(ids.contains(HKCategoryTypeIdentifier.sleepAnalysis.rawValue))
+        #expect(ids.contains(HKObjectType.workoutType().identifier))
+        #expect(ids.contains(HKSampleType.stateOfMindType().identifier))
+        for def in HealthKitManager.categoryEvents where HealthKitManager.readKeys(for: full.metricGroups).contains(def.name) {
+            #expect(ids.contains(def.identifierRaw), "\(def.name)")
+        }
+        #expect(ids.contains(HKQuantityTypeIdentifier.stepCount.rawValue))
+        let none = HistoryScope(sleep: false, metricGroups: [], workouts: false, workoutHRTimeline: false)
+        #expect(HealthKitManager.historySampleTypes(none).isEmpty)
+    }
+
+    /// C3: the engine passes its scope to discovery and surfaces errors.
+    @Test func failedEarliestDiscoveryIsSurfacedAndStartsNothing() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        health.earliestError = SyncTransportError.network
+        let engine = try makeEngine(state, health, transport)
+        await engine.startHistoryUpload(depth: .all)
+        #expect(state.value.historyJob == nil)
+        #expect(engine.historyFailure != nil)
+        #expect(transport.metricUploadCount == 0)
+        #expect(health.earliestScopes.first?.workouts == true)
+        #expect(health.earliestScopes.first?.sleep == true)
+    }
+
+    /// C3: an empty job finishes explicitly instead of staying running.
+    @Test func emptyJobFinishesExplicitly() async throws {
+        let end = calendar.startOfDay(for: now)
+        let empty = HistoryPlanner.job(depth: .all, start: end, end: end, scope: sleepAndActivity, calendar: calendar, id: "e")
+        #expect(empty.queue.isEmpty)
+        #expect(empty.status == .completed)
+        // A running job saved with an empty queue is finished by the runner.
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        var stuck = empty
+        stuck.status = .running
+        state.value.historyJob = stuck
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// C4: a retry after a lost acknowledgement resends the saved bytes even
+    /// though HealthKit data changed meanwhile.
+    @Test func lostAckRetryResendsTheExactSavedBytes() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 20, scope: sleepOnly)
+        var revision = 0
+        health.historySleep = { _, _, owned in
+            var payload = self.sleepPayload(owned)
+            payload = HealthPayload(metrics: payload.data.metrics + [
+                .init(name: "sleep_marker", units: "count", data: [.qty(date: "\(owned.lowerBound) 00:00:00 +0100",
+                                                                         value: Double(revision), source: "Watch")])])
+            return payload
+        }
+        transport.metricErrorsByUpload = [1: .network] // stored by the server, ACK lost
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        #expect(state.value.historyJob?.status == .paused)
+        let saved = try #require(engine.historyInFlight.load())
+        #expect(saved.chunk == state.value.historyJob?.queue.first)
+        #expect(!saved.request.headers.keys.contains { $0.lowercased() == "x-api-key" })
+        revision = 1 // HealthKit changes before the retry
+        await engine.resumeHistoryUpload()
+        #expect(transport.sentBodies.count == 2)
+        #expect(transport.sentBodies[0] == transport.sentBodies[1])
+        #expect(health.historySleepFetches.count == 1) // not re-read
+        #expect(engine.historyInFlight.load() == nil) // deleted after the ACK
+        #expect(state.value.historyJob?.status == .completed)
+    }
+
+    /// C4: a cancelled job or another account drops the saved request.
+    @Test func savedRequestIsDroppedOnCancelAndAccountChange() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 20, scope: sleepOnly)
+        transport.metricErrorsByUpload = [1: .network]
+        let provider = TestSyncConfiguration()
+        let engine = try makeEngine(state, health, transport, provider: provider)
+        await engine.resumeHistoryUpload()
+        #expect(engine.historyInFlight.load() != nil)
+        engine.cancelHistoryUpload()
+        #expect(engine.historyInFlight.load() == nil)
+
+        let state2 = InMemoryTestSyncState()
+        savedJob(state2, days: 20, scope: sleepOnly)
+        let transport2 = SuccessTestTransport()
+        transport2.metricErrorsByUpload = [1: .network]
+        let provider2 = TestSyncConfiguration()
+        let engine2 = try makeEngine(state2, makeHealth(), transport2, provider: provider2)
+        await engine2.resumeHistoryUpload()
+        #expect(engine2.historyInFlight.load() != nil)
+        let old = provider2.value
+        provider2.value = SyncConfiguration(endpoint: old.endpoint, apiKey: "other-key", fingerprint: "other-account",
+                                            metricGroups: old.metricGroups, workoutsEnabled: old.workoutsEnabled,
+                                            backgroundEnabled: old.backgroundEnabled, syncOnLaunch: false,
+                                            interval: old.interval, workoutHRTimeline: false)
+        engine2.refreshConfiguration()
+        #expect(engine2.historyInFlight.load() == nil)
+    }
+
+    /// C4: the file store keeps the exact body and only contract headers.
+    @Test func inFlightFileStoreRoundTripsExactBytesWithoutCredentials() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HistoryInFlightFileStore(directory: directory)
+        let chunk = HistoryPlanner.plan(start: calendar.date(byAdding: .day, value: -30, to: calendar.startOfDay(for: now))!,
+                                        end: calendar.startOfDay(for: now), scope: sleepOnly, calendar: calendar)[0]
+        let body = Data((0..<200).map { UInt8($0) })
+        let request = ExportedSyncRequest(method: "POST", path: "/health",
+                                          headers: ["X-Sync-Chunk": "1", "X-API-Key": "secret", "X-Sync-Token": "t"],
+                                          body: body)
+        try store.save(.init(fingerprint: "a", jobID: "j", chunk: chunk, request: request, count: 3))
+        let loaded = try #require(store.load())
+        #expect(loaded.request.body == body)
+        #expect(loaded.request.headers == ["X-Sync-Chunk": "1"])
+        #expect(loaded.chunk == chunk && loaded.count == 3)
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        for file in files {
+            let text = String(decoding: try Data(contentsOf: directory.appendingPathComponent(file)), as: UTF8.self)
+            #expect(!text.contains("secret"))
+        }
+        store.delete()
+        #expect(store.load() == nil)
+    }
+
+    /// W5: the planning time zone is kept for the whole job.
+    @Test func deviceTimeZoneChangeMidJobKeepsThePlanningZone() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        let engine = try makeEngine(state, health, transport)
+        engine.currentTimeZone = { TimeZone(identifier: "Asia/Tokyo")! }
+        transport.metricErrorsByUpload = [2: .network]
+        await engine.startHistoryUpload(depth: .oneYear)
+        #expect(state.value.historyJob?.timeZoneID == "Asia/Tokyo")
+        #expect(state.value.historyJob?.status == .paused)
+        engine.currentTimeZone = { TimeZone(identifier: "America/New_York")! }
+        await engine.resumeHistoryUpload()
+        #expect(state.value.historyJob?.status == .completed)
+        #expect(!health.historyTimeZones.isEmpty)
+        #expect(health.historyTimeZones.allSatisfy { $0 == "Asia/Tokyo" })
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        #expect(health.historySleepFetches.allSatisfy { tokyo.startOfDay(for: $0.since) == $0.since })
+    }
+
+    /// W7: a rejected package without usable dates marks the chunk's own dates.
+    @Test func rejectedPackageWithoutDatesMarksTheChunksWakeDates() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        savedJob(state, days: 20, scope: sleepOnly)
+        let head = try #require(state.value.historyJob?.queue.first)
+        transport.receiptProvider = { _, session in
+            TransportReceipt(id: 1, syncKind: session?.kind,
+                             sleepPackage: SleepPackageReceipt(status: .rejected, dates: [], rejectedDates: [], reason: "x"))
+        }
+        let engine = try makeEngine(state, health, transport)
+        await engine.resumeHistoryUpload()
+        let job = try #require(state.value.historyJob)
+        #expect(job.status == .incomplete)
+        let expected = HistoryPlanner.incompleteEntries(head, calendar: calendar)
+        #expect(!expected.isEmpty)
+        #expect(job.incompleteDates == expected)
+    }
+
+    @Test func rejectedPackageFallsBackToDates() {
+        #expect(SleepPackageReceipt(status: .rejected, dates: ["d1"], rejectedDates: [], reason: nil).notStoredDates == ["d1"])
+        #expect(SleepPackageReceipt(status: .rejected, dates: ["d1"], rejectedDates: nil, reason: nil).notStoredDates == ["d1"])
+        #expect(SleepPackageReceipt(status: .rejected, dates: [], rejectedDates: nil, reason: nil).notStoredDates == nil)
+        #expect(SleepPackageReceipt(status: .partial, dates: [], rejectedDates: [], reason: nil).notStoredDates == nil)
+        #expect(SleepPackageReceipt(status: .rejected, dates: ["d1"], rejectedDates: ["d2"], reason: nil).notStoredDates == ["d2"])
+        #expect(SleepPackageReceipt(status: .accepted, dates: ["d1"], rejectedDates: nil, reason: nil).notStoredDates == [])
+    }
+
+    /// W9: each chunk is on disk before the next one is read.
+    @Test func exportWritesEachChunkBeforeReadingTheNext() async throws {
+        let state = InMemoryTestSyncState(), health = makeHealth(), transport = SuccessTestTransport()
+        state.value.initialSleepHistoryState = .notRequired
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var filesSeenAtRead: [Int] = []
+        health.historySleep = { _, _, owned in
+            let count = (try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0
+            filesSeenAtRead.append(count)
+            return self.sleepPayload(owned)
+        }
+        let engine = try makeEngine(state, health, transport)
+        let files = try await engine.exportHistoryRequests(depth: .oneYear, to: directory)
+        #expect(files.count == 2 * 39) // 13 windows × (sleep, metrics, workouts)
+        // Before the n-th sleep read, the earlier windows' files exist.
+        #expect(filesSeenAtRead.first == 0)
+        #expect(filesSeenAtRead.dropFirst().first == 6)
+        #expect(transport.metricUploadCount == 0 && transport.workoutUploadCount == 0)
+    }
+
+    /// S10: the export allowlist is the contract headers by name.
+    @Test func exportAllowlistIsExactContractHeaderNames() {
+        let headers = ["Content-Type": "application/json", "X-Sync-Session": "j", "X-Sync-Session-Total": "3",
+                       "X-Sync-Chunk": "1", "X-Sync-Kind": "history", "X-Health-Metrics-Contract": "2",
+                       "X-Sync-Token": "secret", "X-Health-Key": "secret", "X-API-Key": "secret", "Authorization": "x"]
+        let exported = ExportedSyncRequest.exportable(headers)
+        #expect(Set(exported.keys) == ["Content-Type", "X-Sync-Session", "X-Sync-Session-Total", "X-Sync-Chunk",
+                                       "X-Sync-Kind", "X-Health-Metrics-Contract"])
+        #expect(!exported.values.contains("secret"))
+    }
+}
+
+extension HistoryJobTests {
+    /// W6: a same-source fragment chain longer than the 36 h margin across a
+    /// chunk border is read whole, so the session is built from all of it.
+    @Test func historySleepReadExtendsUntilTheBorderSessionCloses() async throws {
+        let since = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10))!
+        let until = calendar.date(byAdding: .day, value: 30, to: since)!
+        let chainStart = since.addingTimeInterval(-60 * 3600) // 60 h before the border
+        let chainEnd = since.addingTimeInterval(4 * 3600)
+        var chain: [SleepSampleRecord] = []
+        var t = chainStart
+        while t < chainEnd {
+            chain.append(SleepSampleRecord(uuid: "\(t.timeIntervalSince1970)", source: "Watch",
+                                           value: HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+                                           start: t, end: t.addingTimeInterval(20 * 60)))
+            t = t.addingTimeInterval(40 * 60) // 20 min gaps: one session
+        }
+        var reads = 0
+        let read = try await HealthKitManager.readHistorySleepWindow(since: since, until: until, now: until.addingTimeInterval(86400 * 60)) { start, end in
+            reads += 1
+            return chain.filter { $0.end > start && $0.start < end }
+        }
+        #expect(read.start <= chainStart.addingTimeInterval(-HealthKitManager.sleepSessionGap))
+        #expect(read.records.count == chain.count)
+        #expect(reads > 1)
+        // An endless chain stops at the 7-day cap.
+        let endless = try await HealthKitManager.readHistorySleepWindow(since: since, until: until, now: until.addingTimeInterval(86400 * 60)) { start, end in
+            stride(from: start.timeIntervalSince1970, to: end.timeIntervalSince1970, by: 600).map {
+                SleepSampleRecord(uuid: "\($0)", source: "Watch", value: HKCategoryValueSleepAnalysis.asleepCore.rawValue,
+                                  start: Date(timeIntervalSince1970: $0), end: Date(timeIntervalSince1970: $0 + 300))
+            }
+        }
+        #expect(endless.start == since.addingTimeInterval(-HealthKitManager.historySleepReadCap))
+        #expect(endless.end == until.addingTimeInterval(HealthKitManager.historySleepReadCap))
     }
 }

@@ -443,8 +443,20 @@ actor HealthKitManager: HealthDataFetching {
         try await fetchMetrics(groups: groups, since: since, until: until, candidateBundles: Optional(candidateBundles))
     }
 
+    /// One history metrics chunk: the regular reads of these (non-sleep)
+    /// groups, but every raw record is owned by the chunk containing its
+    /// start instant and every hourly bucket by the chunk containing its hour
+    /// start, so adjacent chunks and 413 pieces never emit a record twice.
+    /// Dates are formatted and hours anchored in the job's time zone.
+    func fetchHistoryMetrics(groups: Set<MetricGroup>, since: Date, until: Date,
+                             timeZone: TimeZone) async throws -> HealthPayload {
+        try await fetchMetrics(groups: groups.subtracting([.sleep]), since: since, until: until,
+                               candidateBundles: nil, options: .history(timeZone))
+    }
+
     private func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?,
-                              candidateBundles: Set<String>?) async throws -> HealthPayload {
+                              candidateBundles: Set<String>?,
+                              options: HealthReadOptions = .regular) async throws -> HealthPayload {
         var metrics: [MetricData] = []
         var sleepCandidateCapture: SleepCandidateCapture?
         var nightSleepCoverage: [NightSleepCoverage] = []
@@ -452,14 +464,14 @@ actor HealthKitManager: HealthDataFetching {
         var completedSleepEpisodes: [CompletedSleepEpisode] = []
 
         if groups.contains(.vitals) {
-            metrics += try await fetchAVGMetrics(definitions: Self.vitalsMetrics, since: since, until: until)
+            metrics += try await fetchAVGMetrics(definitions: Self.vitalsMetrics, since: since, until: until, options: options)
         }
         if groups.contains(.activity) {
             metrics += try await fetchAVGMetrics(
                 definitions: Self.gaitMetrics + Self.runningMetrics + Self.cyclingMetrics + Self.effortMetrics,
-                since: since, until: until
+                since: since, until: until, options: options
             )
-            metrics += try await fetchSUMMetrics(definitions: Self.sumMetrics, since: since, until: until)
+            metrics += try await fetchSUMMetrics(definitions: Self.sumMetrics, since: since, until: until, options: options)
         }
         if groups.contains(.sleep) {
             let sleep = try await fetchSleep(since: since, until: until, candidateBundles: candidateBundles)
@@ -472,10 +484,10 @@ actor HealthKitManager: HealthDataFetching {
         if groups.contains(.other) {
             metrics += try await fetchAVGMetrics(
                 definitions: Self.bodyMetrics + Self.cardioMetrics + Self.environmentMetrics + Self.dietaryMetrics,
-                since: since, until: until
+                since: since, until: until, options: options
             )
-            metrics += try await fetchCategoryEvents(since: since, until: until)
-            metrics += try await fetchStateOfMind(definitions: HealthKitIngress.stateOfMind, since: since, until: until)
+            metrics += try await fetchCategoryEvents(definitions: Self.categoryEvents, since: since, until: until, options: options)
+            metrics += try await fetchStateOfMind(definitions: HealthKitIngress.stateOfMind, since: since, until: until, options: options)
         }
         return HealthPayload(
             metrics: metrics.filter { !$0.data.isEmpty },
@@ -536,9 +548,11 @@ actor HealthKitManager: HealthDataFetching {
     /// run from publishing after its owning background task expires.
     /// One deep-history sleep chunk: no candidate journal, no empty periods,
     /// and only the wake dates the chunk owns (§3.1 of the history plan).
-    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>,
+                           timeZone: TimeZone) async throws -> HealthPayload {
         let sleep = try await fetchSleep(since: since, until: until, candidateBundles: nil,
-                                         emitEmptyPeriods: false, publishWakeDates: publishWakeDates)
+                                         emitEmptyPeriods: false, publishWakeDates: publishWakeDates,
+                                         timeZone: timeZone)
         return HealthPayload(
             metrics: sleep.metrics.filter { !$0.data.isEmpty },
             nightSleepCoverage: sleep.nightSleepCoverage,
@@ -547,15 +561,30 @@ actor HealthKitManager: HealthDataFetching {
         )
     }
 
-    /// The start of the earliest stored sample among the given metric names
-    /// (and sleep, when asked). Used for the "all available" history depth.
-    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? {
-        var types: [HKSampleType] = (Self.avgMetrics + Self.sumMetrics)
-            .filter { metricKeys.contains($0.name) }
+    /// Every sample type a history run of this scope reads: quantities and
+    /// category events of the metric groups, State of Mind, sleep, workouts.
+    nonisolated static func historySampleTypes(_ scope: HistoryScope) -> [HKSampleType] {
+        let keys = readKeys(for: scope.metricGroups)
+        var types: [HKSampleType] = (avgMetrics + sumMetrics)
+            .filter { keys.contains($0.name) }
             .map { HKQuantityType($0.identifier) }
-        if includeSleep { types.append(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!) }
+        types += categoryEvents
+            .filter { keys.contains($0.name) }
+            .compactMap { HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: $0.identifierRaw)) }
+        if HealthKitIngress.stateOfMind.contains(where: { keys.contains($0.name) }) {
+            types.append(HKSampleType.stateOfMindType())
+        }
+        if scope.sleep { types.append(HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!) }
+        if scope.workouts { types.append(HKObjectType.workoutType()) }
+        return types
+    }
+
+    /// The start of the earliest stored sample a history run of this scope
+    /// would send. Used for the "all time" depth; errors are thrown, never
+    /// swallowed, so a failed discovery cannot shorten the run.
+    func earliestSampleDate(scope: HistoryScope) async throws -> Date? {
         var earliest: Date?
-        for type in types {
+        for type in Self.historySampleTypes(scope) {
             let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
             let first: Date? = try await runQuery { completion in
                 HKSampleQuery(sampleType: type, predicate: nil, limit: 1, sortDescriptors: [sort]) { _, raw, err in
@@ -566,6 +595,14 @@ actor HealthKitManager: HealthDataFetching {
             if let first { earliest = min(earliest ?? first, first) }
         }
         return earliest
+    }
+
+    /// The sample predicate of a read: overlap for regular sync, half-open
+    /// start ownership (`start ≤ sample start < end`) for history.
+    nonisolated static func samplePredicate(since: Date, until: Date?, options: HealthReadOptions) -> NSPredicate {
+        options.ownsByStart
+            ? HKQuery.predicateForSamples(withStart: since, end: until, options: .strictStartDate)
+            : HKQuery.predicateForSamples(withStart: since, end: until)
     }
 
     func cancelActiveQueries() async {
@@ -595,9 +632,9 @@ actor HealthKitManager: HealthDataFetching {
 
     // Internal so same-module extensions in other files (WorkoutSync.swift) can
     // format dates without hopping to the @MainActor `formatForServer`.
-    func serverDate(_ date: Date) -> String {
+    func serverDate(_ date: Date, in zone: TimeZone? = nil) -> String {
         var cal = Calendar(identifier: .gregorian)
-        let tz = TimeZone.current
+        let tz = zone ?? TimeZone.current
         cal.timeZone = tz
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         let offset = tz.secondsFromGMT(for: date)
@@ -615,10 +652,11 @@ actor HealthKitManager: HealthDataFetching {
         try await fetchAVGMetrics(definitions: Self.avgMetrics, since: since, until: until)
     }
 
-    private func fetchAVGMetrics(definitions: [MetricDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
+    private func fetchAVGMetrics(definitions: [MetricDef], since: Date, until: Date? = nil,
+                                 options: HealthReadOptions = .regular) async throws -> [MetricData] {
         return try await withThrowingTaskGroup(of: MetricData?.self) { group in
             for def in definitions {
-                group.addTask { try await self.fetchAVGMetric(def, since: since, until: until) }
+                group.addTask { try await self.fetchAVGMetric(def, since: since, until: until, options: options) }
             }
             var out: [MetricData] = []
             for try await item in group { if let item { out.append(item) } }
@@ -635,8 +673,9 @@ actor HealthKitManager: HealthDataFetching {
         return def.unit == HKUnit.percent() ? v * 100.0 : v
     }
 
-    private func fetchAVGMetric(_ def: MetricDef, since: Date, until: Date? = nil) async throws -> MetricData? {
-        let pred = HKQuery.predicateForSamples(withStart: since, end: until)
+    private func fetchAVGMetric(_ def: MetricDef, since: Date, until: Date? = nil,
+                                options: HealthReadOptions = .regular) async throws -> MetricData? {
+        let pred = Self.samplePredicate(since: since, until: until, options: options)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
         let samples: [HKQuantitySample] = try await runQuery { completion in
@@ -652,9 +691,10 @@ actor HealthKitManager: HealthDataFetching {
         guard !samples.isEmpty else { return nil }
 
         let data: [MetricSample] = samples.compactMap { s in
-            guard let val = self.scaledValue(s.quantity, def: def) else { return nil }
+            guard options.owns(s.startDate, since: since, until: until),
+                  let val = self.scaledValue(s.quantity, def: def) else { return nil }
             let src  = s.sourceRevision.source.name
-            let date = serverDate(s.startDate)
+            let date = serverDate(s.startDate, in: options.zone)
             return def.useAvgField
                 ? .avg(date: date, value: val, source: src)
                 : .qty(date: date, value: val, source: src)
@@ -669,10 +709,11 @@ actor HealthKitManager: HealthDataFetching {
         try await fetchSUMMetrics(definitions: Self.sumMetrics, since: since, until: until)
     }
 
-    private func fetchSUMMetrics(definitions: [MetricDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
+    private func fetchSUMMetrics(definitions: [MetricDef], since: Date, until: Date? = nil,
+                                 options: HealthReadOptions = .regular) async throws -> [MetricData] {
         return try await withThrowingTaskGroup(of: MetricData?.self) { group in
             for def in definitions {
-                group.addTask { try await self.fetchSUMMetric(def, since: since, until: until) }
+                group.addTask { try await self.fetchSUMMetric(def, since: since, until: until, options: options) }
             }
             var out: [MetricData] = []
             for try await item in group { if let item { out.append(item) } }
@@ -685,9 +726,10 @@ actor HealthKitManager: HealthDataFetching {
         let date: Date; let value: Double; let source: String
     }
 
-    private func fetchSUMMetric(_ def: MetricDef, since: Date, until: Date? = nil) async throws -> MetricData? {
+    private func fetchSUMMetric(_ def: MetricDef, since: Date, until: Date? = nil,
+                                options: HealthReadOptions = .regular) async throws -> MetricData? {
         var cal = Calendar.current
-        cal.timeZone = .current
+        cal.timeZone = options.zone
         let anchor = cal.date(
             from: cal.dateComponents([.year, .month, .day, .hour], from: since)
         ) ?? since
@@ -730,10 +772,13 @@ actor HealthKitManager: HealthDataFetching {
         }
 
         guard let rawPoints else { return nil }
-        // Format dates in actor-isolated context, after the await
-        let samples = rawPoints.map { p in
-            MetricSample.qty(date: serverDate(p.date), value: p.value, source: p.source)
-        }
+        // Format dates in actor-isolated context, after the await. In history
+        // mode a bucket belongs to the chunk containing its hour start (the
+        // predicate stays an overlap one, so every bucket sees all its samples).
+        let samples = rawPoints
+            .filter { options.ownsBucket($0.date, since: since, until: until) }
+            .map { p in MetricSample.qty(date: serverDate(p.date, in: options.zone), value: p.value, source: p.source) }
+        guard !samples.isEmpty else { return nil }
         return MetricData(name: def.name, units: def.serverUnits, data: samples)
     }
 
@@ -743,10 +788,11 @@ actor HealthKitManager: HealthDataFetching {
         try await fetchCategoryEvents(definitions: Self.categoryEvents, since: since, until: until)
     }
 
-    private func fetchCategoryEvents(definitions: [CategoryEventDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
+    private func fetchCategoryEvents(definitions: [CategoryEventDef], since: Date, until: Date? = nil,
+                                     options: HealthReadOptions = .regular) async throws -> [MetricData] {
         return try await withThrowingTaskGroup(of: [MetricData].self) { group in
             for def in definitions {
-                group.addTask { try await self.fetchCategoryEvent(def, since: since, until: until) }
+                group.addTask { try await self.fetchCategoryEvent(def, since: since, until: until, options: options) }
             }
             var out: [MetricData] = []
             for try await items in group { out += items }
@@ -758,11 +804,12 @@ actor HealthKitManager: HealthDataFetching {
         let value: Int; let start: Date; let end: Date; let source: String; let cycleStarted: Bool
     }
 
-    private func fetchCategoryEvent(_ def: CategoryEventDef, since: Date, until: Date? = nil) async throws -> [MetricData] {
+    private func fetchCategoryEvent(_ def: CategoryEventDef, since: Date, until: Date? = nil,
+                                    options: HealthReadOptions = .regular) async throws -> [MetricData] {
         guard let sampleType = HKObjectType.categoryType(forIdentifier: HKCategoryTypeIdentifier(rawValue: def.identifierRaw)) else {
             return []
         }
-        let pred = HKQuery.predicateForSamples(withStart: since, end: until)
+        let pred = Self.samplePredicate(since: since, until: until, options: options)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
         let samples: [CategoryRaw] = try await runQuery { completion in
@@ -785,11 +832,11 @@ actor HealthKitManager: HealthDataFetching {
         var order: [String] = []
         var units: [String: String] = [:]
         var grouped: [String: [MetricSample]] = [:]
-        for s in samples {
+        for s in samples where options.owns(s.start, since: since, until: until) {
             for point in def.points(rawValue: s.value, start: s.start, end: s.end, cycleStarted: s.cycleStarted) {
                 if grouped[point.name] == nil { order.append(point.name); units[point.name] = point.units }
                 grouped[point.name, default: []].append(
-                    .qty(date: serverDate(s.start), value: point.value, source: s.source)
+                    .qty(date: serverDate(s.start, in: options.zone), value: point.value, source: s.source)
                 )
             }
         }
@@ -800,8 +847,9 @@ actor HealthKitManager: HealthDataFetching {
 
     // MARK: - State of Mind
 
-    private func fetchStateOfMind(definitions: [StateOfMindDef], since: Date, until: Date? = nil) async throws -> [MetricData] {
-        let pred = HKQuery.predicateForSamples(withStart: since, end: until)
+    private func fetchStateOfMind(definitions: [StateOfMindDef], since: Date, until: Date? = nil,
+                                  options: HealthReadOptions = .regular) async throws -> [MetricData] {
+        let pred = Self.samplePredicate(since: since, until: until, options: options)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
         let readings: [StateOfMindReading] = try await runQuery { completion in
             HKSampleQuery(
@@ -820,7 +868,8 @@ actor HealthKitManager: HealthDataFetching {
                 completion(.success(mapped))
             }
         }
-        return StateOfMindDef.metrics(definitions: definitions, readings: readings) { self.serverDate($0) }
+        let owned = readings.filter { options.owns($0.date, since: since, until: until) }
+        return StateOfMindDef.metrics(definitions: definitions, readings: owned) { self.serverDate($0, in: options.zone) }
     }
 
     // MARK: - Sleep
@@ -867,36 +916,95 @@ actor HealthKitManager: HealthDataFetching {
     private func fetchSleep(since: Date, until: Date? = nil,
                             candidateBundles: Set<String>? = nil,
                             emitEmptyPeriods: Bool = true,
-                            publishWakeDates: ClosedRange<String>? = nil) async throws -> SleepFetch {
+                            publishWakeDates: ClosedRange<String>? = nil,
+                            timeZone: TimeZone? = nil) async throws -> SleepFetch {
         let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
-        let window = Self.sleepReadWindow(since: since, until: until, now: Date(),
-                                          history: publishWakeDates != nil)
-        let pred = HKQuery.predicateForSamples(withStart: window.start, end: window.end)
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
-
-        let samples: [HKCategorySample] = try await runQuery { completion in
-            HKSampleQuery(
-                sampleType: sleepType,
-                predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [sort]
-            ) { _, raw, err in
-                if let err { completion(.failure(err)); return }
-                completion(.success((raw as? [HKCategorySample]) ?? []))
+        func read(_ start: Date, _ end: Date) async throws -> [HKCategorySample] {
+            let pred = HKQuery.predicateForSamples(withStart: start, end: end)
+            return try await runQuery { completion in
+                HKSampleQuery(
+                    sampleType: sleepType,
+                    predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: [sort]
+                ) { _, raw, err in
+                    if let err { completion(.failure(err)); return }
+                    completion(.success((raw as? [HKCategorySample]) ?? []))
+                }
             }
+        }
+        func record(_ sample: HKCategorySample) -> SleepSampleRecord {
+            SleepSampleRecord(uuid: sample.uuid.uuidString, source: sample.sourceRevision.source.name,
+                              value: sample.value, start: sample.startDate, end: sample.endDate)
+        }
+        let window: (start: Date, end: Date)
+        let samples: [HKCategorySample]
+        let records: [SleepSampleRecord]
+        if publishWakeDates != nil {
+            // History: widen the read until the sessions at both edges close,
+            // so a chunk sees whole sessions like one large read would.
+            var latest: [HKCategorySample] = []
+            let widened = try await Self.readHistorySleepWindow(since: since, until: until ?? Date(), now: Date()) { start, end in
+                latest = try await read(start, end)
+                return latest.map(record)
+            }
+            window = (widened.start, widened.end)
+            samples = latest
+            records = widened.records
+        } else {
+            window = Self.sleepReadWindow(since: since, until: until, now: Date(), history: false)
+            samples = try await read(window.start, window.end)
+            records = samples.map(record)
         }
         let candidateCapture = candidateBundles.map {
             Self.captureSleepCandidates(samples, from: window.start, to: window.end, verifiedBundles: $0)
         }
-        let records = samples.map {
-            SleepSampleRecord(uuid: $0.uuid.uuidString, source: $0.sourceRevision.source.name,
-                              value: $0.value, start: $0.startDate, end: $0.endDate)
-        }
+        var calendar = Calendar.current
+        if let timeZone { calendar.timeZone = timeZone }
         let build = Self.buildSleep(records: records, windowStart: window.start, queryEnd: window.end,
-                                    calendar: .current, emitEmptyPeriods: emitEmptyPeriods,
+                                    calendar: calendar, emitEmptyPeriods: emitEmptyPeriods,
                                     publishWakeDates: publishWakeDates)
         return SleepFetch(metrics: build.metrics, nightSleepCoverage: build.nightSleepCoverage,
                           sleepPeriodCoverage: build.sleepPeriodCoverage,
                           completedSleepEpisodes: build.completedSleepEpisodes,
                           candidateCapture: candidateCapture)
+    }
+
+    /// Same-source sleep fragments at most this far apart form one session.
+    nonisolated static let sleepSessionGap: TimeInterval = 30 * 60
+    /// The furthest a history sleep read is widened beyond its chunk.
+    nonisolated static let historySleepReadCap: TimeInterval = 7 * 86400
+
+    /// Whether a session may continue past either edge of a read window:
+    /// some fragment lies within the session gap of that edge.
+    nonisolated static func historySleepEdgesOpen(_ records: [SleepSampleRecord], start: Date,
+                                                  end: Date) -> (start: Bool, end: Bool) {
+        (records.contains { $0.start.timeIntervalSince(start) <= sleepSessionGap },
+         records.contains { end.timeIntervalSince($0.end) <= sleepSessionGap })
+    }
+
+    /// The history sleep read: starts with the chunk widened by the margin
+    /// and keeps widening an open edge by the margin until the session there
+    /// closes, the read reaches now, or the cap is hit.
+    nonisolated static func readHistorySleepWindow(
+        since: Date, until: Date, now: Date,
+        fetch: (Date, Date) async throws -> [SleepSampleRecord]
+    ) async throws -> (start: Date, end: Date, records: [SleepSampleRecord]) {
+        let initial = sleepReadWindow(since: since, until: until, now: now, history: true)
+        var start = initial.start, end = initial.end
+        let floor = since.addingTimeInterval(-historySleepReadCap)
+        let ceiling = effectiveSleepQueryEnd(until: until.addingTimeInterval(historySleepReadCap), now: now)
+        while true {
+            let records = try await fetch(start, end)
+            let open = historySleepEdgesOpen(records, start: start, end: end)
+            var widened = false
+            if open.start, start > floor {
+                start = max(floor, start.addingTimeInterval(-historySleepReadMargin)); widened = true
+            }
+            if open.end, end < ceiling {
+                end = min(ceiling, end.addingTimeInterval(historySleepReadMargin)); widened = true
+            }
+            if !widened { return (start, end, records) }
+        }
     }
 
     /// Pure sleep aggregation over the samples of one read window, so the
@@ -995,7 +1103,7 @@ actor HealthKitManager: HealthDataFetching {
         //
         // Session = consecutive samples from the same source whose gap
         // ≤ 30 min. Inactivity longer than that = different session.
-        let sessionGap: TimeInterval = 30 * 60
+        let sessionGap = Self.sleepSessionGap
         let sortedBySource = samples.sorted {
             if $0.source == $1.source {
                 return $0.start < $1.start
