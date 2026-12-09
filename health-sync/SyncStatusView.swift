@@ -228,6 +228,14 @@ struct SyncStatusView: View {
                     }
                     .buttonStyle(DSSecondaryButtonStyle())
                     .disabled(engine.isSyncing || !visibleState.canSync)
+
+                    NavigationLink(destination: HistoryUploadView()) {
+                        Label("Upload history…", systemImage: "icloud.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(DSSecondaryButtonStyle())
+                    .disabled(visibleState.status == .notConfigured)
+                    .accessibilityIdentifier("sync-history-upload-link")
                 }
                 .padding(.top, .dsSpacingSm)
             } label: {

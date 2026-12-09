@@ -52,6 +52,16 @@ final class SyncEngine {
     private var activeWorkoutsSince: Date?
     private var lastActiveLaunch: Date?
     private var transientPersistenceFailure: SyncFailure?
+    /// True while the deep history runner owns a task.
+    private(set) var isUploadingHistory = false
+    /// Why the history runner last paused on its own (network, server).
+    private(set) var historyFailure: SyncFailure?
+    private var historyTask: Task<Void, Never>?
+    /// The history chunk in flight. A regular sync waits for it so chunks and
+    /// regular syncs never upload at the same time.
+    private var historyChunkTask: Task<HistoryStep, Never>?
+    /// Test seam for the local "Synced N data points" notification.
+    var localNotificationHook: ((Int) -> Void)?
 
     private let legacyDateKey = "health-sync.last-sync-date"
     private let migrationKey = "health-sync.sync-state.legacy-migrated.v1"
@@ -185,6 +195,7 @@ final class SyncEngine {
         // real request through the production singleton. Injected engines keep
         // exercising the same state machine with fakes.
         if productionComposition && SyncRuntime.isTestMode { return .disabled }
+        if let historyChunkTask { _ = await historyChunkTask.value }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
         if (reason == .backgroundTask || reason == .observer || reason == .dailyResync) && !config.backgroundEnabled {
             return .disabled
@@ -452,12 +463,12 @@ final class SyncEngine {
     }
 
     /// Uploads 365 days of every enabled type that has not been backfilled yet,
-    /// in 30-day windows. Types are marked done only after every window was
-    /// accepted by the server; a failure leaves them pending for the next
-    /// sync (the server de-duplicates exact keys, so a repeat is harmless).
-    /// Runs only for user-visible syncs, after HealthKit authorization has
-    /// been requested, so an unanswered permission prompt cannot be mistaken
-    /// for an empty history.
+    /// in 30-day windows, on the shared history runner. Types are marked done
+    /// only after every window was accepted by the server; a failure leaves
+    /// them pending for the next sync (the server de-duplicates exact keys, so
+    /// a repeat is harmless). Runs only for user-visible syncs, after HealthKit
+    /// authorization has been requested, so an unanswered permission prompt
+    /// cannot be mistaken for an empty history.
     private func sendNewTypeBackfillIfNeeded(_ config: SyncConfiguration,
                                              _ cutoff: Date,
                                              _ reason: SyncReason) async {
@@ -465,21 +476,19 @@ final class SyncEngine {
         let done = current.backfilledTypes ?? []
         let pending = HealthKitBackfill.pendingKeys(done: done, groups: config.metricGroups)
         guard !pending.isEmpty else { return }
-        do {
-            for window in HealthKitBackfill.windows(endingAt: cutoff) {
-                guard isCurrent(config), !Task.isCancelled else { return }
-                let payload = try await health.fetchNewTypes(keys: pending, since: window.start, until: window.end)
-                guard isCurrent(config), !Task.isCancelled else { return }
-                if payload.hasUploadableContent {
-                    _ = try await transport.uploadMetrics(payload, configuration: config, session: nil)
-                }
+        let calendar = Calendar.current
+        var job = HistoryPlanner.newTypeBackfill(keys: pending, endingAt: cutoff, calendar: calendar)
+        while let head = job.queue.first {
+            guard isCurrent(config), !Task.isCancelled else { return }
+            switch await sendHistoryChunk(head, job: job, config) {
+            case .accepted(let points): HistoryPlanner.advance(&job, .accepted(points: points), calendar: calendar)
+            case .tooLarge: HistoryPlanner.advance(&job, .tooLarge, calendar: calendar)
+            case .failed, .stale: return // Leave the types pending; regular sync is unaffected.
             }
-            guard isCurrent(config), !Task.isCancelled, var updated = state else { return }
-            updated.backfilledTypes = (updated.backfilledTypes ?? []).union(pending)
-            _ = save(updated, config)
-        } catch {
-            // Leave the types pending; regular sync is unaffected.
         }
+        guard job.status == .completed, isCurrent(config), !Task.isCancelled, var updated = state else { return }
+        updated.backfilledTypes = (updated.backfilledTypes ?? []).union(pending)
+        _ = save(updated, config)
     }
 
     private enum ChannelResult { case accepted(Int), noData, disabled, deferred(SyncFailure) }
@@ -534,7 +543,7 @@ final class SyncEngine {
         }
     }
 
-    private static func isPayloadTooLarge(_ error: Error) -> Bool {
+    fileprivate static func isPayloadTooLarge(_ error: Error) -> Bool {
         if case SyncTransportError.http(status: 413, _) = error { return true }
         return false
     }
@@ -1072,7 +1081,203 @@ final class SyncEngine {
     private func clearVisibleAccountState() {
         history = []; legacyHistory = []; lastError = nil; lastSync = nil; lastPointCount = 0; historyFingerprint = nil; transientPersistenceFailure = nil
     }
-    private func notify(_ count: Int) { guard defaults.bool(forKey: "notifyOnSync"), !SyncRuntime.isTestMode else { return }; let content = UNMutableNotificationContent(); content.title = String(localized: "Health Sync"); content.body = String(localized: "Synced \(count) data points"); content.sound = .default; UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: content, trigger: nil)) }
+    private func notify(_ count: Int) { guard defaults.bool(forKey: "notifyOnSync") else { return }; if let localNotificationHook { localNotificationHook(count); return }; guard !SyncRuntime.isTestMode else { return }; let content = UNMutableNotificationContent(); content.title = String(localized: "Health Sync"); content.body = String(localized: "Synced \(count) data points"); content.sound = .default; UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: content, trigger: nil)) }
+}
+
+// MARK: - Deep history (plan §3.2–3.3)
+
+/// The result of sending one history chunk.
+enum HistoryStep: Sendable {
+    case accepted(Int)
+    case tooLarge
+    case failed(SyncFailure)
+    /// The account or configuration changed; drop the step.
+    case stale
+}
+
+extension SyncEngine {
+    var historyJob: HistoryJobState? { state?.historyJob }
+
+    /// Plans a new deep history run and starts it in the foreground.
+    func startHistoryUpload(depth: HistoryDepth) async {
+        if productionComposition && SyncRuntime.isTestMode { return }
+        guard historyTask == nil, let config = try? configuration.snapshot() else { return }
+        let job = await makeHistoryJob(depth: depth, config: config)
+        guard isCurrent(config), var current = historyState(config) else { return }
+        current.historyJob = job
+        historyFailure = nil
+        guard save(current, config) else { return }
+        await resumeHistoryUpload()
+    }
+
+    /// Continues a paused or interrupted run from its saved queue.
+    func resumeHistoryUpload() async {
+        if productionComposition && SyncRuntime.isTestMode { return }
+        guard historyTask == nil, let config = try? configuration.snapshot(),
+              var current = historyState(config), var job = current.historyJob, !job.isFinished else { return }
+        if job.status != .running {
+            job.status = .running
+            current.historyJob = job
+            guard save(current, config) else { return }
+        }
+        historyFailure = nil
+        isUploadingHistory = true
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runHistory(config)
+        }
+        historyTask = task
+        await task.value
+        historyTask = nil
+        isUploadingHistory = false
+    }
+
+    /// Stops after the chunk in flight is cancelled; it is resent with the
+    /// same number on resume.
+    func pauseHistoryUpload() {
+        if let historyTask {
+            historyTask.cancel()
+            return
+        }
+        setHistoryStatus(.paused, onlyIf: .running)
+    }
+
+    func cancelHistoryUpload() {
+        historyTask?.cancel()
+        setHistoryStatus(.cancelled, onlyIf: nil)
+    }
+
+    /// Debug export for the stand (§3.7): writes the exact requests a run of
+    /// this depth would send, without sending them. Returns the request count.
+    func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> Int {
+        guard let exporter = transport as? SyncRequestExporting,
+              let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
+        let job = await makeHistoryJob(depth: depth, config: config)
+        var requests: [(name: String, request: ExportedSyncRequest)] = []
+        for chunk in job.queue {
+            let payload = try await historyPayload(chunk)
+            guard payload.hasUploadableContent else { continue }
+            let request = try await exporter.exportMetricsRequest(payload, configuration: config,
+                                                                  session: historySession(chunk, job: job))
+            requests.append((String(format: "%04d-%@", chunk.number, chunk.isSleep ? "sleep" : "metrics"), request))
+        }
+        try HistoryExportWriter.write(requests, to: directory)
+        return requests.count
+    }
+
+    private func makeHistoryJob(depth: HistoryDepth, config: SyncConfiguration) async -> HistoryJobState {
+        let calendar = Calendar.current
+        // Owned wake dates end yesterday; recent nights belong to regular sync.
+        let end = calendar.startOfDay(for: clock())
+        let sleep = config.metricGroups.contains(.sleep)
+        let keys = HistoryUploadPolicy.metricKeys(for: config.metricGroups)
+        var earliest: Date?
+        if depth == .all {
+            earliest = try? await health.earliestSampleDate(metricKeys: Set(keys), includeSleep: sleep)
+        }
+        let start = HistoryPlanner.start(depth: depth, end: end, earliestSample: earliest, calendar: calendar)
+        return HistoryPlanner.job(depth: depth, start: start, end: end, sleep: sleep, keys: keys, calendar: calendar)
+    }
+
+    private func historyState(_ config: SyncConfiguration) -> SyncPersistedState? {
+        if let state, state.fingerprint == config.fingerprint { return state }
+        guard let loaded = try? loadState(config) else { return nil }
+        state = loaded
+        return loaded
+    }
+
+    private func setHistoryStatus(_ status: HistoryJobState.Status, onlyIf required: HistoryJobState.Status?) {
+        guard let config = try? configuration.snapshot(), var current = historyState(config),
+              var job = current.historyJob, !job.isFinished else { return }
+        if let required, job.status != required { return }
+        job.status = status
+        current.historyJob = job
+        _ = save(current, config)
+    }
+
+    private func runHistory(_ config: SyncConfiguration) async {
+        let calendar = Calendar.current
+        while !Task.isCancelled {
+            // A regular sync gets its turn between chunks (D8).
+            if let task {
+                _ = await task.value
+                continue
+            }
+            guard isCurrent(config), let job = state?.historyJob, job.status == .running,
+                  let head = job.queue.first else { return }
+            let chunkTask = Task { @MainActor [weak self] () -> HistoryStep in
+                guard let self else { return .stale }
+                return await self.sendHistoryChunk(head, job: job, config)
+            }
+            historyChunkTask = chunkTask
+            let step = await withTaskCancellationHandler {
+                await chunkTask.value
+            } onCancel: {
+                chunkTask.cancel()
+            }
+            historyChunkTask = nil
+            guard var current = state, var updated = current.historyJob, updated.id == job.id,
+                  updated.status == .running, updated.queue.first == head else { return }
+            switch step {
+            case .stale:
+                return
+            case .failed(let failure):
+                updated.status = .paused
+                current.historyJob = updated
+                if failure.code != .cancelled { historyFailure = failure }
+                _ = save(current, config)
+                return
+            case .accepted(let points):
+                HistoryPlanner.advance(&updated, .accepted(points: points), calendar: calendar)
+            case .tooLarge:
+                HistoryPlanner.advance(&updated, .tooLarge, calendar: calendar)
+            }
+            current.historyJob = updated
+            guard save(current, config) else { return }
+        }
+        setHistoryStatus(.paused, onlyIf: .running)
+    }
+
+    /// Fetches one chunk strictly from its saved descriptor and uploads it.
+    /// History chunks never call `record`, so they never post the local
+    /// "Synced N data points" notification or a sync-history row.
+    fileprivate func sendHistoryChunk(_ chunk: HistoryChunk, job: HistoryJobState,
+                                      _ config: SyncConfiguration) async -> HistoryStep {
+        do {
+            let payload = try await historyPayload(chunk)
+            guard isCurrent(config) else { return .stale }
+            if Task.isCancelled { return .failed(cancelledFailure) }
+            guard payload.hasUploadableContent else { return .accepted(0) }
+            _ = try await transport.uploadMetrics(payload, configuration: config,
+                                                  session: historySession(chunk, job: job))
+            guard isCurrent(config) else { return .stale }
+            return .accepted(payload.pointCount)
+        } catch {
+            return Self.isPayloadTooLarge(error) ? .tooLarge : .failed(failure(error))
+        }
+    }
+
+    private func historyPayload(_ chunk: HistoryChunk) async throws -> HealthPayload {
+        switch chunk.mode {
+        case .history:
+            if chunk.isSleep {
+                guard let owned = chunk.publishWakeDates else { return HealthPayload(metrics: []) }
+                let sleep = try await health.fetchHistorySleep(since: chunk.start, until: chunk.end,
+                                                               publishWakeDates: owned)
+                return HistorySleepPackage.minimal(sleep)
+            }
+            let metrics = try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end)
+            return HistorySleepPackage.canonical(metrics)
+        case .newTypeBackfill:
+            return try await health.fetchNewTypes(keys: Set(chunk.keys), since: chunk.start, until: chunk.end)
+        }
+    }
+
+    private func historySession(_ chunk: HistoryChunk, job: HistoryJobState) -> SyncUploadSession? {
+        guard chunk.mode == .history else { return nil }
+        return SyncUploadSession(id: job.id, total: job.totalChunks, chunk: chunk.number,
+                                 kind: HistoryUploadPolicy.syncKind)
+    }
 }
 
 private func earlier(_ a: Date?, _ b: Date?) -> Date? { switch (a, b) { case let (x?, y?): return min(x, y); case let (x?, nil): return x; case let (nil, y?): return y; case (nil, nil): return nil } }

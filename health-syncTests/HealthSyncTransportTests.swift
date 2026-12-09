@@ -199,6 +199,67 @@ struct HealthSyncTransportTests {
         }
     }
 
+    /// Plan §3.4 test 9: the debug export equals the upload's method, path,
+    /// contract headers and body bytes, and never contains the API key.
+    @Test func exportedHistoryRequestMatchesTheUploadByteForByte() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json", "X-Health-Metrics-Contract": "2"],
+                            body: Data(#"{"status":"ok","id":123}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        let transport = makeTransport()
+        let session = SyncUploadSession(id: "job-1", total: 26, chunk: 7, kind: "history")
+        let exported = try await transport.exportMetricsRequest(metricPayload(), configuration: testConfiguration(),
+                                                                session: session)
+        _ = try await transport.uploadMetrics(metricPayload(), configuration: testConfiguration(), session: session)
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(post.httpMethod == exported.method)
+        #expect(post.url?.path == exported.path)
+        let body = try #require(post.httpBody ?? post.httpBodyStream.map(Self.read))
+        #expect(body == exported.body)
+        for (name, value) in exported.headers { #expect(post.value(forHTTPHeaderField: name) == value, "\(name)") }
+        #expect(post.value(forHTTPHeaderField: "X-API-Key") == "test-key")
+        #expect(!exported.headers.keys.contains { $0.lowercased() == "x-api-key" })
+        #expect(exported.headers["X-Sync-Session"] == "job-1")
+        #expect(exported.headers["X-Sync-Session-Total"] == "26")
+        #expect(exported.headers["X-Sync-Chunk"] == "7")
+        #expect(exported.headers["X-Sync-Kind"] == "history")
+        #expect(exported.headers["X-Health-Metrics-Contract"] == "2")
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try HistoryExportWriter.write([("0007-sleep", exported)], to: directory)
+        #expect(try Data(contentsOf: directory.appendingPathComponent("0007-sleep.body.json")) == body)
+        let meta = try Data(contentsOf: directory.appendingPathComponent("0007-sleep.request.json"))
+        let object = try #require(JSONSerialization.jsonObject(with: meta) as? [String: String])
+        #expect(object["method"] == "POST")
+        #expect(object["path"] == "/health")
+        #expect(object["header:X-Sync-Chunk"] == "7")
+        #expect(!String(decoding: meta, as: UTF8.self).contains("test-key"))
+    }
+
+    @Test func regularUploadsCarryNoHistoryHeaders() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"],
+                            body: Data(#"{"status":"ok","id":123}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        _ = try await makeTransport().uploadMetrics(metricPayload(), configuration: testConfiguration(),
+                                                    session: SyncUploadSession(id: "s", total: 2))
+        let post = try #require(StubURLProtocol.requests().last)
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Session") == "s")
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Chunk") == nil)
+        #expect(post.value(forHTTPHeaderField: "X-Sync-Kind") == nil)
+    }
+
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open(); defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
     private func makeTransport() -> URLSessionSyncTransport {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]

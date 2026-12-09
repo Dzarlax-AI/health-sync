@@ -45,7 +45,11 @@ struct HealthSyncApp: App {
                 }
             case .background, .inactive:
                 SyncEngine.shared.stopForegroundTimer()
-                if phase == .background { BackgroundSyncManager.shared.scheduleNextSync() }
+                if phase == .background {
+                    // Deep history runs only in the foreground (D8).
+                    SyncEngine.shared.pauseHistoryUpload()
+                    BackgroundSyncManager.shared.scheduleNextSync()
+                }
             @unknown default:
                 break
             }

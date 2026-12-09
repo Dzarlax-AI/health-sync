@@ -3,7 +3,7 @@ import Foundation
 /// Strict writer for the ingest endpoints. Dashboard reads keep using
 /// `ServerClient`; uploads need stronger acknowledgement validation before a
 /// local checkpoint can advance.
-final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCandidateUploading {
+final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCandidateUploading, SyncRequestExporting {
     private let session: URLSession
 
     init(session: URLSession? = nil) {
@@ -21,18 +21,36 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     func uploadMetrics(_ payload: HealthPayload,
                        configuration: SyncConfiguration,
                        session: SyncUploadSession? = nil) async throws -> TransportReceipt {
-        let version2 = try await probe(configuration: configuration)
-        let encoder = JSONEncoder()
-        encoder.userInfo[healthMetricsContractCodingKey] = version2
-        let response = try await postResponse(path: "/health", body: encoder.encode(payload),
-                                              configuration: configuration, session: session,
-                                              metricsContract: version2 ? "2" : nil)
-        let object = response.object
+        let request = try await metricsRequest(payload, configuration: configuration, session: session)
+        let object = try await send(request).object
         guard object.string("status") == "ok", !object.hasMeaningfulError,
               let id = object.validID else {
             throw SyncTransportError.invalidAcknowledgement
         }
         return TransportReceipt(id: id)
+    }
+
+    func exportMetricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
+                              session: SyncUploadSession?) async throws -> ExportedSyncRequest {
+        let request = try await metricsRequest(payload, configuration: configuration, session: session)
+        var headers = request.allHTTPHeaderFields ?? [:]
+        headers = headers.filter { $0.key.caseInsensitiveCompare("X-API-Key") != .orderedSame }
+        return ExportedSyncRequest(method: request.httpMethod ?? "POST", path: request.url?.path ?? "",
+                                   headers: headers, body: request.httpBody ?? Data())
+    }
+
+    /// The one builder of the metrics upload, shared by the upload and the
+    /// debug export so the stand replays exactly what the app sends.
+    private func metricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
+                                session: SyncUploadSession?) async throws -> URLRequest {
+        let version2 = try await probe(configuration: configuration)
+        let encoder = JSONEncoder()
+        // JSONEncoder does not keep key order; sorted keys make a repeated
+        // history chunk byte-identical, as the stand protocol requires.
+        encoder.outputFormatting = .sortedKeys
+        encoder.userInfo[healthMetricsContractCodingKey] = version2
+        return try postRequest(path: "/health", body: encoder.encode(payload), configuration: configuration,
+                               session: session, metricsContract: version2 ? "2" : nil)
     }
 
     func uploadSleepCandidates(_ packet: SleepCandidatePacket,
@@ -104,6 +122,12 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     private func postResponse(path: String, body: Data, configuration: SyncConfiguration,
                               session: SyncUploadSession? = nil,
                               metricsContract: String? = nil) async throws -> (object: JSONObject, http: HTTPURLResponse) {
+        try await send(postRequest(path: path, body: body, configuration: configuration,
+                                   session: session, metricsContract: metricsContract))
+    }
+
+    private func postRequest(path: String, body: Data, configuration: SyncConfiguration,
+                             session: SyncUploadSession?, metricsContract: String?) throws -> URLRequest {
         var request = try makeRequest(path: path, configuration: configuration)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -112,8 +136,17 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
         if let session {
             request.setValue(session.id, forHTTPHeaderField: "X-Sync-Session")
             request.setValue(String(session.total), forHTTPHeaderField: "X-Sync-Session-Total")
+            if let chunk = session.chunk {
+                request.setValue(String(chunk), forHTTPHeaderField: "X-Sync-Chunk")
+            }
+            if let kind = session.kind {
+                request.setValue(kind, forHTTPHeaderField: "X-Sync-Kind")
+            }
         }
+        return request
+    }
 
+    private func send(_ request: URLRequest) async throws -> (object: JSONObject, http: HTTPURLResponse) {
         let (data, response) = try await data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SyncTransportError.network }
         guard !(300..<400).contains(http.statusCode) else { throw SyncTransportError.redirected }

@@ -31,8 +31,22 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     func fetchNewTypes(keys: Set<String>, since: Date, until: Date?) async throws -> HealthPayload {
         newTypeFetches.append(.init(keys: keys, since: since, until: until))
         if let newTypeError { throw newTypeError }
+        if let newTypePayload { return newTypePayload(keys, since, until) }
         return HealthPayload(metrics: newTypeMetrics)
     }
+    struct HistorySleepFetch: Equatable { let since: Date; let until: Date; let owned: ClosedRange<String> }
+    var historySleepFetches: [HistorySleepFetch] = []
+    /// Builds the sleep payload of one history chunk; empty by default.
+    var historySleep: ((Date, Date, ClosedRange<String>) -> HealthPayload)?
+    /// Builds the metrics payload of `fetchNewTypes`; `newTypeMetrics` by default.
+    var newTypePayload: ((Set<String>, Date, Date?) -> HealthPayload)?
+    var earliestSample: Date?
+    func fetchHistorySleep(since: Date, until: Date, publishWakeDates: ClosedRange<String>) async throws -> HealthPayload {
+        historySleepFetches.append(.init(since: since, until: until, owned: publishWakeDates))
+        if let fetchError { throw fetchError }
+        return historySleep?(since, until, publishWakeDates) ?? HealthPayload(metrics: [])
+    }
+    func earliestSampleDate(metricKeys: Set<String>, includeSleep: Bool) async throws -> Date? { earliestSample }
     func requestAuthorization() async throws {}
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?) async throws -> HealthPayload {
         fetches.append(.init(groups: groups, since: since, until: until))
@@ -74,8 +88,11 @@ final class SuccessTestTransport: SyncTransport, @unchecked Sendable {
     var sessions: [SyncUploadSession?] = []
     /// Errors for specific uploads, keyed by the 1-based upload number.
     var metricErrorsByUpload: [Int: SyncTransportError] = [:]
-    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; return .init(id: 1) }
-    func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { if let workoutError { throw workoutError }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
+    /// Per-request error, e.g. HTTP 413 for payloads above a size.
+    var metricErrorProvider: ((HealthPayload, SyncUploadSession?) -> SyncTransportError?)?
+    var workoutUploadCount = 0
+    func uploadMetrics(_ payload: HealthPayload, configuration: SyncConfiguration, session: SyncUploadSession?) async throws -> TransportReceipt { metricUploadCount += 1; metricPayloads.append(payload); sessions.append(session); onMetricUpload?(); if let onMetricUploadAsync { await onMetricUploadAsync() }; if let metricError { throw metricError }; if let error = metricErrorsByUpload[metricUploadCount] { throw error }; if let error = metricErrorProvider?(payload, session) { throw error }; return .init(id: 1) }
+    func uploadWorkouts(_ payload: WorkoutsPayload, configuration: SyncConfiguration) async throws -> WorkoutTransportReceipt { workoutUploadCount += 1; if let workoutError { throw workoutError }; return .init(id: 1, ingested: payload.data.workouts.count, failed: 0) }
     func validate(configuration: SyncConfiguration) async throws {
         if let validationError { throw validationError }
     }
@@ -97,8 +114,8 @@ final class InMemoryTestSyncState: SyncStateStoring {
 enum TestStateError: Error { case write }
 
 @MainActor
-func makeTestSyncEngine(state: InMemoryTestSyncState? = nil, health: EmptyTestHealthData = .init(), transport: SuccessTestTransport = .init(), workoutsEnabled: Bool = false, groups: Set<MetricGroup> = [.vitals], provider: TestSyncConfiguration? = nil, backgroundEnabled: Bool = true, candidateDelivery: SleepCandidateDelivery? = nil, clock: (() -> Date)? = nil) throws -> SyncEngine {
-    let defaults = UserDefaults(suiteName: "health-sync-engine-tests-\(UUID().uuidString)")!
+func makeTestSyncEngine(state: InMemoryTestSyncState? = nil, health: EmptyTestHealthData = .init(), transport: SuccessTestTransport = .init(), workoutsEnabled: Bool = false, groups: Set<MetricGroup> = [.vitals], provider: TestSyncConfiguration? = nil, backgroundEnabled: Bool = true, candidateDelivery: SleepCandidateDelivery? = nil, clock: (() -> Date)? = nil, defaults injectedDefaults: UserDefaults? = nil) throws -> SyncEngine {
+    let defaults = injectedDefaults ?? UserDefaults(suiteName: "health-sync-engine-tests-\(UUID().uuidString)")!
     let container = try ModelContainer(for: SyncHistoryRecord.self, configurations: .init(isStoredInMemoryOnly: true))
     let config = provider ?? TestSyncConfiguration()
     config.value = SyncConfiguration(endpoint: URL(string: "https://example.test")!, apiKey: "test-key", fingerprint: "test-account", metricGroups: groups, workoutsEnabled: workoutsEnabled, backgroundEnabled: backgroundEnabled, syncOnLaunch: false, interval: 60, workoutHRTimeline: false)
