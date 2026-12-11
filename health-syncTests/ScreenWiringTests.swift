@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct ScreenWiringTests {
     @MainActor
-    private final class Fixture {
+    final class Fixture {
         enum Reply { case content, empty, disabled, offline }
 
         var reply = Reply.content

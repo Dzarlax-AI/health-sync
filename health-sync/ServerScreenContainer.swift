@@ -78,7 +78,8 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
     @State private var model: ServerScreenContainerModel
     @State private var explanation: ScreenExplanationTarget?
     let appearance: DomainAppearance
-    let fallbackTitle: String
+    /// Nil when the caller provides its own native header.
+    let fallbackTitle: String?
     let insight: (String) -> AnyView?
     @Binding var showsServerScreen: Bool
     let legacy: Legacy
@@ -88,7 +89,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
          params: [String: String] = [:],
          model: ServerScreenContainerModel? = nil,
          appearance: DomainAppearance,
-         fallbackTitle: String,
+         fallbackTitle: String?,
          showsServerScreen: Binding<Bool> = .constant(false),
          insight: @escaping (String) -> AnyView? = { _ in nil },
          @ViewBuilder legacy: () -> Legacy,
@@ -124,9 +125,11 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
             })
         }
         VStack(spacing: .dsSpacingLg) {
-            DomainPageHeader(title: response.title ?? fallbackTitle,
-                             date: SleepScreenController.headerDate(response, savedAt: savedAt))
-                .domainHero(appearance)
+            if let fallbackTitle {
+                DomainPageHeader(title: response.title ?? fallbackTitle,
+                                 date: SleepScreenController.headerDate(response, savedAt: savedAt))
+                    .domainHero(appearance)
+            }
             if let savedAt {
                 SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                     Task { await model.refresh() }

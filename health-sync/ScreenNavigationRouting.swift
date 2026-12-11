@@ -24,16 +24,23 @@ nonisolated enum ScreenDestination: Equatable, Sendable {
 }
 
 nonisolated enum ScreenNavigationMapper {
+    static func tab(for key: String) -> TabSelection? {
+        switch key {
+        case "today": .today
+        case "sleep": .sleep
+        case "trends": .trends
+        default: nil
+        }
+    }
+
     /// The destination of a navigation, or nil when it points nowhere known
     /// (an unknown screen, a missing required parameter, an empty metric).
     static func destination(_ navigation: ScreenNavigation) -> ScreenDestination? {
         switch navigation.target {
         case .screen(let key, let params):
             guard ScreenNavigationTargets.isValid(screen: key, params: params) else { return nil }
+            if let tab = tab(for: key) { return .tab(tab) }
             switch key {
-            case "sleep": return .tab(.sleep)
-            case "today": return .tab(.today)
-            case "trends": return .tab(.trends)
             case "energy": return .push(.energy)
             case "section":
                 guard let section = params["section"], !section.isEmpty else { return nil }
@@ -68,9 +75,7 @@ nonisolated enum ScreenNavigationMapper {
 
 // MARK: - Tab switching
 
-/// Switches the root tab. The default is a no-op: a later unit installs the
-/// real action from `ContentView` (not wired yet, to stay clear of the Today
-/// remount fix), so until then a tab navigation does nothing.
+/// Switches the root tab when installed by ContentView.
 struct SelectTabAction {
     let action: @MainActor (TabSelection) -> Void
     static let noop = SelectTabAction { _ in }

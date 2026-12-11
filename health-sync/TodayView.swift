@@ -6,6 +6,8 @@ struct TodayView: View {
 
     @AppStorage("serverURL") private var serverURL = ""
     private let syncEngine = SyncEngine.shared
+    @State private var screen = TodayScreenLayout.makeModel()
+    @State private var gate = LegacyLoadGate.waiting
     @State private var core = TodayCoreController()
     @State private var isVisible = false
     @State private var aiBriefing = TodayAIBriefingController()
@@ -31,13 +33,23 @@ struct TodayView: View {
 
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
-                            if let loadError, briefing != nil {
+                            if !showingServer, let loadError, briefing != nil {
                                 SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                                 .frame(width: contentWidth)
                             }
-                            content(width: contentWidth)
+                            pageHeader(width: contentWidth)
+                            if let screen = layout.serverModel(screen) {
+                                ServerScreenContainer(key: screen.key, model: screen, appearance: .recovery,
+                                                      fallbackTitle: nil, insight: insightSlot) {
+                                    content(width: contentWidth)
+                                } empty: {
+                                    emptyState(width: contentWidth)
+                                }
+                            } else {
+                                content(width: contentWidth)
+                            }
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacingXl)
@@ -48,14 +60,19 @@ struct TodayView: View {
                     .accessibilityIdentifier("today-scroll")
                 }
             }
-            .insightLifecycle(todayInsights)
+            .background {
+                if needsInsightLifecycle { Color.clear.insightLifecycle(todayInsights).id(serverURL) }
+            }
             .onDisappear { aiBriefing.cancelPolling() }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                async let core: Void = load()
-                async let insights: Void = todayInsights.refresh()
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
-                _ = await (core, insights, inbox)
+                await layout.refresh(screen, gate: { nativeGate }) {
+                    async let values: Void = load()
+                    async let insights: Void = todayInsights.refresh()
+                    _ = await (values, insights)
+                }
+                await inbox
             }
             .sheet(isPresented: $showSyncDetail) {
                 SyncStatusDetailSheet(openSettings: { selection = .settings })
@@ -87,12 +104,21 @@ struct TodayView: View {
         .onChange(of: pushRouter.pendingDestination) { _, _ in
             consumePushDestination()
         }
-        .task(id: todayInsights.response?.date) {
-            if let date = todayInsights.response?.date, let briefing, briefing.date != date,
-               scenePhase == .active { await load() }
+        .onChange(of: nativeGate, initial: true) { _, decision in gate = decision }
+        .task(id: nativeGate.isNative) {
+            guard nativeGate.isNative, !Task.isCancelled else { return }
+            await core.loadOnAppear()
         }
-        .task(id: todayInsights.unavailable) {
-            if todayInsights.unavailable, todayInsights.response == nil { await loadLegacyAI() }
+        .onChange(of: todayInsights.response?.date) { _, date in
+            if nativeGate.isNative, let date, let briefing, briefing.date != date, scenePhase == .active {
+                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0) } }
+            }
+        }
+        .task(id: nativeGate.isNative && todayInsights.unavailable && todayInsights.response == nil) {
+            if nativeGate.isNative, todayInsights.unavailable, todayInsights.response == nil { await loadLegacyAI() }
+        }
+        .onChange(of: nativeGate.isNative) { _, native in
+            if !native { aiBriefing.cancelPolling() }
         }
         .onChange(of: todayInsights.response?.snapshotVersion) {
             if todayInsights.response != nil { aiBriefing.reset() }
@@ -107,9 +133,7 @@ struct TodayView: View {
         .task {
             consumePushDestination()
             syncEngine.refreshConfiguration()
-            async let core: Void = self.core.loadOnAppear()
-            async let inbox: Void = inboxController.refresh()
-            _ = await (core, inbox)
+            await inboxController.refresh()
         }
         .onChange(of: serverURL) {
             // A new endpoint must not inherit the previous account's cached
@@ -119,11 +143,9 @@ struct TodayView: View {
             todayInsights.reset()
             inboxController.reset()
             syncEngine.refreshConfiguration()
-            Task {
-                async let core: Void = load()
-                async let inbox: Void = inboxController.refresh()
-                _ = await (core, inbox)
-            }
+            screen = TodayScreenLayout.makeModel()
+            gate = .waiting
+            Task { await inboxController.refresh() }
         }
         .onChange(of: core.interrupted) {
             // A load cancelled before anything was shown (the view's task was
@@ -144,37 +166,53 @@ struct TodayView: View {
     private var loadError: DashboardError? { core.loadError }
     private var lastLoadedAt: Date? { core.lastLoadedAt }
 
-    @ViewBuilder
-    private func content(width: CGFloat) -> some View {
-        let showStandaloneInbox = briefing == nil &&
-            inboxController.supported &&
-            visibleSyncStatus != .notConfigured &&
-            SyncUIFixtures.state == nil
+    private var layout: TodayScreenLayout {
+        TodayScreenLayout(usesVerdict: todayInsights.response?.usesVerdictLayout, unavailable: todayInsights.unavailable)
+    }
 
-        if showStandaloneInbox {
+    private var showingServer: Bool { layout == .verdict && screen.isShowingServerScreen }
+
+    private var nativeGate: LegacyLoadGate { layout.nativeGate(previous: gate, model: screen) }
+
+    private var needsInsightLifecycle: Bool {
+        guard showingServer, let response = screen.renderable?.0 else { return true }
+        return ScreenBlockPresentation.renderedBlocks(response).contains {
+            if case .insightSlot(let block) = $0 { return block.slot == "today" }
+            return false
+        }
+    }
+
+    private func insightSlot(_ slot: String) -> AnyView? {
+        guard slot == "today", let snapshot = todayInsights.response else { return nil }
+        return AnyView(InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
+            .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall"))
+    }
+
+    private var showStandaloneInbox: Bool {
+        briefing == nil && inboxController.supported && visibleSyncStatus != .notConfigured && SyncUIFixtures.state == nil
+    }
+
+    @ViewBuilder
+    private func pageHeader(width: CGFloat) -> some View {
+        if briefing != nil || showStandaloneInbox || todayInsights.response != nil ||
+            (!isLoading && visibleSyncStatus != .notConfigured && SyncUIFixtures.state != nil) {
+            let date = showingServer ? todayInsights.response?.date : (briefing?.date ?? todayInsights.response?.date)
             TodayPageHeader(
-                date: todayInsights.response?.date ?? "",
+                date: date ?? "",
                 sync: SyncStatusSummary(state: visibleSyncState),
                 openSyncStatus: openSyncStatus,
-                showInbox: true,
+                showInbox: showStandaloneInbox || (briefing != nil && inboxController.supported),
                 inboxUnreadCount: inboxController.unreadCount,
                 openInbox: { showInbox = true }
             )
             .frame(width: width, alignment: .leading)
-            pendingCheckinSection(width: width)
         }
+    }
 
+    @ViewBuilder
+    private func content(width: CGFloat) -> some View {
+        if showStandaloneInbox || briefing != nil { pendingCheckinSection(width: width) }
         if let briefing {
-            TodayPageHeader(
-                date: briefing.date,
-                sync: SyncStatusSummary(state: visibleSyncState),
-                openSyncStatus: openSyncStatus,
-                showInbox: inboxController.supported,
-                inboxUnreadCount: inboxController.unreadCount,
-                openInbox: { showInbox = true }
-            )
-                .frame(width: width, alignment: .leading)
-            pendingCheckinSection(width: width)
             if let snapshot = verdictSnapshot, let verdict = snapshot.verdict {
                 TodayHeroBlock(
                     briefing: briefing,
@@ -234,14 +272,6 @@ struct TodayView: View {
             // The briefing (rings, readiness) is missing while the insights
             // loaded: keep the header and put the briefing's state where the
             // rings would be, so a failure is never silent.
-            if !showStandaloneInbox {
-                TodayPageHeader(
-                    date: snapshot.date,
-                    sync: SyncStatusSummary(state: visibleSyncState),
-                    openSyncStatus: openSyncStatus
-                )
-                .frame(width: width, alignment: .leading)
-            }
             if let loadError {
                 DashboardErrorBlock(error: loadError, minHeight: 160) { Task { await load() } }
                     .frame(width: width)
@@ -269,28 +299,22 @@ struct TodayView: View {
             DashboardNotConfiguredBlock(connectIdentifier: "today-connect-server")
                 .frame(width: width)
         } else if SyncUIFixtures.state != nil {
-            // Dashboard requests are deliberately disabled in UI tests so a
-            // fixture never reads real credentials or reaches the network.
-            // Still render the status entry point: these tests exercise the
-            // sync state, not the dashboard data source.
-            TodayPageHeader(
-                date: "",
-                sync: SyncStatusSummary(state: visibleSyncState),
-                openSyncStatus: openSyncStatus
-            )
-            .frame(width: width, alignment: .leading)
+            EmptyView() // The native header provides the fixture status entry point.
         } else if let loadError {
             DashboardErrorBlock(error: loadError) { Task { await load() } }
                 .frame(width: width)
         } else if core.hasAnswer {
-            DashboardEmptyBlock(message: "No data yet. Pull to refresh.")
-                .frame(width: width)
+            emptyState(width: width)
         } else {
             // No answer yet (or the last load was cancelled): never claim
             // there is no data before the server has said so.
             TodayLoadingState()
                 .frame(width: width)
         }
+    }
+
+    private func emptyState(width: CGFloat) -> some View {
+        DashboardEmptyBlock(message: "No data yet. Pull to refresh.").frame(width: width)
     }
 
     /// The insights snapshot when it carries a verdict (Today v2). Without
@@ -335,12 +359,13 @@ struct TodayView: View {
     }
 
     private func load() async {
+        guard nativeGate.isNative else { return }
         await core.load()
     }
 
     private func loadLegacyAI() async {
         if let ai = try? await ServerClient.shared.aiBriefing(),
-           !Task.isCancelled, todayInsights.response == nil {
+           !Task.isCancelled, nativeGate.isNative, todayInsights.response == nil {
             aiBriefing.apply(ai)
             aiBriefing.schedulePollingIfNeeded(for: briefing?.dailyDecision?.id)
         }
