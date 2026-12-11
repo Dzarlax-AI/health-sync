@@ -836,6 +836,10 @@ final class ServerClient {
     /// Sleep duration comparison for a wake date; read for `explanation_key`.
     func sleepComparison(date: String) async throws -> SleepComparisonResponse {
         if ExplanationScreenFixtures.enabled { return ExplanationScreenFixtures.comparison() }
+        if InsightFixtures.enabled, let night = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90)) {
+            return SleepComparisonResponse(wakeDate: night.date, status: "available", durationMinutes: 418,
+                                           referenceMinutes: 460, deltaMinutes: -42)
+        }
         return try await get(SleepComparisonResponse.self, path: "/api/sleep/comparison",
                       query: [URLQueryItem(name: "date", value: date)])
     }
