@@ -72,6 +72,30 @@ struct TodayScreenWiringTests {
         #expect(native.insightRefreshes == 4)
     }
 
+    @Test func verdictTimeoutRespectsLayoutAndRefreshOwnership() async {
+        let fixture = ScreenWiringTests.Fixture()
+        defer { fixture.cleanUp() }
+        let model = TodayScreenLayout.makeModel(makeHost: fixture.host)
+        let native = NativeLoads()
+        fixture.beforeReply = {
+            native.observe(.verdict, model)
+            #expect(native.gate == .waiting)
+            await model.waitForNativeFallback { _ in }
+            #expect(TodayScreenLayout.pending.nativeGate(previous: .waiting, model: model) == .waiting)
+            native.observe(.verdict, model)
+            native.observe(.verdict, model)
+            #expect(native.gate == .initial)
+            #expect(native.calls == 1)
+        }
+        await model.run()
+        fixture.beforeReply = nil
+        native.observe(.verdict, model)
+        #expect(native.gate == .server)
+        await native.refresh(.verdict, model)
+        #expect(native.calls == 1)
+        #expect(native.insightRefreshes == 1)
+    }
+
     @Test func headerDateFollowsRenderedContent() {
         let screen = "2026-12-09"
         let briefing = "2026-12-10"
