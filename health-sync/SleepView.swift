@@ -123,6 +123,8 @@ struct SleepView: View {
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
+    @State private var screen = SleepScreenController()
+    @State private var screenExplanation: ScreenExplanationTarget?
 
     var body: some View {
         NavigationStack {
@@ -134,6 +136,9 @@ struct SleepView: View {
 
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
+                            if let (response, savedAt) = screen.renderable {
+                                serverScreen(response, savedAt: savedAt)
+                            } else {
                             if let loadError, hasData {
                                 SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
@@ -167,6 +172,7 @@ struct SleepView: View {
                                     DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
                                 }
                             }
+                            }
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacingXl)
@@ -181,12 +187,41 @@ struct SleepView: View {
             .refreshable {
                 async let charts: Void = load()
                 async let insights: Void = todayInsights.refresh()
-                _ = await (charts, insights)
+                if screen.renderable != nil {
+                    async let server: Void = screen.refresh()
+                    _ = await (charts, insights, server)
+                } else {
+                    Task { await screen.refresh() }
+                    _ = await (charts, insights)
+                }
             }
             .task { await MetricNameStore.shared.ensureLoaded() }
             .task { await load() }
+            .task { screen.start(); await screen.refresh() }
+            .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
         }
         .insightLifecycle(todayInsights)
+    }
+
+    // MARK: - Server-driven screen
+
+    @ViewBuilder
+    private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
+        DomainPageHeader(title: response.title ?? String(localized: "Sleep"),
+                         date: SleepScreenController.headerDate(response, savedAt: savedAt))
+            .domainHero(.sleep)
+        if let savedAt {
+            SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
+                Task { await screen.refresh() }
+            }
+        }
+        if response.renderableBlocks.isEmpty && !response.hasRenderableHero {
+            DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+            DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
+        }
+        ScreenContentView(response: response, insight: { slot in
+            slot == "sleep" ? AnyView(DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)) : nil
+        }, onAction: { screenExplanation = ScreenExplanationTarget($0) })
     }
 
     // MARK: - Last night
