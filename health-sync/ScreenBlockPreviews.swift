@@ -194,8 +194,22 @@ enum ScreenV2PreviewJSON {
 /// The blocks of the v2 fixture without a scroll view (also what the screenshot test renders).
 struct ScreenV2PreviewBody: View {
     let lang: String
+    /// Draw only these body blocks (and the hero with the first slice); very
+    /// tall pages cannot be rendered to one image.
+    var slice: Range<Int>?
+
+    private var sliced: ScreenResponse? {
+        guard let response = try? JSONDecoder().decode(ScreenResponse.self, from: Data(ScreenV2PreviewJSON.json(lang: lang).utf8)) else { return nil }
+        guard let slice else { return response }
+        let blocks = response.blocks.enumerated().filter { slice.contains($0.offset) }.map(\.element)
+        return ScreenResponse(key: response.key, enabled: true, lang: response.lang, title: response.title,
+                              date: response.date, labels: response.labels,
+                              hero: slice.lowerBound == 0 ? response.hero : nil, blocks: blocks,
+                              range: slice.lowerBound == 0 ? response.range : nil)
+    }
+
     var body: some View {
-        if let response = try? JSONDecoder().decode(ScreenResponse.self, from: Data(ScreenV2PreviewJSON.json(lang: lang).utf8)) {
+        if let response = sliced {
             ScreenContentView(response: response,
                               insight: { slot in AnyView(Text(verbatim: "Insight: \(slot)").padding().horizonSurface()) },
                               onAction: { _ in },

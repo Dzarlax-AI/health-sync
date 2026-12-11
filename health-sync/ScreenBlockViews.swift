@@ -185,25 +185,33 @@ struct ScreenValueCardsView: View {
         let prelim = ScreenBlockPresentation.preliminaryText(state: item.state, labels: response.labels)
         return ScreenTap(navigation: item.navigation) {
           VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let symbol = ScreenBlockPresentation.cardSymbol(icon: item.icon, trend: item.trend) {
                     Image(systemName: symbol)
                         .foregroundStyle(Color.dsHorizonAccent)
                         .accessibilityHidden(true)
                 }
+                // Wraps at word boundaries only: the title shrinks a little
+                // before a long word would be cut, and keeps the full width
+                // (the "?" sits on the value line).
                 Text(verbatim: item.title)
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(verbatim: item.valueText)
+                    .font(.dsSubhead)
+                    .foregroundStyle(ScreenBlockPresentation.valueColor(item.tone) ?? Color.dsHorizonText)
+                    .minimumScaleFactor(0.7)
                 if let action = item.action {
                     Spacer(minLength: 0)
                     ScreenWhyButton(action: action, subject: item.title, compact: true, onAction: onAction)
                 }
             }
-            Text(verbatim: item.valueText)
-                .font(.dsSubhead)
-                .foregroundStyle(ScreenBlockPresentation.valueColor(item.tone) ?? Color.dsHorizonText)
-                .minimumScaleFactor(0.7)
             if let subtitle = item.subtitle {
                 Text(verbatim: subtitle)
                     .font(.dsCaption)
@@ -316,7 +324,8 @@ struct ScreenChartStackedView: View {
             .chartXAxis {
                 dashboardDateAxis(ticks: DashboardChartAxis.ticks(dates,
                                                                   accessibilitySize: dynamicTypeSize.isAccessibilitySize,
-                                                                  centered: true))
+                                                                  centered: true),
+                                  locale: ScreenBlockPresentation.axisLocale(lang: response.lang))
             }
             .chartYAxis {
                 AxisMarks(position: .leading) { _ in

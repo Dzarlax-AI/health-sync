@@ -165,6 +165,7 @@ struct ScreenValueChartView: View {
     let response: ScreenResponse
     let isBar: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var axisLocale: Locale { ScreenBlockPresentation.axisLocale(lang: response.lang) }
 
     var body: some View {
         let series = ScreenBlockPresentation.uniqueSeries(block)
@@ -276,7 +277,7 @@ struct ScreenValueChartView: View {
                         AxisGridLine().foregroundStyle(Color.dsHorizonBorder)
                         AxisValueLabel {
                             if let v = value.as(Double.self) {
-                                Text(verbatim: ScreenBlockPresentation.axisLabel(v, unit: block.unit))
+                                Text(verbatim: ScreenBlockPresentation.axisLabel(v, unit: block.unit, locale: axisLocale))
                             }
                         }
                         .foregroundStyle(Color.dsHorizonTextSecondary)
@@ -285,7 +286,8 @@ struct ScreenValueChartView: View {
                 .chartXAxis {
                     dashboardDateAxis(ticks: DashboardChartAxis.ticks(dates, accessibilitySize: dynamicTypeSize.isAccessibilitySize,
                                                                       centered: isBar),
-                                      style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short)
+                                      style: dynamicTypeSize.isAccessibilitySize ? .numeric : .short,
+                                      locale: axisLocale)
                 }
                 .dashboardYAxisUnit(ScreenBlockPresentation.unitLabel(block.unit))
                 .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)

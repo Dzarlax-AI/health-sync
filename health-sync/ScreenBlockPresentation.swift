@@ -276,6 +276,14 @@ extension ScreenBlockPresentation {
 
     // MARK: Axis labels
 
+    /// The locale of client-formatted axis dates and numbers: the screen's
+    /// own language (`ru`, `en`, `sr`), else the app locale. Serbian is Latin,
+    /// as the app's catalog.
+    static func axisLocale(lang: String?) -> Locale {
+        guard let lang, !lang.isEmpty, Locale.LanguageCode(lang).isISOLanguage else { return DisplayFormat.locale }
+        return DisplayFormat.formattingLocale(for: Locale(identifier: lang))
+    }
+
     /// Axis label for a value in the chart unit (client chrome only). An
     /// unknown unit is a plain number.
     static func axisLabel(_ value: Double, unit: ScreenUnit, locale: Locale = DisplayFormat.locale) -> String {

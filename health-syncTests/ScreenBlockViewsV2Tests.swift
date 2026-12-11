@@ -55,6 +55,27 @@ struct ScreenBlockViewsV2Tests {
         #expect(ScreenBlockPresentation.axisLabel(.nan, unit: .number, locale: en) == "")
     }
 
+    @Test func axisFormattingFollowsTheScreenLanguage() throws {
+        func plain(_ s: String) -> String {
+            s.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        let day = try #require(DisplayFormat.isoDay("2026-12-07"))
+        let ru = ScreenBlockPresentation.axisLocale(lang: "ru")
+        #expect(plain(DisplayFormat.day(day, style: .short, locale: ru)) == "7 дек.")
+        #expect(plain(ScreenBlockPresentation.axisLabel(4000, unit: .kcal, locale: ru)) == "4 000")
+        #expect(plain(ScreenBlockPresentation.axisLabel(7.5, unit: .hours, locale: ru)) == "7,5")
+        let sr = ScreenBlockPresentation.axisLocale(lang: "sr")
+        #expect(sr.language.script == .latin)
+        #expect(DisplayFormat.day(day, style: .short, locale: sr).contains("dec"))
+        #expect(ScreenBlockPresentation.axisLabel(4000, unit: .kcal, locale: sr) == "4.000")
+        let en = ScreenBlockPresentation.axisLocale(lang: "en")
+        #expect(DisplayFormat.day(day, style: .short, locale: en) == "Dec 7")
+        #expect(ScreenBlockPresentation.axisLabel(4000, unit: .kcal, locale: en) == "4,000")
+        // No or unusable language: the app locale.
+        #expect(ScreenBlockPresentation.axisLocale(lang: nil) == DisplayFormat.locale)
+        #expect(ScreenBlockPresentation.axisLocale(lang: "") == DisplayFormat.locale)
+    }
+
     @Test func colorTokensMapToDesignSystemOrNeutral() {
         #expect(ScreenBlockPresentation.chartColor(token: "heart") == Color.dsHeart)
         #expect(ScreenBlockPresentation.chartColor(token: "SLEEP") == Color.dsSleep)
