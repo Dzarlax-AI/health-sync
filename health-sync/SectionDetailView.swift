@@ -30,50 +30,33 @@ struct SectionDetailView: View {
     @State private var axisByChart: [SectionChart: DashboardChartScale.AxisHint] = [:]
     @State private var readinessHistory: [ReadinessPoint] = []
     @State private var sleepNights: [SleepNight] = []
-    @State private var days: Int = 30
+    @State private var days = DashboardScreenRequest.sectionDays
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var chartError: DashboardError?
     @State private var lastLoadedAt: Date?
     @State private var chartLoadGeneration = UUID()
 
+    @State private var showsServerScreen = false
+    @State private var screen: ServerScreenContainerModel
+
+    init(sectionKey: String) {
+        self.sectionKey = sectionKey
+        _screen = State(initialValue: DashboardScreenRequest.section(sectionKey).model(days: DashboardScreenRequest.sectionDays))
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: .dsSpacingLg) {
-                if section == nil {
-                    DomainPageHeader(title: pageTitle).domainHero(appearance)
-                }
-                if isLoading && section == nil {
-                    DashboardLoadingBlock(minHeight: 200)
-                } else if let err = loadError, section == nil {
-                    errorBlock(err)
-                } else if let s = section {
-                    if let loadError {
-                        SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
-                                          lastLoadedAt: lastLoadedAt) { Task { await load() } }
-                    }
-                    sectionHero(s)
-                    let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
-                    if !details.isEmpty { kpiBlock(Array(details.prefix(2))) }
-                    if sectionKey == "recovery" {
-                        DomainInsightSection(controller: todayInsights, slot: "recovery", appearance: appearance)
-                    }
-                    if !s.summary.isEmpty {
-                        summaryBlock(s.summary)
-                    }
-                    if details.count > 2 { kpiBlock(Array(details.dropFirst(2))) }
-                    if !s.charts.isEmpty { sectionRangePicker }
-                    if let chartError, !isLoading {
-                        DashboardErrorBlock(error: chartError, minHeight: 160) {
-                            Task { await loadChartsForSelectedRange() }
-                        }
-                    } else {
-                        ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
-                            chartBlock(chart)
-                        }
-                    }
-                }
-                if let section, !section.explains.isEmpty { explainsBlock(section.explains) }
+            ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
+                                  appearance: appearance, fallbackTitle: pageTitle,
+                                  showsServerScreen: $showsServerScreen, insight: { slot in
+                guard sectionKey == "recovery", slot == "recovery" else { return nil }
+                return AnyView(DomainInsightSection(controller: todayInsights, slot: slot, appearance: appearance)
+                    .insightLifecycle(todayInsights))
+            }) {
+                legacyContent
+            } empty: {
+                emptyRange
             }
             .foregroundStyle(Color.dsHorizonText)
             .padding(.dsSpacing)
@@ -85,17 +68,60 @@ struct SectionDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .refreshable {
+        .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
+                                        insights: sectionKey == "recovery" ? todayInsights : nil,
+                                        hasData: section != nil) { loadImmediately in
+            guard loadImmediately else { return }
+            async let names: Void = MetricNameStore.shared.ensureLoaded()
+            await load()
+            await names
+        } refresh: {
             async let charts: Void = load()
             if sectionKey == "recovery" { await todayInsights.refresh() }
             await charts
-        }
-        .task { await MetricNameStore.shared.ensureLoaded() }
-        .task { await load() }
-        .modifier(RecoveryInsightLifecycle(controller: todayInsights, enabled: sectionKey == "recovery"))
+        })
     }
 
     // MARK: - Blocks
+
+    private var legacyContent: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingLg) {
+            if section == nil {
+                DomainPageHeader(title: pageTitle).domainHero(appearance)
+            }
+            if isLoading && section == nil {
+                DashboardLoadingBlock(minHeight: 200)
+            } else if let err = loadError, section == nil {
+                errorBlock(err)
+            } else if let s = section {
+                if let loadError {
+                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
+                                      lastLoadedAt: lastLoadedAt) { Task { await load() } }
+                }
+                sectionHero(s)
+                let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
+                if !details.isEmpty { kpiBlock(Array(details.prefix(2))) }
+                if sectionKey == "recovery" {
+                    DomainInsightSection(controller: todayInsights, slot: "recovery", appearance: appearance)
+                }
+                if !s.summary.isEmpty {
+                    summaryBlock(s.summary)
+                }
+                if details.count > 2 { kpiBlock(Array(details.dropFirst(2))) }
+                if !s.charts.isEmpty { sectionRangePicker }
+                if let chartError, !isLoading {
+                    DashboardErrorBlock(error: chartError, minHeight: 160) {
+                        Task { await loadChartsForSelectedRange() }
+                    }
+                } else {
+                    ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
+                        chartBlock(chart)
+                    }
+                }
+            }
+            if let section, !section.explains.isEmpty { explainsBlock(section.explains) }
+        }
+    }
 
     private func sectionHero(_ section: SectionResponse) -> some View {
         VStack(spacing: .dsSpacingLg) {
@@ -329,14 +355,18 @@ struct SectionDetailView: View {
             .joined(separator: ", ")
     }
 
+    private var emptyRange: some View {
+        Text("No data in this range.")
+            .font(.dsCaption)
+            .foregroundStyle(Color.dsHorizonTextSecondary)
+    }
+
     private var chartPlaceholder: some View {
         Group {
             if isLoading {
                 ProgressView().accessibilityLabel("Loading")
             } else {
-                Text("No data in this range.")
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                emptyRange
             }
         }
         .frame(maxWidth: .infinity, minHeight: 100)
@@ -555,12 +585,4 @@ enum DashboardChartColor {
         "#059669": .activity, "#34d399": .activity, "#10b981": .activity,
         "#7c3aed": .sleep, "#a78bfa": .sleep, "#8b5cf6": .sleep,
     ]
-}
-
-private struct RecoveryInsightLifecycle: ViewModifier {
-    let controller: TodayInsightsController
-    let enabled: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if enabled { content.insightLifecycle(controller) } else { content }
-    }
 }
