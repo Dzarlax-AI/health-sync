@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import health_sync
 
@@ -155,5 +156,113 @@ struct SleepScreenControllerTests {
         c.start()
         #expect(!snapshotExists(dir, acct))
         #expect(c.renderable == nil)
+    }
+
+    // MARK: Built-in loaders (plan P6)
+
+    private final class Counter { var count = 0 }
+
+    @Test func builtInLoadSkippedWhileServerScreenShows() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
+        let box = Box(); box.account = acct
+        let p = try payload("sleep_full", account: acct)
+        box.next = { p }
+        let c = make(cache, box)
+        let loads = SleepBuiltInLoads()
+        let builtIn = Counter()
+        c.start()
+        await c.refresh(builtIn: loads, load: { builtIn.count += 1 })   // appearing
+        await c.refresh(builtIn: loads, load: { builtIn.count += 1 })   // pull to refresh
+        #expect(c.isShowingServerScreen)
+        #expect(builtIn.count == 0)
+        #expect(loads.needsRefresh)
+        #expect(box.fetches == 2)
+    }
+
+    @Test func builtInLoadRunsWithoutServerScreen() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        box.next = { throw ServerError.http(404, nil) }
+        let c = make(cache, box)
+        let loads = SleepBuiltInLoads()
+        let builtIn = Counter()
+        c.start()
+        await c.refresh(builtIn: loads, load: { builtIn.count += 1 })   // appearing
+        await c.refresh(builtIn: loads, load: { builtIn.count += 1 })   // pull to refresh
+        #expect(!c.isShowingServerScreen)
+        #expect(builtIn.count == 2)
+        #expect(!loads.needsRefresh)
+    }
+
+    @Test func builtInLoadRunsWhenServerScreenGoesAway() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
+        let box = Box(); box.account = acct
+        let disabled = try payload("sleep_disabled", account: acct)
+        box.next = { disabled }
+        let c = make(cache, box)
+        let loads = SleepBuiltInLoads()
+        let builtIn = Counter()
+        c.start()
+        #expect(c.isShowingServerScreen)
+        await c.refresh(builtIn: loads, load: { builtIn.count += 1 })
+        #expect(!c.isShowingServerScreen)
+        #expect(builtIn.count == 1)
+    }
+
+    @Test func builtInLoadsShareOneLoadAtATime() async throws {
+        let loads = SleepBuiltInLoads()
+        let builtIn = Counter()
+        var release: CheckedContinuation<Void, Never>?
+        let load: @MainActor () async -> Void = {
+            builtIn.count += 1
+            await withCheckedContinuation { release = $0 }
+        }
+        // The disappearance observer starts a load; an appearance refresh then joins it.
+        let observer = Task { await loads.run(load) }
+        while release == nil { await Task.yield() }
+        let appearance = Task { await loads.run(load) }
+        for _ in 0..<5 { await Task.yield() }
+        release?.resume()
+        await observer.value
+        await appearance.value
+        #expect(builtIn.count == 1)
+
+        // With nothing running, a new load starts.
+        release = nil
+        let next = Task { await loads.run(load) }
+        while release == nil { await Task.yield() }
+        release?.resume()
+        await next.value
+        #expect(builtIn.count == 2)
+    }
+
+    @Test func builtInLoadNeededWhenServerScreenStopsAndDataMissingOrSkipped() {
+        #expect(SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: false, needsRefresh: false))
+        #expect(SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: true, needsRefresh: true),
+                "retained data skipped by refreshes is stale")
+        #expect(!SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: true, needsRefresh: false))
+        #expect(!SleepScreenController.needsBuiltInLoad(showingServerScreen: true, hasData: false, needsRefresh: true))
+    }
+
+    @Test func unchangedAccountIsNotRewritten() throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        let c = make(cache, box)
+        c.start()
+        #expect(defaults.string(forKey: SleepScreenController.lastAccountDefaultsKey) == acct)
+        let writes = OSAllocatedUnfairLock(initialState: 0)
+        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { _ in
+            writes.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        c.start()
+        c.start()
+        #expect(writes.withLock { $0 } == 0)
     }
 }

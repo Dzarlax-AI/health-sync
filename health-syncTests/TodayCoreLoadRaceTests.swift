@@ -102,6 +102,26 @@ struct TodayCoreLoadRaceTests {
         #expect(core.hasAnswer == false)
     }
 
+    @Test func resetAfterBriefingDropsPreviousAccountsHistoryAndNight() async throws {
+        var history: CheckedContinuation<[ReadinessPoint], Never>?
+        var night: CheckedContinuation<SleepNight?, Never>?
+        let core = TodayCoreController(
+            fetchBriefing: { try JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"old"}"#.utf8)) },
+            fetchHistory: { await withCheckedContinuation { history = $0 } },
+            fetchNight: { await withCheckedContinuation { night = $0 } })
+        let load = Task { await core.load() }
+        while core.briefing == nil || history == nil || night == nil { await Task.yield() }
+        core.reset()
+        let point = try JSONDecoder().decode(ReadinessPoint.self, from: Data(#"{"date":"old","score":50}"#.utf8))
+        history?.resume(returning: [point])
+        night?.resume(returning: nil)
+        await load.value
+
+        #expect(core.briefing == nil)
+        #expect(core.history.isEmpty)
+        #expect(core.lastLoadedAt == nil)
+    }
+
     @Test func onlyNewestLoadShowsErrorsAndCancellationIsNeverOne() async throws {
         let gate = BriefingGate()
         let core = gate.controller()
@@ -119,6 +139,115 @@ struct TodayCoreLoadRaceTests {
         #expect(core.loadError == nil)
         #expect(core.interrupted)
     }
+
+    // MARK: Appearing (tab switches)
+
+    @Test func leavingTodayDoesNotCancelTheAppearanceLoad() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        // The tab's task is cancelled when the user switches away mid-load.
+        let appear = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        appear.cancel()
+        gate.finish(0, date: "2026-12-11")
+        await appear.value
+
+        #expect(gate.requests == 1)
+        #expect(core.briefing?.date == "2026-12-11")
+        #expect(core.interrupted == false)
+        #expect(core.isLoading == false)
+    }
+
+    @Test func returningWhileLoadingJoinsTheRunningLoad() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let first = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        first.cancel()
+        let second = Task { await core.loadOnAppear() }
+        await Task.yield()
+        gate.finish(0, date: "2026-12-11")
+        await first.value
+        await second.value
+
+        #expect(gate.requests == 1, "a return to Today must not start a second briefing")
+        #expect(core.briefing?.date == "2026-12-11")
+    }
+
+    @Test func returningToFreshTodayKeepsTheAnswer() async throws {
+        let gate = BriefingGate()
+        let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let core = gate.controller(clock: clock)
+        let first = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        gate.finish(0, date: "2026-12-11")
+        await first.value
+
+        clock.now += TodayCoreController.appearMaxAge - 1
+        await core.loadOnAppear()
+        #expect(gate.requests == 1)
+
+        clock.now += 2
+        let stale = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(2)
+        gate.finish(1, date: "2026-12-12")
+        await stale.value
+        #expect(core.briefing?.date == "2026-12-12")
+    }
+
+    @Test func midnightEndsFreshnessEvenWithinMaxAge() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Belgrade")!
+        let beforeMidnight = calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 23, minute: 59, second: 50))!
+        let gate = BriefingGate()
+        let clock = TestClock(beforeMidnight)
+        let core = gate.controller(clock: clock, calendar: calendar)
+        let first = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        gate.finish(0, date: "2026-12-11")
+        await first.value
+
+        clock.now += 20   // 00:00:10, well within the max age
+        let nextDay = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(2)
+        gate.finish(1, date: "2026-12-12")
+        await nextDay.value
+        #expect(core.briefing?.date == "2026-12-12")
+    }
+
+    @Test func appearanceAfterAnErrorLoadsAgain() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let first = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        gate.fail(0, URLError(.timedOut))
+        await first.value
+        #expect(core.loadError != nil)
+
+        let again = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(2)
+        gate.finish(1, date: "2026-12-11")
+        await again.value
+        #expect(core.briefing?.date == "2026-12-11")
+        #expect(core.loadError == nil)
+    }
+
+    @Test func resetDoesNotJoinThePreviousAccountsLoad() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let old = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        core.reset()
+        let fresh = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(2)
+        gate.finish(0, date: "previous-account")
+        gate.finish(1, date: "2026-12-11")
+        await old.value
+        await fresh.value
+        #expect(core.briefing?.date == "2026-12-11")
+    }
+
+    // MARK: Insights
 
     @Test func insightsAnswerSurvivesInvalidationOnDisappear() async throws {
         var continuation: CheckedContinuation<TodayInsightsResponse, Never>?
@@ -147,6 +276,12 @@ struct TodayCoreLoadRaceTests {
     }
 }
 
+@MainActor
+private final class TestClock {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
 /// Holds each briefing request until the test answers it. A cancelled
 /// request throws `CancellationError`, as URLSession does.
 @MainActor
@@ -156,10 +291,13 @@ private final class BriefingGate {
     private(set) var requests = 0
     private var registered = 0
 
-    func controller() -> TodayCoreController {
-        TodayCoreController(fetchBriefing: { [self] in try await self.request() },
+    func controller(clock: TestClock? = nil, calendar: Calendar = .current) -> TodayCoreController {
+        let clock = clock ?? TestClock(Date())
+        return TodayCoreController(fetchBriefing: { [self] in try await self.request() },
                             fetchHistory: { [] },
-                            fetchNight: { nil })
+                            fetchNight: { nil },
+                            clock: { clock.now },
+                            calendar: calendar)
     }
 
     private func request() async throws -> BriefingResponse {

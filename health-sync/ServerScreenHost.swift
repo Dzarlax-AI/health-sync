@@ -73,13 +73,17 @@ final class ServerScreenHost {
     func start() {
         let current = accountKey()
         // A recreated host does not know the previous account: purge it from the persisted key.
-        if let stored = defaults.string(forKey: Self.lastAccountDefaultsKey), stored != current {
+        let stored = defaults.string(forKey: Self.lastAccountDefaultsKey)
+        if let stored, stored != current {
             cache.removeAll(account: stored)
         }
-        if let current {
-            defaults.set(current, forKey: Self.lastAccountDefaultsKey)
-        } else {
-            defaults.removeObject(forKey: Self.lastAccountDefaultsKey)
+        // Write only on a change: every appearance of a screen calls start().
+        if stored != current {
+            if let current {
+                defaults.set(current, forKey: Self.lastAccountDefaultsKey)
+            } else {
+                defaults.removeObject(forKey: Self.lastAccountDefaultsKey)
+            }
         }
         if current != machine.account {
             apply(.accountChanged(to: current))

@@ -124,6 +124,7 @@ struct SleepView: View {
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
     @State private var screen = SleepScreenController()
+    @State private var builtInLoads = SleepBuiltInLoads()
     @State private var screenExplanation: ScreenExplanationTarget?
 
     var body: some View {
@@ -185,19 +186,23 @@ struct SleepView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                async let charts: Void = load()
+                async let content: Void = screen.refresh(builtIn: builtInLoads, load: load)
                 async let insights: Void = todayInsights.refresh()
-                if screen.renderable != nil {
-                    async let server: Void = screen.refresh()
-                    _ = await (charts, insights, server)
-                } else {
-                    Task { await screen.refresh() }
-                    _ = await (charts, insights)
-                }
+                _ = await (content, insights)
             }
             .task { await MetricNameStore.shared.ensureLoaded() }
-            .task { await load() }
-            .task { screen.start(); await screen.refresh() }
+            .task {
+                screen.start()
+                await screen.refresh(builtIn: builtInLoads, load: load)
+            }
+            .onChange(of: screen.isShowingServerScreen) { _, showing in
+                // The server screen went away (disabled, 404, access lost and
+                // purged): the built-in content takes over and needs its data.
+                if SleepScreenController.needsBuiltInLoad(showingServerScreen: showing, hasData: hasData,
+                                                          needsRefresh: builtInLoads.needsRefresh) {
+                    Task { await builtInLoads.run(load) }
+                }
+            }
             .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
         }
         .insightLifecycle(todayInsights)
@@ -453,6 +458,7 @@ struct SleepView: View {
     private var hasData: Bool { lastNight != nil || !nights.isEmpty }
 
     private func load() async {
+        LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             nights = InsightFixtures.sleepNights(days: days)
             lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
@@ -492,6 +498,59 @@ struct SleepView: View {
             loadError = mapped
         }
     }
+}
+
+extension SleepScreenController {
+    /// Refresh for appearing and pull-to-refresh (plan P6): the built-in
+    /// loaders (night range, briefing, latest night) run only while the
+    /// server screen is not shown. With no server screen yet they run beside
+    /// the screen request so the built-in content is not held up; when a
+    /// shown server screen goes away on refresh, they run after it. A refresh
+    /// that skips them marks the built-in data as needing a refresh.
+    func refresh(builtIn: SleepBuiltInLoads, load: @escaping @MainActor () async -> Void) async {
+        if isShowingServerScreen {
+            await refresh()
+            if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(load) }
+        } else {
+            async let content: Void = builtIn.run(load)
+            await refresh()
+            await content
+        }
+    }
+
+    /// The server screen stopped showing while the built-in content has
+    /// nothing to show or was skipped by a refresh since it last loaded.
+    /// A load already running is joined by `SleepBuiltInLoads.run`.
+    static func needsBuiltInLoad(showingServerScreen: Bool, hasData: Bool, needsRefresh: Bool) -> Bool {
+        !showingServerScreen && (!hasData || needsRefresh)
+    }
+}
+
+/// The Sleep tab's built-in loads started for the server screen's outcome
+/// (appearing, pull-to-refresh, the server screen going away). They share
+/// one load at a time, so two of these paths never send the same requests
+/// twice, and the load runs in its own task, so leaving the tab does not
+/// abort it.
+@MainActor
+final class SleepBuiltInLoads {
+    /// Nothing loaded yet, or a refresh skipped the built-in load because the
+    /// server screen was shown.
+    private(set) var needsRefresh = true
+    private var inFlight: Task<Void, Never>?
+
+    func run(_ load: @escaping @MainActor () async -> Void) async {
+        if let inFlight {
+            await inFlight.value
+            return
+        }
+        let task = Task { await load() }
+        inFlight = task
+        needsRefresh = false
+        await task.value
+        if inFlight == task { inFlight = nil }
+    }
+
+    func skipped() { needsRefresh = true }
 }
 
 private struct SleepRangePicker: View {

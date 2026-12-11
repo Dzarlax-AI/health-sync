@@ -107,7 +107,7 @@ struct TodayView: View {
         .task {
             consumePushDestination()
             syncEngine.refreshConfiguration()
-            async let core: Void = load()
+            async let core: Void = self.core.loadOnAppear()
             async let inbox: Void = inboxController.refresh()
             _ = await (core, inbox)
         }
