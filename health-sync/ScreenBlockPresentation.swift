@@ -37,7 +37,7 @@ enum ScreenBlockPresentation {
         case .wake: return "sunrise.fill"
         case .gauge: return "gauge.with.dots.needle.50percent"
         case .watch: return "applewatch"
-        case .ring: return "circle.circle"
+        case .ring: return "circle.dashed" // as SleepView.sourceIcon
         case .phone: return "iphone"
         }
     }
