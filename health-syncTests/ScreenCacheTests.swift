@@ -108,7 +108,7 @@ struct ScreenCacheTests {
         let p = try payload("sleep_full")
         let effects = m.reduce(.finished(generation: g, account: acct, result: .response(p), now: t0))
         #expect(m.state == .fresh(p.response))
-        #expect(effects == [.store(p, now: t0)])
+        #expect(effects == [.store(p, account: acct, screen: "sleep", now: t0)])
     }
 
     @Test func emptyStoresAndShowsFresh() throws {
@@ -116,7 +116,7 @@ struct ScreenCacheTests {
         let g = m.beginRequest()
         let p = try payload("sleep_empty")
         let effects = m.reduce(.finished(generation: g, account: acct, result: .response(p), now: t0))
-        #expect(m.state == .fresh(p.response) && effects == [.store(p, now: t0)])
+        #expect(m.state == .fresh(p.response) && effects == [.store(p, account: acct, screen: "sleep", now: t0)])
     }
 
     @Test func failedOutcomeKeepsSnapshotOrErrors() throws {
@@ -127,7 +127,7 @@ struct ScreenCacheTests {
         #expect(m.state == .error)
 
         let snap = try payload("sleep_full")
-        m.reduce(.snapshotLoaded(snap.response, savedAt: t0))
+        m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: snap.response, savedAt: t0))
         #expect(m.state == .cached(snap.response, savedAt: t0))
         g = m.beginRequest()
         #expect(m.reduce(.finished(generation: g, account: acct, result: .response(bad), now: t0 + 9)).isEmpty)
@@ -157,7 +157,7 @@ struct ScreenCacheTests {
         for from in 0..<3 {
             for useDisabled in [true, false] {
                 var m = machine()
-                if from >= 1 { m.reduce(.snapshotLoaded(try payload("sleep_full").response, savedAt: t0)) }
+                if from >= 1 { m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: try payload("sleep_full").response, savedAt: t0)) }
                 var g = m.beginRequest()
                 if from == 2 {
                     m.reduce(.finished(generation: g, account: acct, result: .response(try payload("sleep_full")), now: t0))
@@ -166,7 +166,7 @@ struct ScreenCacheTests {
                 let result: ScreenFetchResult = useDisabled ? .response(try payload("sleep_disabled")) : .httpError(404)
                 let effects = m.reduce(.finished(generation: g, account: acct, result: result, now: t0 + 1))
                 #expect(m.state == .legacy)
-                #expect(effects == [.remove(account: acct)])
+                #expect(effects == [.remove(account: acct, screen: "sleep")])
                 #expect(m.snapshot == nil)
             }
         }
@@ -175,7 +175,7 @@ struct ScreenCacheTests {
     @Test func accessErrorRemovesAllOfTheAccount() throws {
         for code in [401, 403] {
             var m = machine()
-            m.reduce(.snapshotLoaded(try payload("sleep_full").response, savedAt: t0))
+            m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: try payload("sleep_full").response, savedAt: t0))
             let g = m.beginRequest()
             let effects = m.reduce(.finished(generation: g, account: acct, result: .httpError(code), now: t0))
             #expect(m.state == .accessDenied && effects == [.removeAll(account: acct)])
@@ -184,7 +184,7 @@ struct ScreenCacheTests {
 
     @Test func accountChangeRemovesOldAccountAndSignsOut() throws {
         var m = machine()
-        m.reduce(.snapshotLoaded(try payload("sleep_full").response, savedAt: t0))
+        m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: try payload("sleep_full").response, savedAt: t0))
         #expect(m.reduce(.accountChanged(to: nil)) == [.removeAll(account: acct)])
         #expect(m.state == .signedOut)
 
@@ -200,7 +200,7 @@ struct ScreenCacheTests {
         let p = try payload("sleep_full")
         #expect(m.reduce(.finished(generation: old, account: acct, result: .response(p), now: t0)).isEmpty)
         #expect(m.state == .loading)
-        #expect(m.reduce(.finished(generation: new, account: acct, result: .response(p), now: t0)) == [.store(p, now: t0)])
+        #expect(m.reduce(.finished(generation: new, account: acct, result: .response(p), now: t0)) == [.store(p, account: acct, screen: "sleep", now: t0)])
     }
 
     @Test func lateResponseAfterDisableIsIgnored() throws {
@@ -228,7 +228,7 @@ struct ScreenCacheTests {
     @Test func keyMismatchKeepsSnapshot() throws {
         var m = machine()
         let snap = try payload("sleep_full")
-        m.reduce(.snapshotLoaded(snap.response, savedAt: t0))
+        m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: snap.response, savedAt: t0))
         let g = m.beginRequest()
         let wrong = ScreenResponse(key: "recovery", enabled: true, hero: snap.response.hero, blocks: snap.response.blocks)
         #expect(m.reduce(.finished(generation: g, account: acct, result: .response(ScreenPayload(response: wrong, data: Data())), now: t0)).isEmpty)
@@ -241,10 +241,10 @@ struct ScreenCacheTests {
         cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
         var m = machine()
         let loaded = try #require(cache.load(account: acct, screen: "sleep"))
-        m.reduce(.snapshotLoaded(loaded.response, savedAt: loaded.savedAt))
+        m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: loaded.response, savedAt: loaded.savedAt))
         let g = m.beginRequest()
         let effects = m.reduce(.finished(generation: g, account: acct, result: .response(try payload("client_all_unrenderable")), now: t0 + 5))
-        cache.perform(effects, screen: "sleep", account: acct)
+        cache.perform(effects)
         #expect(cache.load(account: acct, screen: "sleep")?.savedAt == t0)
     }
 
@@ -253,10 +253,62 @@ struct ScreenCacheTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let data = try ScreenFixture.data("sleep_full")
         cache.store(data: data, account: acct, screen: "sleep")
-        cache.perform([.remove(account: acct)], screen: "sleep", account: acct)
+        cache.perform([.remove(account: acct, screen: "sleep")])
         #expect(cache.load(account: acct, screen: "sleep") == nil)
         cache.store(data: data, account: acct, screen: "sleep")
-        cache.perform([.removeAll(account: acct)], screen: "sleep", account: acct)
+        cache.perform([.removeAll(account: acct)])
         #expect(cache.load(account: acct, screen: "sleep") == nil)
+    }
+
+    // MARK: Review fixes
+
+    @Test func lateSnapshotLoadNeverRestoresContent() throws {
+        let snap = try payload("sleep_full").response
+        // After account change.
+        var m = machine()
+        let token = m.snapshotToken()
+        m.reduce(.accountChanged(to: other))
+        m.reduce(.snapshotLoaded(account: token.account ?? "", generation: token.generation, response: snap, savedAt: t0))
+        #expect(m.state == .loading && m.snapshot == nil)
+        // After 404 / 403 / disabled.
+        for result in [ScreenFetchResult.httpError(404), .httpError(403), .response(try payload("sleep_disabled"))] {
+            var n = machine()
+            let t = n.snapshotToken()
+            let g = n.beginRequest()
+            n.reduce(.finished(generation: g, account: acct, result: result, now: t0))
+            let before = n.state
+            n.reduce(.snapshotLoaded(account: acct, generation: t.generation, response: snap, savedAt: t0))
+            #expect(n.state == before && n.snapshot == nil)
+        }
+        // A request started meanwhile does not drop a valid snapshot.
+        var k = machine()
+        let t = k.snapshotToken()
+        _ = k.beginRequest()
+        k.reduce(.snapshotLoaded(account: acct, generation: t.generation, response: snap, savedAt: t0))
+        #expect(k.snapshot?.response == snap)
+    }
+
+    @Test func storeEffectUsesItsOwnAccount() throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var m = machine()
+        let g = m.beginRequest()
+        let effects = m.reduce(.finished(generation: g, account: acct, result: .response(try payload("sleep_full")), now: t0))
+        m.reduce(.accountChanged(to: other)) // account moved on before the effects were applied
+        cache.perform(effects)
+        #expect(cache.load(account: acct, screen: "sleep") != nil)
+        #expect(cache.load(account: other, screen: "sleep") == nil)
+    }
+
+    @Test func applyReducesAndPerformsSynchronously() throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var m = machine()
+        let g = m.beginRequest()
+        cache.apply(.finished(generation: g, account: acct, result: .response(try payload("sleep_full")), now: t0), to: &m)
+        #expect(cache.load(account: acct, screen: "sleep")?.savedAt == t0)
+        let g2 = m.beginRequest()
+        cache.apply(.finished(generation: g2, account: acct, result: .httpError(404), now: t0), to: &m)
+        #expect(m.state == .legacy && cache.load(account: acct, screen: "sleep") == nil)
     }
 }

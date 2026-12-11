@@ -152,9 +152,10 @@ final class ServerClient {
 
     /// The validated JSON body of a GET: configuration-stable, non-redirected,
     /// 2xx and JSON. Decoding is left to the caller.
-    private func getData(path: String, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> Data {
+    private func getData(path: String, query: [URLQueryItem] = [], inboxContract: Bool = false,
+                         configuration: ClientConfiguration? = nil) async throws -> Data {
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
-        let requestConfiguration = try config()
+        let requestConfiguration = try Self.resolveRequestConfiguration(captured: configuration, current: config)
         let req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
         let (data, response) = try await session.data(for: req)
         guard let currentConfiguration = try? config(),
@@ -545,11 +546,16 @@ final class ServerClient {
     /// One server-driven screen, decoded leniently (unknown blocks become
     /// `.unsupported`), with the exact bytes it was decoded from.
     func screenPayload(key: String) async throws -> ScreenPayload {
+        // Capture the account before the language await: if the account switches
+        // meanwhile, the request is aborted instead of going out as the new one.
+        let snapshot = try config()
         let lang = await serverLang()
         let data = try await getData(path: "/api/screens/\(key)",
-                                     query: [URLQueryItem(name: "lang", value: lang)])
+                                     query: [URLQueryItem(name: "lang", value: lang)],
+                                     configuration: snapshot)
         do {
-            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data)
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: ScreenCache.accountKey(forFingerprint: snapshot.fingerprint))
         } catch {
             throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
         }

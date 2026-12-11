@@ -227,7 +227,8 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
         blocks = wire.map(\.block)
         wireBlockCount = wire.count
         key = (try? c.decode(String.self, forKey: .key)) ?? ""
-        enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+        // Required: a malformed body must be a decode failure (snapshot kept), never `false`.
+        enabled = try c.decode(Bool.self, forKey: .enabled)
         lang = try? c.decode(String.self, forKey: .lang)
         title = try? c.decode(String.self, forKey: .title)
         date = try? c.decode(String.self, forKey: .date)
@@ -262,6 +263,14 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
 nonisolated struct ScreenPayload: Sendable, Equatable {
     let response: ScreenResponse
     let data: Data
+    /// Account key (`ScreenCache.accountKey`) of the configuration the request was sent with.
+    let account: String
+
+    init(response: ScreenResponse, data: Data, account: String = "") {
+        self.response = response
+        self.data = data
+        self.account = account
+    }
 }
 
 // MARK: - Outcome

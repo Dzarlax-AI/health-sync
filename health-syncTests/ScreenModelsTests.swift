@@ -119,9 +119,12 @@ nonisolated struct ScreenModelsTests {
         }
     }
 
-    @Test func missingEnabledIsFalse() throws {
-        let r = try JSONDecoder().decode(ScreenResponse.self, from: Data(#"{"key":"sleep","blocks":[]}"#.utf8))
-        #expect(!r.enabled)
+    @Test func missingOrNonBoolEnabledFailsDecoding() {
+        for json in [#"{"key":"sleep","blocks":[]}"#, #"{"key":"sleep","enabled":"yes","blocks":[]}"#, #"{"key":"sleep","enabled":null,"blocks":[]}"#] {
+            #expect(throws: (any Error).self) {
+                try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+            }
+        }
     }
 
     @Test func nonObjectElementDoesNotFailTheArray() throws {

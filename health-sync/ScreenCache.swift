@@ -32,15 +32,16 @@ nonisolated enum ScreenFetchResult: Sendable, Equatable {
 
 nonisolated enum ScreenLoadEvent: Sendable, Equatable {
     /// A snapshot was read from disk at start.
-    case snapshotLoaded(ScreenResponse, savedAt: Date)
+    /// Bind to `snapshotToken()` read before the disk read; ignored if the account or epoch moved on.
+    case snapshotLoaded(account: String, generation: Int, response: ScreenResponse, savedAt: Date)
     case finished(generation: Int, account: String, result: ScreenFetchResult, now: Date)
     /// The configured account changed (nil: signed out). Carries no generation: it always applies.
     case accountChanged(to: String?)
 }
 
 nonisolated enum ScreenEffect: Sendable, Equatable {
-    case store(ScreenPayload, now: Date)
-    case remove(account: String)
+    case store(ScreenPayload, account: String, screen: String, now: Date)
+    case remove(account: String, screen: String)
     case removeAll(account: String)
 }
 
@@ -50,6 +51,9 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     private(set) var account: String?
     private(set) var state: ScreenLoadState
     private(set) var generation = 0
+    /// Bumped by everything that invalidates stored content (account change, disable, access denied).
+    /// A new request does not bump it, so a disk read that overlaps `beginRequest` still lands.
+    private(set) var epoch = 0
     private(set) var snapshot: (response: ScreenResponse, savedAt: Date)?
 
     init(screen: String, account: String?) {
@@ -63,6 +67,9 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
             && l.snapshot?.response == r.snapshot?.response && l.snapshot?.savedAt == r.snapshot?.savedAt
     }
 
+    /// Read before starting a snapshot disk read; pass it back in `.snapshotLoaded`.
+    func snapshotToken() -> (account: String?, generation: Int) { (account, epoch) }
+
     /// Starts a request. Its generation must come back with the result; every
     /// newer request, disable, access failure or account change makes it stale.
     mutating func beginRequest() -> Int {
@@ -72,11 +79,13 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
         return generation
     }
 
+    /// Effects must be applied synchronously on the MainActor right after this
+    /// call, in the same turn (no `await` between), see `ScreenCache.apply`.
     @discardableResult
     mutating func reduce(_ event: ScreenLoadEvent) -> [ScreenEffect] {
         switch event {
-        case .snapshotLoaded(let response, let savedAt):
-            guard account != nil else { return [] }
+        case .snapshotLoaded(let acct, let gen, let response, let savedAt):
+            guard account != nil, acct == account, gen == epoch else { return [] }
             snapshot = (response, savedAt)
             if case .fresh = state { return [] }
             state = .cached(response, savedAt: savedAt)
@@ -87,6 +96,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
             let old = account
             account = new
             generation += 1
+            epoch += 1
             snapshot = nil
             state = new == nil ? .signedOut : .loading
             return old.map { [.removeAll(account: $0)] } ?? []
@@ -99,6 +109,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
                 return disable(acct)
             case .httpError(401), .httpError(403):
                 generation += 1
+                epoch += 1
                 snapshot = nil
                 state = .accessDenied
                 return [.removeAll(account: acct)]
@@ -111,7 +122,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
                 case .success, .empty:
                     snapshot = (response, now)
                     state = .fresh(response)
-                    return [.store(payload, now: now)]
+                    return [.store(payload, account: acct, screen: screen, now: now)]
                 case .failed:
                     return fallback()
                 }
@@ -121,9 +132,10 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
 
     private mutating func disable(_ acct: String) -> [ScreenEffect] {
         generation += 1
+        epoch += 1
         snapshot = nil
         state = .legacy
-        return [.remove(account: acct)]
+        return [.remove(account: acct, screen: screen)]
     }
 
     private mutating func fallback() -> [ScreenEffect] {
@@ -232,15 +244,26 @@ final class ScreenCache {
         try? fileManager.removeItem(at: dir)
     }
 
-    /// Applies the effects of `ScreenLoadMachine.reduce`.
-    func perform(_ effects: [ScreenEffect], screen: String, account: String) {
+    /// Applies the effects of `ScreenLoadMachine.reduce`, each with the account
+    /// and screen it carries. Call synchronously on the MainActor right after
+    /// `reduce`, in the same turn (no `await` between).
+    func perform(_ effects: [ScreenEffect]) {
         for effect in effects {
             switch effect {
-            case .store(let payload, let now): store(data: payload.data, account: account, screen: screen, savedAt: now)
-            case .remove(let a): remove(account: a, screen: screen)
-            case .removeAll(let a): removeAll(account: a)
+            case .store(let payload, let account, let screen, let now):
+                store(data: payload.data, account: account, screen: screen, savedAt: now)
+            case .remove(let account, let screen): remove(account: account, screen: screen)
+            case .removeAll(let account): removeAll(account: account)
             }
         }
+    }
+
+    /// `reduce` plus `perform` in one synchronous call.
+    @discardableResult
+    func apply(_ event: ScreenLoadEvent, to machine: inout ScreenLoadMachine) -> [ScreenEffect] {
+        let effects = machine.reduce(event)
+        perform(effects)
+        return effects
     }
 
     private func prepareDirectories(for accountDir: URL) throws {
