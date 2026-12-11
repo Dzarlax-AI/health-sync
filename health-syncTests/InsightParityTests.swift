@@ -102,7 +102,10 @@ struct InsightParityTests {
         }
     }
 
-    @Test func cancellationRejectsLateResponse() async throws {
+    /// A received answer for the same account and day is kept even when the
+    /// view's task was cancelled meanwhile (leaving and returning must never
+    /// empty the screen); the account/day checks above still reject it.
+    @Test func cancellationKeepsReceivedResponseForSameContext() async throws {
         let gate = SnapshotGate()
         let controller = TodayInsightsController(loader: { await gate.load() }, context: { "account" }, prepare: {})
         let task = Task { await controller.refresh() }
@@ -110,7 +113,7 @@ struct InsightParityTests {
         task.cancel()
         gate.finish(try InsightFixtures.snapshot())
         await task.value
-        #expect(controller.response == nil)
+        #expect(controller.response != nil)
     }
 
     @Test func transientErrorKeepsMarkedFactsButUnauthorizedClearsThem() async throws {

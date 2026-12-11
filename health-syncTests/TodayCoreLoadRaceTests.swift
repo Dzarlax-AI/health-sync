@@ -1,0 +1,199 @@
+import Foundation
+import Testing
+@testable import health_sync
+
+/// Today's core load must never end on the empty "No data yet" block while
+/// the server answered: overlapping loads, cancelled view tasks and remounts
+/// (build 1.2 (6) regression) all keep the received briefing.
+@MainActor
+struct TodayCoreLoadRaceTests {
+    @Test func cancelledNewerLoadDoesNotDiscardOlderSuccess() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let older = Task { await core.load() }
+        await gate.waitForRequests(1)
+        let newer = Task { await core.load() }
+        await gate.waitForRequests(2)
+
+        // The view's task is cancelled (disappear / remount) before the newer
+        // request answers; then the older request's answer arrives.
+        newer.cancel()
+        await newer.value
+        gate.finish(0, date: "2026-12-11")
+        await older.value
+
+        #expect(core.briefing?.date == "2026-12-11")
+        #expect(core.loadError == nil)
+        #expect(core.isLoading == false)
+        #expect(core.interrupted == false)
+        #expect(core.hasAnswer)
+    }
+
+    @Test func cancelledLoadWithoutDataStaysLoadingNotEmpty() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let load = Task { await core.load() }
+        await gate.waitForRequests(1)
+        load.cancel()
+        await load.value
+
+        #expect(core.briefing == nil)
+        #expect(core.loadError == nil)
+        // Not an answer: the view shows the loading state and loads again.
+        #expect(core.hasAnswer == false)
+        #expect(core.interrupted)
+
+        let retry = Task { await core.load() }
+        await gate.waitForRequests(2)
+        gate.finish(1, date: "2026-12-11")
+        await retry.value
+        #expect(core.briefing?.date == "2026-12-11")
+        #expect(core.interrupted == false)
+    }
+
+    @Test func remountedLoadKeepsDataAlreadyShown() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let first = Task { await core.load() }
+        await gate.waitForRequests(1)
+        gate.finish(0, date: "2026-12-10")
+        await first.value
+
+        // Appearing again starts a load that is cancelled at once.
+        let reappear = Task { await core.load() }
+        await gate.waitForRequests(2)
+        reappear.cancel()
+        await reappear.value
+
+        #expect(core.briefing?.date == "2026-12-10")
+        #expect(core.loadError == nil)
+        #expect(core.interrupted == false)
+        #expect(core.isLoading == false)
+    }
+
+    @Test func olderAnswerNeverReplacesNewerPublishedOne() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let older = Task { await core.load() }
+        await gate.waitForRequests(1)
+        let newer = Task { await core.load() }
+        await gate.waitForRequests(2)
+
+        gate.finish(1, date: "new")
+        await newer.value
+        #expect(core.isLoading, "the older load is still running")
+        gate.finish(0, date: "old")
+        await older.value
+
+        #expect(core.briefing?.date == "new")
+        #expect(core.isLoading == false)
+    }
+
+    @Test func resetDropsAnswerFromPreviousAccount() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let load = Task { await core.load() }
+        await gate.waitForRequests(1)
+        core.reset()
+        gate.finish(0, date: "previous-account")
+        await load.value
+
+        #expect(core.briefing == nil)
+        #expect(core.hasAnswer == false)
+    }
+
+    @Test func onlyNewestLoadShowsErrorsAndCancellationIsNeverOne() async throws {
+        let gate = BriefingGate()
+        let core = gate.controller()
+        let older = Task { await core.load() }
+        await gate.waitForRequests(1)
+        let newer = Task { await core.load() }
+        await gate.waitForRequests(2)
+
+        gate.fail(0, URLError(.timedOut))
+        await older.value
+        #expect(core.loadError == nil, "a newer load is still running")
+
+        gate.fail(1, URLError(.cancelled))
+        await newer.value
+        #expect(core.loadError == nil)
+        #expect(core.interrupted)
+    }
+
+    @Test func insightsAnswerSurvivesInvalidationOnDisappear() async throws {
+        var continuation: CheckedContinuation<TodayInsightsResponse, Never>?
+        let controller = TodayInsightsController(loader: { await withCheckedContinuation { continuation = $0 } },
+                                                 context: { "account" }, prepare: {})
+        let task = Task { await controller.refresh() }
+        while continuation == nil { await Task.yield() }
+        controller.invalidateRequest()
+        continuation?.resume(returning: try InsightFixtures.snapshot())
+        await task.value
+        #expect(controller.response != nil)
+    }
+
+    @Test func insightsErrorAfterInvalidationIsNotShown() async throws {
+        var continuation: CheckedContinuation<Void, Never>?
+        let controller = TodayInsightsController(loader: {
+            await withCheckedContinuation { continuation = $0 }
+            throw URLError(.timedOut)
+        }, context: { "account" }, prepare: {})
+        let task = Task { await controller.refresh() }
+        while continuation == nil { await Task.yield() }
+        controller.invalidateRequest()
+        continuation?.resume()
+        await task.value
+        #expect(controller.unavailable == false)
+    }
+}
+
+/// Holds each briefing request until the test answers it. A cancelled
+/// request throws `CancellationError`, as URLSession does.
+@MainActor
+private final class BriefingGate {
+    private var pending: [Int: CheckedContinuation<BriefingResponse, Error>] = [:]
+    private var cancelled: Set<Int> = []
+    private(set) var requests = 0
+    private var registered = 0
+
+    func controller() -> TodayCoreController {
+        TodayCoreController(fetchBriefing: { [self] in try await self.request() },
+                            fetchHistory: { [] },
+                            fetchNight: { nil })
+    }
+
+    private func request() async throws -> BriefingResponse {
+        let index = requests
+        requests += 1
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                registered += 1
+                if cancelled.contains(index) {
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    pending[index] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel(index) }
+        }
+    }
+
+    private func cancel(_ index: Int) {
+        cancelled.insert(index)
+        pending.removeValue(forKey: index)?.resume(throwing: CancellationError())
+    }
+
+    func waitForRequests(_ count: Int) async {
+        while registered < count { await Task.yield() }
+    }
+
+    func finish(_ index: Int, date: String) {
+        let briefing = try! JSONDecoder().decode(BriefingResponse.self, from: Data(#"{"date":"\#(date)"}"#.utf8))
+        pending.removeValue(forKey: index)?.resume(returning: briefing)
+    }
+
+    func fail(_ index: Int, _ error: Error) {
+        pending.removeValue(forKey: index)?.resume(throwing: error)
+    }
+}
