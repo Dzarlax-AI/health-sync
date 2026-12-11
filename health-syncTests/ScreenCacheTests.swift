@@ -95,9 +95,31 @@ struct ScreenCacheTests {
 
     // MARK: State machine
 
-    private func payload(_ name: String) throws -> ScreenPayload {
+    private func payload(_ name: String, account: String? = nil) throws -> ScreenPayload {
         let data = try ScreenFixture.data(name)
-        return ScreenPayload(response: try JSONDecoder().decode(ScreenResponse.self, from: data), data: data)
+        return ScreenPayload(response: try JSONDecoder().decode(ScreenResponse.self, from: data), data: data,
+                             account: account ?? acct)
+    }
+
+    @Test func payloadOfAnotherAccountIsIgnored() throws {
+        var m = machine()
+        let g = m.beginRequest()
+        let other = try payload("sleep_full", account: "other")
+        #expect(m.reduce(.finished(generation: g, account: acct, result: .response(other), now: t0)).isEmpty)
+        #expect(m.state == .loading)
+    }
+
+    @Test func diskReadStartedBeforeASuccessIsDropped() throws {
+        var m = machine()
+        let token = m.snapshotToken()
+        let g = m.beginRequest()
+        let fresh = try payload("sleep_full")
+        m.reduce(.finished(generation: g, account: acct, result: .response(fresh), now: t0 + 60))
+        let old = try payload("sleep_no_reference").response
+        m.reduce(.snapshotLoaded(account: acct, generation: token.generation, response: old, savedAt: t0))
+        let g2 = m.beginRequest()
+        m.reduce(.finished(generation: g2, account: acct, result: .networkError, now: t0 + 120))
+        #expect(m.state == .cached(fresh.response, savedAt: t0 + 60))
     }
 
     private func machine() -> ScreenLoadMachine { ScreenLoadMachine(screen: "sleep", account: acct) }
@@ -231,7 +253,7 @@ struct ScreenCacheTests {
         m.reduce(.snapshotLoaded(account: acct, generation: m.snapshotToken().generation, response: snap.response, savedAt: t0))
         let g = m.beginRequest()
         let wrong = ScreenResponse(key: "recovery", enabled: true, hero: snap.response.hero, blocks: snap.response.blocks)
-        #expect(m.reduce(.finished(generation: g, account: acct, result: .response(ScreenPayload(response: wrong, data: Data())), now: t0)).isEmpty)
+        #expect(m.reduce(.finished(generation: g, account: acct, result: .response(ScreenPayload(response: wrong, data: Data(), account: acct)), now: t0)).isEmpty)
         #expect(m.state == .cached(snap.response, savedAt: t0))
     }
 

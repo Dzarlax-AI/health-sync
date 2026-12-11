@@ -46,6 +46,9 @@ nonisolated enum ScreenEffect: Sendable, Equatable {
 }
 
 /// Pure value type: tests drive it with events and check state plus effects.
+/// v1 has one screen (`sleep`), so one machine per account. With several
+/// screens an account-wide purge (401/403) must also invalidate the other
+/// screens' machines.
 nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     let screen: String
     private(set) var account: String?
@@ -116,10 +119,14 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
             case .httpError, .networkError:
                 return fallback()
             case .response(let payload):
+                // The payload names the account it was requested for.
+                guard payload.account == acct else { return [] }
                 let response = payload.response
                 if response.key == screen, !response.enabled { return disable(acct) }
                 switch ScreenOutcome.classify(response, expectedKey: screen) {
                 case .success, .empty:
+                    // Disk reads started before this answer are older: drop them.
+                    epoch += 1
                     snapshot = (response, now)
                     state = .fresh(response)
                     return [.store(payload, account: acct, screen: screen, now: now)]
@@ -196,13 +203,16 @@ final class ScreenCache {
         !name.isEmpty && name.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" }
     }
 
-    /// The stored snapshot, or nil. A corrupt or unusable file is deleted.
+    /// The stored snapshot, or nil. A file that was read and is corrupt or
+    /// unusable is deleted.
     func load(account: String, screen: String) -> (response: ScreenResponse, savedAt: Date)? {
         guard let url = fileURL(account: account, screen: screen), fileManager.fileExists(atPath: url.path) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: url),
-              let envelope = try? decoder.decode(Envelope.self, from: data),
+        // A read failure (for example before first unlock) is not corruption:
+        // keep the file for the next attempt.
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let envelope = try? decoder.decode(Envelope.self, from: data),
               let response = try? JSONDecoder().decode(ScreenResponse.self, from: envelope.response),
               response.enabled,
               ScreenOutcome.classify(response, expectedKey: screen) != .failed else {

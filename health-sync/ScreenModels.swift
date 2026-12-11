@@ -266,7 +266,7 @@ nonisolated struct ScreenPayload: Sendable, Equatable {
     /// Account key (`ScreenCache.accountKey`) of the configuration the request was sent with.
     let account: String
 
-    init(response: ScreenResponse, data: Data, account: String = "") {
+    init(response: ScreenResponse, data: Data, account: String) {
         self.response = response
         self.data = data
         self.account = account
