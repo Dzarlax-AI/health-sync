@@ -25,6 +25,7 @@ final class TodayCoreController {
     /// The newest load was cancelled before anything could be shown.
     private(set) var interrupted = false
 
+    @ObservationIgnored private var appearLoad: Task<Void, Never>?
     @ObservationIgnored private var started = 0
     @ObservationIgnored private var published = 0
     @ObservationIgnored private var inFlight = 0
@@ -40,8 +41,42 @@ final class TodayCoreController {
         self.fetchNight = fetchNight
     }
 
+    /// How long an answer counts as current when Today appears again.
+    static let appearMaxAge: TimeInterval = 60
+
+    /// The load for Today appearing (launch, a tab switch back to Today).
+    ///
+    /// A tab's `.task` runs on every appearance and SwiftUI cancels it when
+    /// the tab disappears, which `TabView` reports about 0.8 s after the
+    /// switch. Loading straight from that task restarted the slow briefing on
+    /// every return to Today and aborted it whenever the user left mid-load.
+    /// Here the fetch runs in its own task, so leaving Today does not cancel
+    /// it; a load already running is joined, and a recent answer is kept.
+    func loadOnAppear(maxAge: TimeInterval = TodayCoreController.appearMaxAge, now: Date = Date()) async {
+        if let appearLoad {
+            LoadTrace.event("today.loadOnAppear join")
+            await appearLoad.value
+            return
+        }
+        if briefing != nil, loadError == nil, let lastLoadedAt, now.timeIntervalSince(lastLoadedAt) < maxAge {
+            LoadTrace.event("today.loadOnAppear fresh, skip")
+            return
+        }
+        let task = Task { await self.load() }
+        appearLoad = task
+        await task.value
+        if appearLoad == task { appearLoad = nil }
+    }
+
     /// Clears everything for a new account; answers to earlier loads are dropped.
     func reset() {
+        // An appearance load still running belongs to the old account: its
+        // answer is dropped below, and the next appearance must not join it.
+        appearLoad = nil
+        // The reset takes a sequence of its own: a load that already published
+        // its briefing would otherwise still own `published` and could write
+        // the old account's history or night after the reset.
+        started += 1
         published = started
         briefing = nil
         history = []
@@ -55,6 +90,7 @@ final class TodayCoreController {
     func load() async {
         started += 1
         let sequence = started
+        LoadTrace.event("today.load start #\(sequence)")
         inFlight += 1
         isLoading = true
         // The spinner stays while any load runs, so a cancelled newer load
@@ -76,6 +112,7 @@ final class TodayCoreController {
             loadError = nil
             hasAnswer = true
             interrupted = false
+            LoadTrace.event("today.load finish #\(sequence)")
             do {
                 let loaded = try await historyTask
                 if published == sequence { history = loaded }
@@ -91,6 +128,7 @@ final class TodayCoreController {
             if published == sequence { lastLoadedAt = Date() }
         } catch {
             if DashboardError.isCancellation(error) || Task.isCancelled {
+                LoadTrace.event("today.load cancel #\(sequence)")
                 if sequence == started, briefing == nil, loadError == nil { interrupted = true }
                 return
             }

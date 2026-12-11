@@ -156,4 +156,77 @@ struct SleepScreenControllerTests {
         #expect(!snapshotExists(dir, acct))
         #expect(c.renderable == nil)
     }
+
+    // MARK: Built-in loaders (plan P6)
+
+    private final class Counter { var count = 0 }
+
+    @Test func builtInLoadSkippedWhileServerScreenShows() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
+        let box = Box(); box.account = acct
+        let p = try payload("sleep_full", account: acct)
+        box.next = { p }
+        let c = make(cache, box)
+        let builtIn = Counter()
+        c.start()
+        await c.refresh(builtIn: { builtIn.count += 1 })   // appearing
+        await c.refresh(builtIn: { builtIn.count += 1 })   // pull to refresh
+        #expect(c.isShowingServerScreen)
+        #expect(builtIn.count == 0)
+        #expect(box.fetches == 2)
+    }
+
+    @Test func builtInLoadRunsWithoutServerScreen() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        box.next = { throw ServerError.http(404, nil) }
+        let c = make(cache, box)
+        let builtIn = Counter()
+        c.start()
+        await c.refresh(builtIn: { builtIn.count += 1 })   // appearing
+        await c.refresh(builtIn: { builtIn.count += 1 })   // pull to refresh
+        #expect(!c.isShowingServerScreen)
+        #expect(builtIn.count == 2)
+    }
+
+    @Test func builtInLoadRunsWhenServerScreenGoesAway() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
+        let box = Box(); box.account = acct
+        let disabled = try payload("sleep_disabled", account: acct)
+        box.next = { disabled }
+        let c = make(cache, box)
+        let builtIn = Counter()
+        c.start()
+        #expect(c.isShowingServerScreen)
+        await c.refresh(builtIn: { builtIn.count += 1 })
+        #expect(!c.isShowingServerScreen)
+        #expect(builtIn.count == 1)
+    }
+
+    @Test func builtInLoadNeededOnlyWhenServerScreenStopsAndNothingShown() {
+        #expect(SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: false, isLoading: false))
+        #expect(!SleepScreenController.needsBuiltInLoad(showingServerScreen: true, hasData: false, isLoading: false))
+        #expect(!SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: true, isLoading: false))
+        #expect(!SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: false, isLoading: true))
+    }
+
+    @Test func unchangedAccountIsNotRewritten() throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        let c = make(cache, box)
+        c.start()
+        #expect(defaults.string(forKey: SleepScreenController.lastAccountDefaultsKey) == acct)
+        var writes = 0
+        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults, queue: nil) { _ in writes += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        c.start()
+        c.start()
+        #expect(writes == 0)
+    }
 }

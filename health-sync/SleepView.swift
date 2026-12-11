@@ -185,19 +185,22 @@ struct SleepView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                async let charts: Void = load()
+                async let content: Void = screen.refresh(builtIn: load)
                 async let insights: Void = todayInsights.refresh()
-                if screen.renderable != nil {
-                    async let server: Void = screen.refresh()
-                    _ = await (charts, insights, server)
-                } else {
-                    Task { await screen.refresh() }
-                    _ = await (charts, insights)
-                }
+                _ = await (content, insights)
             }
             .task { await MetricNameStore.shared.ensureLoaded() }
-            .task { await load() }
-            .task { screen.start(); await screen.refresh() }
+            .task {
+                screen.start()
+                await screen.refresh(builtIn: load)
+            }
+            .onChange(of: screen.isShowingServerScreen) { _, showing in
+                // The server screen went away (disabled, 404, access lost and
+                // purged): the built-in content takes over and needs its data.
+                if SleepScreenController.needsBuiltInLoad(showingServerScreen: showing, hasData: hasData, isLoading: isLoading) {
+                    Task { await load() }
+                }
+            }
             .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
         }
         .insightLifecycle(todayInsights)
@@ -453,6 +456,7 @@ struct SleepView: View {
     private var hasData: Bool { lastNight != nil || !nights.isEmpty }
 
     private func load() async {
+        LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             nights = InsightFixtures.sleepNights(days: days)
             lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
@@ -491,6 +495,30 @@ struct SleepView: View {
                   let mapped = DashboardError.make(error) else { return }
             loadError = mapped
         }
+    }
+}
+
+extension SleepScreenController {
+    /// Refresh for appearing and pull-to-refresh (plan P6): the built-in
+    /// loaders (night range, briefing, latest night) run only while the
+    /// server screen is not shown. With no server screen yet they run beside
+    /// the screen request so the built-in content is not held up; when a
+    /// shown server screen goes away on refresh, they run after it.
+    func refresh(builtIn: @escaping @MainActor () async -> Void) async {
+        if isShowingServerScreen {
+            await refresh()
+            if !isShowingServerScreen { await builtIn() }
+        } else {
+            async let content: Void = builtIn()
+            await refresh()
+            await content
+        }
+    }
+
+    /// The server screen stopped showing while the built-in content has
+    /// nothing to show and is not loading it.
+    static func needsBuiltInLoad(showingServerScreen: Bool, hasData: Bool, isLoading: Bool) -> Bool {
+        !showingServerScreen && !hasData && !isLoading
     }
 }
 
