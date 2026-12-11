@@ -48,11 +48,17 @@ enum TodayScreenLayout {
         self == .verdict ? model : nil
     }
 
+    static func headerDate(showingServer: Bool, screen: String?, briefing: String?, insights: String?) -> String? {
+        showingServer ? screen : (briefing ?? insights)
+    }
+
     func refresh(_ model: ServerScreenContainerModel, gate: @MainActor () -> LegacyLoadGate,
-                 native: @MainActor () async -> Void) async {
+                 insights: @MainActor () async -> Void, native: @MainActor () async -> Void) async {
         let previous = gate()
+        async let insightRefresh: Void = insights()
         await serverModel(model)?.refresh()
         if gate().shouldRefresh(from: previous), !Task.isCancelled { await native() }
+        await insightRefresh
     }
 
     func nativeGate(previous: LegacyLoadGate, model: ServerScreenContainerModel) -> LegacyLoadGate {

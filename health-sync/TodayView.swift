@@ -61,16 +61,14 @@ struct TodayView: View {
                 }
             }
             .background {
-                if needsInsightLifecycle { Color.clear.insightLifecycle(todayInsights).id(serverURL) }
+                Color.clear.insightLifecycle(todayInsights).id(serverURL)
             }
             .onDisappear { aiBriefing.cancelPolling() }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
-                await layout.refresh(screen, gate: { nativeGate }) {
-                    async let values: Void = load()
-                    async let insights: Void = todayInsights.refresh()
-                    _ = await (values, insights)
+                await layout.refresh(screen, gate: { nativeGate }, insights: { await todayInsights.refresh() }) {
+                    await load()
                 }
                 await inbox
             }
@@ -174,14 +172,6 @@ struct TodayView: View {
 
     private var nativeGate: LegacyLoadGate { layout.nativeGate(previous: gate, model: screen) }
 
-    private var needsInsightLifecycle: Bool {
-        guard showingServer, let response = screen.renderable?.0 else { return true }
-        return ScreenBlockPresentation.renderedBlocks(response).contains {
-            if case .insightSlot(let block) = $0 { return block.slot == "today" }
-            return false
-        }
-    }
-
     private func insightSlot(_ slot: String) -> AnyView? {
         guard slot == "today", let snapshot = todayInsights.response else { return nil }
         return AnyView(InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
@@ -196,7 +186,8 @@ struct TodayView: View {
     private func pageHeader(width: CGFloat) -> some View {
         if briefing != nil || showStandaloneInbox || todayInsights.response != nil ||
             (!isLoading && visibleSyncStatus != .notConfigured && SyncUIFixtures.state != nil) {
-            let date = showingServer ? todayInsights.response?.date : (briefing?.date ?? todayInsights.response?.date)
+            let date = TodayScreenLayout.headerDate(showingServer: showingServer, screen: screen.renderable?.0.date,
+                                                    briefing: briefing?.date, insights: todayInsights.response?.date)
             TodayPageHeader(
                 date: date ?? "",
                 sync: SyncStatusSummary(state: visibleSyncState),

@@ -8,6 +8,7 @@ struct TodayScreenWiringTests {
     private final class NativeLoads {
         var gate = LegacyLoadGate.waiting
         var calls = 0
+        var insightRefreshes = 0
 
         func observe(_ layout: TodayScreenLayout, _ model: ServerScreenContainerModel) {
             let next = layout.nativeGate(previous: gate, model: model)
@@ -16,7 +17,8 @@ struct TodayScreenWiringTests {
         }
 
         func refresh(_ layout: TodayScreenLayout, _ model: ServerScreenContainerModel) async {
-            await layout.refresh(model, gate: { layout.nativeGate(previous: self.gate, model: model) }) {
+            await layout.refresh(model, gate: { layout.nativeGate(previous: self.gate, model: model) },
+                                 insights: { self.insightRefreshes += 1 }) {
                 self.calls += 1
             }
             observe(layout, model)
@@ -52,7 +54,9 @@ struct TodayScreenWiringTests {
         let native = NativeLoads()
         await layout.serverModel(model)?.run()
         native.observe(layout, model)
+        #expect(native.gate == .server)
         await native.refresh(layout, model)
+        #expect(native.insightRefreshes == 1)
         #expect(model.renderable?.0.renderableBlocks.isEmpty == empty)
         fixture.reply = .offline
         await native.refresh(layout, model)
@@ -65,6 +69,17 @@ struct TodayScreenWiringTests {
         #expect(native.calls == 1)
         await native.refresh(layout, model)
         #expect(native.calls == 2)
+        #expect(native.insightRefreshes == 4)
+    }
+
+    @Test func headerDateFollowsRenderedContent() {
+        let screen = "2026-12-09"
+        let briefing = "2026-12-10"
+        let insights = "2026-12-11"
+        #expect(TodayScreenLayout.headerDate(showingServer: true, screen: screen, briefing: briefing, insights: insights) == screen)
+        #expect(TodayScreenLayout.headerDate(showingServer: true, screen: nil, briefing: briefing, insights: insights) == nil)
+        #expect(TodayScreenLayout.headerDate(showingServer: false, screen: screen, briefing: briefing, insights: insights) == briefing)
+        #expect(TodayScreenLayout.headerDate(showingServer: false, screen: screen, briefing: nil, insights: insights) == insights)
     }
 
     @Test func onlyVerdictRequestsToday() async {
