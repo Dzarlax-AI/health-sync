@@ -6,20 +6,11 @@
 
 В Xcode → Settings → Accounts должна быть добавлена учётная запись Apple ID с доступом к App Store Connect для команды `EMVJLWPLVL`.
 
-Проверка без вывода адреса: в выводе должна быть хотя бы одна запись, а не пустой список `( )`.
+Если учётная запись недоступна xcodebuild, `xcodebuild -exportArchive` завершается с кодом 70 и ошибкой `Failed to Use Accounts` / `Failed to find an account with App Store Connect access for team EMVJLWPLVL`.
 
-```bash
-defaults read com.apple.dt.Xcode DVTDeveloperAccountManagerAppleIDLists | sed -E 's/[^ ]+@[^ ]+/<apple-id>/'
-```
+Ключ `DVTDeveloperAccountManagerAppleIDLists` в `com.apple.dt.Xcode.plist` по нему проверять нельзя: в Xcode 27 он пуст, даже когда вход выполнен и загрузка работает.
 
-Если список пуст, `xcodebuild -exportArchive` завершается с кодом 70 и ошибкой `Failed to Use Accounts` / `Failed to find an account with App Store Connect access for team EMVJLWPLVL`.
-
-Список может быть пуст, даже когда в Xcode выполнен вход и Organizer загружает сборки. Открытый Xcode держит учётную запись в памяти, а xcodebuild читает её из файла настроек `~/Library/Preferences/com.apple.dt.Xcode.plist`. 11 декабря 2026 Xcode работал без перезапуска с 6 декабря, и в файле настроек список был пуст, хотя в окне Xcode вход был. Причина, по которой список в файле опустел, не установлена.
-
-Что делать:
-1. Полностью закрыть Xcode (Cmd+Q) и открыть снова.
-2. Если после этого в Settings → Accounts учётной записи нет, добавить Apple ID заново. Входит владелец сам.
-3. Проверить командой выше, что список не пуст, и повторить загрузку.
+Что помогло 11 декабря 2026: полностью закрыть Xcode (Cmd+Q), открыть снова и убедиться, что Apple ID виден в Settings → Accounts. После этого загрузка из командной строки прошла. Сначала проверяй пробной загрузкой уже загруженной сборки: если авторизация работает, App Store Connect откажет только из-за номера сборки («The bundle version must be higher…»).
 
 ## ExportOptions.plist
 
@@ -51,4 +42,4 @@ xcodebuild -exportArchive -archivePath "$A" -exportOptionsPlist ExportOptions.pl
 
 `-allowProvisioningUpdates` нужен в обеих командах: без него xcodebuild не обращается к учётным записям Xcode. Успех: `Upload succeeded` и `** EXPORT SUCCEEDED **`. Подробный журнал при ошибке лежит в папке `*.xcdistributionlogs`, путь к ней печатается в выводе.
 
-История: так загружены 1.1 (1)–(5) Health Sync (8–9 декабря 2026) и Evening News 1.1 (18)–(22). 11 декабря 2026 загрузка 1.2 (6) не прошла из-за пустого списка учётных записей в Xcode.
+История: так загружены 1.1 (1)–(5) Health Sync (8–9 декабря 2026) и Evening News 1.1 (18)–(22). 11 декабря 2026 загрузка 1.2 (6) не прошла с `Failed to Use Accounts`. Xcode до этого работал без перезапуска с 6 декабря. После перезапуска Xcode 1.2 (7) загрузилась этим способом.
