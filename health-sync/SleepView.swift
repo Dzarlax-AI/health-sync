@@ -187,8 +187,13 @@ struct SleepView: View {
             .refreshable {
                 async let charts: Void = load()
                 async let insights: Void = todayInsights.refresh()
-                async let server: Void = screen.refresh()
-                _ = await (charts, insights, server)
+                if screen.renderable != nil {
+                    async let server: Void = screen.refresh()
+                    _ = await (charts, insights, server)
+                } else {
+                    Task { await screen.refresh() }
+                    _ = await (charts, insights)
+                }
             }
             .task { await MetricNameStore.shared.ensureLoaded() }
             .task { await load() }
@@ -209,6 +214,10 @@ struct SleepView: View {
             SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                 Task { await screen.refresh() }
             }
+        }
+        if response.renderableBlocks.isEmpty && !response.hasRenderableHero {
+            DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+            DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
         }
         ScreenContentView(response: response, insight: { slot in
             slot == "sleep" ? AnyView(DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)) : nil

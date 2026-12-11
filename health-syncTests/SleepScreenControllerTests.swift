@@ -24,11 +24,17 @@ struct SleepScreenControllerTests {
         var fetches = 0
     }
 
+    private let defaults: UserDefaults = {
+        let d = UserDefaults(suiteName: "sleep-ctl-\(UUID().uuidString)")!
+        return d
+    }()
+
     private func make(_ cache: ScreenCache, _ box: Box) -> SleepScreenController {
         SleepScreenController(cache: cache,
                               fetch: { box.fetches += 1; return try await box.next() },
                               accountKey: { box.account },
-                              now: { Date(timeIntervalSince1970: 1_800_000_000) })
+                              now: { Date(timeIntervalSince1970: 1_800_000_000) },
+                              defaults: defaults)
     }
 
     private func snapshotExists(_ dir: URL, _ account: String) -> Bool {
@@ -133,6 +139,20 @@ struct SleepScreenControllerTests {
         c.start()
         await c.refresh()
         #expect(box.fetches == 0)
+        #expect(c.renderable == nil)
+    }
+
+    @Test func recreatedControllerPurgesPreviousAccountSnapshot() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep", savedAt: t0)
+        let box = Box(); box.account = acct
+        make(cache, box).start()
+        #expect(snapshotExists(dir, acct))
+        box.account = other
+        let c = make(cache, box)
+        c.start()
+        #expect(!snapshotExists(dir, acct))
         #expect(c.renderable == nil)
     }
 }

@@ -15,11 +15,15 @@ final class SleepScreenController {
     @ObservationIgnored private let fetch: @MainActor () async throws -> ScreenPayload
     @ObservationIgnored private let accountKey: @MainActor () -> String?
     @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let defaults: UserDefaults
+    static let lastAccountDefaultsKey = "screens.lastAccountKey"
 
     init(cache: ScreenCache = .shared,
          fetch: @escaping @MainActor () async throws -> ScreenPayload = { try await ServerClient.shared.screenPayload(key: SleepScreenController.screenKey) },
          accountKey: @escaping @MainActor () -> String? = { ServerClient.shared.screenAccountKey() },
-         now: @escaping @MainActor () -> Date = { Date() }) {
+         now: @escaping @MainActor () -> Date = { Date() },
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.cache = cache
         self.fetch = fetch
         self.accountKey = accountKey
@@ -41,6 +45,15 @@ final class SleepScreenController {
     /// Reads the snapshot from disk; no network.
     func start() {
         let current = accountKey()
+        // A recreated controller does not know the previous account: purge it from the persisted key.
+        if let stored = defaults.string(forKey: Self.lastAccountDefaultsKey), stored != current {
+            cache.removeAll(account: stored)
+        }
+        if let current {
+            defaults.set(current, forKey: Self.lastAccountDefaultsKey)
+        } else {
+            defaults.removeObject(forKey: Self.lastAccountDefaultsKey)
+        }
         if current != machine.account {
             cache.apply(.accountChanged(to: current), to: &machine)
         }
