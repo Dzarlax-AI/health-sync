@@ -7,7 +7,7 @@ struct TrendsView: View {
     @ScaledMetric(relativeTo: .headline) private var rowIconWidth: CGFloat = 24
     @State private var history: [ReadinessPoint] = []
     @State private var change: ReadinessChange?
-    @State private var days: Int = 30
+    @State private var days = DashboardScreenRequest.trendsDays
     @State private var loadError: DashboardError?
     @State private var isLoading = false
     @State private var currentBriefing: BriefingResponse?
@@ -17,6 +17,9 @@ struct TrendsView: View {
     /// like a transient failure and hide the list rather than rendering
     /// an empty card).
     @State private var sections: [SectionCatalogueEntry]?
+
+    @State private var showsServerScreen = false
+    @State private var screen = DashboardScreenRequest.trends.model(days: DashboardScreenRequest.trendsDays)
 
     var body: some View {
         NavigationStack {
@@ -30,26 +33,42 @@ struct TrendsView: View {
                         .ignoresSafeArea(edges: .top)
 
                     ScrollView {
-                        VStack(alignment: .leading, spacing: .dsSpacingLg) {
-                            TrendsPageHeader()
-                            readinessCard
-                            if let s = sections, !s.isEmpty {
-                                sectionList(s)
-                            }
+                        ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
+                                              appearance: .recovery, fallbackTitle: String(localized: "Trends"),
+                                              showsServerScreen: $showsServerScreen) {
+                            legacyContent
+                        } empty: {
+                            emptyReadiness.padding(.dsSpacing).horizonSurface()
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacingXl)
                         .padding(.bottom, .dsTabBarClearance)
                         .frame(maxWidth: .infinity)
                     }
+                    .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
+                                                    hasData: !history.isEmpty || sections != nil) { loadImmediately in
+                        if loadImmediately { await load() }
+                    } refresh: { await load() })
                     .clipped()
                     .accessibilityIdentifier("trends-scroll")
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await load() }
-            .task { await load() }
         }
+    }
+
+    private var legacyContent: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingLg) {
+            TrendsPageHeader()
+            readinessCard
+            if let s = sections, !s.isEmpty {
+                sectionList(s)
+            }
+        }
+    }
+
+    private var emptyReadiness: some View {
+        DashboardEmptyBlock(message: "No readiness data yet.", symbol: "chart.xyaxis.line", minHeight: 160)
     }
 
     private var readinessCard: some View {
@@ -59,7 +78,7 @@ struct TrendsView: View {
             } else if let err = loadError {
                 DashboardErrorBlock(error: err, minHeight: 160) { Task { await load() } }
             } else if history.isEmpty {
-                DashboardEmptyBlock(message: "No readiness data yet.", symbol: "chart.xyaxis.line", minHeight: 160)
+                emptyReadiness
             } else {
                 readinessSummary
 
