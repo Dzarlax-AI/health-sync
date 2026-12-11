@@ -142,6 +142,17 @@ final class ServerClient {
     }
 
     private func get<T: Decodable>(_ type: T.Type, path: String, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> T {
+        let data = try await getData(path: path, query: query, inboxContract: inboxContract)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
+        }
+    }
+
+    /// The validated JSON body of a GET: configuration-stable, non-redirected,
+    /// 2xx and JSON. Decoding is left to the caller.
+    private func getData(path: String, query: [URLQueryItem] = [], inboxContract: Bool = false) async throws -> Data {
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
         let requestConfiguration = try config()
         let req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
@@ -173,11 +184,7 @@ final class ServerClient {
                                                     sample: bodySample)
         }
 
-        do {
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw ServerError.decode(prettyDecodeError(error), sample: bodySample)
-        }
+        return data
     }
 
     private func post<Body: Encodable, T: Decodable>(_ type: T.Type, path: String, body: Body, inboxContract: Bool = false,
@@ -528,6 +535,29 @@ final class ServerClient {
 
     /// The fingerprint of the configured account, or nil when unconfigured.
     func accountFingerprint() -> String? { try? config().fingerprint }
+
+    /// Local cache key of the configured account: SHA-256 hex of the
+    /// fingerprint. Needs no network, so a cold offline start finds its snapshot.
+    func screenAccountKey() -> String? {
+        accountFingerprint().map(ScreenCache.accountKey(forFingerprint:))
+    }
+
+    /// One server-driven screen, decoded leniently (unknown blocks become
+    /// `.unsupported`), with the exact bytes it was decoded from.
+    func screenPayload(key: String) async throws -> ScreenPayload {
+        let lang = await serverLang()
+        let data = try await getData(path: "/api/screens/\(key)",
+                                     query: [URLQueryItem(name: "lang", value: lang)])
+        do {
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data)
+        } catch {
+            throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
+        }
+    }
+
+    func screen(key: String) async throws -> ScreenResponse {
+        try await screenPayload(key: key).response
+    }
 
     /// The current configuration, only if it is still the given account.
     private func configuration(for account: String) throws -> ClientConfiguration {
