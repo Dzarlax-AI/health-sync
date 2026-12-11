@@ -26,6 +26,13 @@ enum ScreenBlockPresentation {
         case .chartStacked: "chart_stacked"
         case .list: "list"
         case .insightSlot: "insight_slot"
+        case .ringRow: "ring_row"
+        case .chartLine: "chart_line"
+        case .chartBar: "chart_bar"
+        case .text: "text"
+        case .stat: "stat"
+        case .callout: "callout"
+        case .tileGrid: "tile_grid"
         case .unsupported: "unsupported"
         }
     }
@@ -39,6 +46,21 @@ enum ScreenBlockPresentation {
         case .watch: return "applewatch"
         case .ring: return "circle.dashed" // as SleepView.sourceIcon
         case .phone: return "iphone"
+        case .heart: return "heart.fill"
+        case .activity: return "figure.run"
+        case .leaf: return "leaf.fill"
+        case .energy: return "battery.75percent"
+        case .thermometer: return "thermometer.medium"
+        case .lungs: return "lungs.fill"
+        case .bolt: return "bolt.fill"
+        case .walk: return "figure.walk"
+        case .waveform: return "waveform.path.ecg"
+        case .drop: return "drop.fill"
+        case .bed: return "bed.double.fill"
+        case .safety: return "checkmark.shield.fill"
+        case .trendUp: return "chart.line.uptrend.xyaxis"
+        case .calendar: return "calendar"
+        case .stack: return "square.stack.fill"
         }
     }
 
@@ -89,7 +111,8 @@ enum ScreenBlockPresentation {
         switch unit {
         case .hours: String(localized: "Hours")
         case .minutes: String(localized: "Minutes")
-        case .unknown: nil
+        // Catalog v2 units are formatted by the v2 chart views.
+        default: nil
         }
     }
 

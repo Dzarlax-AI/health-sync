@@ -26,14 +26,29 @@ nonisolated enum ScreenTone: Sendable, Equatable {
 }
 
 nonisolated enum ScreenUnit: Sendable, Equatable {
-    case hours, minutes, unknown
+    case hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius, number, unknown
     init(raw: String?) {
         switch raw {
         case "hours": self = .hours
         case "minutes": self = .minutes
+        case "percent": self = .percent
+        case "score": self = .score
+        case "bpm": self = .bpm
+        case "ms": self = .ms
+        case "count": self = .count
+        case "kcal": self = .kcal
+        case "steps": self = .steps
+        case "km": self = .km
+        case "celsius": self = .celsius
+        case "number": self = .number
         default: self = .unknown
         }
     }
+}
+
+/// `up`, `down` or `flat`; anything else is no trend.
+nonisolated enum ScreenTrend: String, Sendable, Equatable {
+    case up, down, flat
 }
 
 nonisolated enum ScreenStage: Sendable, Equatable {
@@ -53,6 +68,10 @@ nonisolated enum ScreenStage: Sendable, Equatable {
 /// Closed client icon list. Unknown keys render no icon.
 nonisolated enum ScreenIcon: String, Sendable, Equatable {
     case moon, wake, gauge, watch, ring, phone
+    // Catalog v2.
+    case heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety
+    case trendUp = "trend_up"
+    case calendar, stack
 }
 
 /// The only v1 action: open an explanation. Anything else is dropped.
@@ -60,6 +79,75 @@ nonisolated struct ScreenAction: Sendable, Equatable {
     let key: String
     let date: String
     let label: String
+}
+
+// MARK: - Navigation (catalog v2)
+
+/// A normal range in chart units.
+nonisolated struct ScreenBand: Sendable, Equatable {
+    let low: Double
+    let high: Double
+}
+
+/// The context a metric detail shows in monitor mode.
+nonisolated struct ScreenMonitor: Sendable, Equatable {
+    let key: String
+    let title: String?
+    let valueText: String?
+    let stateText: String?
+    let rangeText: String?
+    let asOf: String?
+    let explanationKey: String?
+    let explanationDate: String?
+    /// In chart units; never present for `wrist_temp`.
+    let band: ScreenBand?
+}
+
+/// Closed client-side tables mirroring the backend `ScreenNavigationTargets`
+/// and `ScreenMonitorMetrics`. A navigation outside them is dropped.
+nonisolated enum ScreenNavigationTargets {
+    struct Target: Sendable {
+        let params: [String: [String]]
+        let required: [String]
+    }
+
+    static let screens: [String: Target] = [
+        "sleep": Target(params: [:], required: []),
+        "today": Target(params: [:], required: []),
+        "trends": Target(params: ["days": ["7", "30", "90"]], required: []),
+        "energy": Target(params: ["days": ["7", "14", "30"]], required: []),
+        "section": Target(params: ["section": ["cardio", "activity", "recovery", "sleep"], "days": ["7", "30", "90"]],
+                          required: ["section"]),
+    ]
+
+    /// Monitor series key to the metric its `open_metric` opens.
+    static let monitorMetrics: [String: String] = [
+        "resting_hr": "resting_heart_rate",
+        "hrv": "heart_rate_variability",
+        "respiratory_rate": "respiratory_rate",
+        "wrist_temp": "wrist_temperature",
+        "spo2": "blood_oxygen_saturation",
+    ]
+
+    static func isValid(screen: String, params: [String: String]) -> Bool {
+        guard let target = screens[screen] else { return false }
+        for (name, value) in params {
+            guard let allowed = target.params[name], allowed.contains(value) else { return false }
+        }
+        return target.required.allSatisfy { !(params[$0] ?? "").isEmpty }
+    }
+}
+
+/// A tap target that opens another screen or a metric. Separate from
+/// `ScreenAction`, which stays `open_explanation` only; an element may carry both.
+nonisolated struct ScreenNavigation: Sendable, Equatable {
+    enum Target: Sendable, Equatable {
+        case screen(key: String, params: [String: String])
+        case metric(key: String, monitor: ScreenMonitor?)
+    }
+
+    let label: String
+    let target: Target
 }
 
 // MARK: - Block payloads
@@ -70,6 +158,18 @@ nonisolated struct ScreenBlockCommon: Sendable, Equatable {
     let asOf: String?
     let state: ScreenState
     let action: ScreenAction?
+    /// Catalog v2: tap target of the whole block.
+    let navigation: ScreenNavigation?
+
+    init(id: String, title: String?, asOf: String?, state: ScreenState, action: ScreenAction?,
+         navigation: ScreenNavigation? = nil) {
+        self.id = id
+        self.title = title
+        self.asOf = asOf
+        self.state = state
+        self.action = action
+        self.navigation = navigation
+    }
 }
 
 nonisolated struct ScreenRingBlock: Sendable, Equatable {
@@ -89,6 +189,25 @@ nonisolated struct ScreenValueCard: Sendable, Equatable {
     let subtitle: String?
     let asOf: String?
     let state: ScreenState
+    // Catalog v2 additions.
+    let tone: ScreenTone?
+    let trend: ScreenTrend?
+    let navigation: ScreenNavigation?
+    let action: ScreenAction?
+
+    init(title: String, valueText: String, icon: ScreenIcon?, subtitle: String?, asOf: String?, state: ScreenState,
+         tone: ScreenTone? = nil, trend: ScreenTrend? = nil, navigation: ScreenNavigation? = nil, action: ScreenAction? = nil) {
+        self.title = title
+        self.valueText = valueText
+        self.icon = icon
+        self.subtitle = subtitle
+        self.asOf = asOf
+        self.state = state
+        self.tone = tone
+        self.trend = trend
+        self.navigation = navigation
+        self.action = action
+    }
 }
 
 nonisolated struct ScreenValueCardsBlock: Sendable, Equatable {
@@ -141,6 +260,22 @@ nonisolated struct ScreenListRow: Sendable, Equatable {
     let subtitle: String?
     let icon: ScreenIcon?
     let asOf: String?
+    // Catalog v2 additions.
+    let tone: ScreenTone?
+    let navigation: ScreenNavigation?
+    let action: ScreenAction?
+
+    init(title: String, valueText: String?, subtitle: String?, icon: ScreenIcon?, asOf: String?,
+         tone: ScreenTone? = nil, navigation: ScreenNavigation? = nil, action: ScreenAction? = nil) {
+        self.title = title
+        self.valueText = valueText
+        self.subtitle = subtitle
+        self.icon = icon
+        self.asOf = asOf
+        self.tone = tone
+        self.navigation = navigation
+        self.action = action
+    }
 }
 
 nonisolated struct ScreenListBlock: Sendable, Equatable {
@@ -154,6 +289,122 @@ nonisolated struct ScreenInsightSlotBlock: Sendable, Equatable {
     let slot: String
 }
 
+// MARK: Catalog v2 payloads
+
+nonisolated struct ScreenBadge: Sendable, Equatable {
+    let text: String
+    let tone: ScreenTone
+}
+
+nonisolated struct ScreenRingItem: Sendable, Equatable {
+    let id: String
+    let title: String
+    let valueText: String
+    /// 0...1; nil draws no arc.
+    let fraction: Double?
+    let caption: String?
+    let tone: ScreenTone
+    let asOf: String?
+    let navigation: ScreenNavigation?
+    let action: ScreenAction?
+}
+
+/// One to three rings; also allowed as hero.
+nonisolated struct ScreenRingRowBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let items: [ScreenRingItem]
+}
+
+nonisolated struct ScreenValueSeries: Sendable, Equatable {
+    let id: String
+    let label: String
+    /// Design-system token key; unknown tokens render neutral.
+    let colorToken: String?
+}
+
+nonisolated struct ScreenValuePoint: Sendable, Equatable {
+    let date: String
+    /// A missing series key is a gap, never zero.
+    let values: [String: Double]
+    let text: String?
+}
+
+nonisolated struct ScreenAxis: Sendable, Equatable {
+    let min: Double?
+    let max: Double?
+}
+
+/// Payload of `chart_line` and `chart_bar`.
+nonisolated struct ScreenValueChartBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let unit: ScreenUnit
+    let series: [ScreenValueSeries]
+    let points: [ScreenValuePoint]
+    let area: Bool
+    /// `chart_bar` only: the series stack.
+    let stacked: Bool
+    let axis: ScreenAxis?
+    let band: ScreenBand?
+    let caption: String?
+    let accessibilityLabel: String?
+    /// A sparkline without axes.
+    let compact: Bool
+}
+
+nonisolated struct ScreenTextBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let title: String?
+    let paragraphs: [String]
+}
+
+nonisolated struct ScreenStatBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let valueText: String
+    let label: String
+    let caption: String?
+    let badge: ScreenBadge?
+    let asOf: String?
+}
+
+nonisolated struct ScreenCalloutBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let title: String
+    let body: String?
+    let badge: ScreenBadge?
+    let lines: [String]
+    let tone: ScreenTone?
+    let note: String?
+    let navigation: ScreenNavigation?
+    let action: ScreenAction?
+}
+
+/// Tile geometry: where `value` sits between `low` and `high`.
+nonisolated struct ScreenTileRange: Sendable, Equatable {
+    let low: Double
+    let high: Double
+    let value: Double
+}
+
+nonisolated struct ScreenTile: Sendable, Equatable {
+    let id: String
+    let title: String
+    let valueText: String
+    let icon: ScreenIcon?
+    let stateText: String?
+    let tone: ScreenTone?
+    let range: ScreenTileRange?
+    let rangeText: String?
+    let note: String?
+    let asOf: String?
+    let navigation: ScreenNavigation?
+    let action: ScreenAction?
+}
+
+nonisolated struct ScreenTileGridBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let tiles: [ScreenTile]
+}
+
 nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
     case ring(ScreenRingBlock)
     case valueCards(ScreenValueCardsBlock)
@@ -161,6 +412,14 @@ nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
     case chartStacked(ScreenChartStackedBlock)
     case list(ScreenListBlock)
     case insightSlot(ScreenInsightSlotBlock)
+    // Catalog v2.
+    case ringRow(ScreenRingRowBlock)
+    case chartLine(ScreenValueChartBlock)
+    case chartBar(ScreenValueChartBlock)
+    case text(ScreenTextBlock)
+    case stat(ScreenStatBlock)
+    case callout(ScreenCalloutBlock)
+    case tileGrid(ScreenTileGridBlock)
     case unsupported(id: String, type: String)
 
     var id: String {
@@ -171,6 +430,12 @@ nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
         case .chartStacked(let b): b.common.id
         case .list(let b): b.common.id
         case .insightSlot(let b): b.common.id
+        case .ringRow(let b): b.common.id
+        case .chartLine(let b), .chartBar(let b): b.common.id
+        case .text(let b): b.common.id
+        case .stat(let b): b.common.id
+        case .callout(let b): b.common.id
+        case .tileGrid(let b): b.common.id
         case .unsupported(let id, _): id
         }
     }
@@ -187,6 +452,13 @@ nonisolated struct ScreenLabels: Sendable, Equatable {
     let preliminary: String?
 }
 
+/// A period switch: request the screen again with `param` set to one of `options`.
+nonisolated struct ScreenRange: Sendable, Equatable {
+    let param: String
+    let options: [Int]
+    let selected: Int
+}
+
 nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     let key: String
     let enabled: Bool
@@ -195,7 +467,7 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     let date: String?
     let generatedAt: String?
     let labels: ScreenLabels?
-    /// Only a valid `ring` is kept; anything else is nil.
+    /// Only a valid `ring` or `ring_row` is kept; anything else is nil.
     let hero: ScreenBlock?
     /// Body blocks in server order; broken ones are `.unsupported`.
     let blocks: [ScreenBlock]
@@ -203,13 +475,30 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     let wireBlockCount: Int
     /// A `hero` object was present on the wire (valid or not).
     let heroOnWire: Bool
+    /// Catalog the server used (v2 responses only).
+    let catalog: Int?
+    /// Echoed normalized parameters, nil when absent. They are the request identity of the stored copy.
+    let params: [String: String]?
+    /// Period switch; nil when absent or inconsistent (param is not `days`, `selected` is not among `options`).
+    let range: ScreenRange?
+    /// Raw hint, seconds; use `refreshInterval`.
+    let refreshAfterSeconds: Int?
+
+    static let refreshBounds: ClosedRange<TimeInterval> = 30...900
+
+    /// When to request again: the hint clamped to 30...900 s; nil without a positive hint.
+    var refreshInterval: TimeInterval? {
+        guard let s = refreshAfterSeconds, s > 0 else { return nil }
+        return min(max(TimeInterval(s), Self.refreshBounds.lowerBound), Self.refreshBounds.upperBound)
+    }
 
     var renderableBlocks: [ScreenBlock] { blocks.filter(\.isRenderable) }
     var hasRenderableHero: Bool { hero?.isRenderable ?? false }
 
     private enum CodingKeys: String, CodingKey {
-        case key, enabled, lang, title, date, labels, hero, blocks
+        case key, enabled, lang, title, date, labels, hero, blocks, catalog, params, range
         case generatedAt = "generated_at"
+        case refreshAfterSeconds = "refresh_after_seconds"
     }
 
     private struct LabelsWire: Decodable {
@@ -235,16 +524,24 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
         generatedAt = try? c.decode(String.self, forKey: .generatedAt)
         labels = (try? c.decode(LabelsWire.self, forKey: .labels)).map { ScreenLabels(preliminary: $0.preliminary) }
         heroOnWire = c.contains(.hero) && ((try? c.decodeNil(forKey: .hero)) == false)
-        if heroOnWire, let h = try? c.decode(ScreenWire.LenientBlock.self, forKey: .hero), case .ring = h.block {
-            hero = h.block
+        if heroOnWire, let h = try? c.decode(ScreenWire.LenientBlock.self, forKey: .hero) {
+            switch h.block {
+            case .ring, .ringRow: hero = h.block
+            default: hero = nil
+            }
         } else {
             hero = nil
         }
+        catalog = try? c.decode(Int.self, forKey: .catalog)
+        params = (try? c.decode([String: String].self, forKey: .params)).map { $0.filter { !$0.key.isEmpty && !$0.value.isEmpty } }
+        range = (try? c.decode(ScreenWire.RawRange.self, forKey: .range))?.validated()
+        refreshAfterSeconds = try? c.decode(Int.self, forKey: .refreshAfterSeconds)
     }
 
     init(key: String, enabled: Bool, lang: String? = nil, title: String? = nil, date: String? = nil,
          generatedAt: String? = nil, labels: ScreenLabels? = nil, hero: ScreenBlock? = nil,
-         blocks: [ScreenBlock] = [], wireBlockCount: Int? = nil, heroOnWire: Bool? = nil) {
+         blocks: [ScreenBlock] = [], wireBlockCount: Int? = nil, heroOnWire: Bool? = nil,
+         catalog: Int? = nil, params: [String: String]? = nil, range: ScreenRange? = nil, refreshAfterSeconds: Int? = nil) {
         self.key = key
         self.enabled = enabled
         self.lang = lang
@@ -256,6 +553,10 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
         self.blocks = blocks
         self.wireBlockCount = wireBlockCount ?? blocks.count
         self.heroOnWire = heroOnWire ?? (hero != nil)
+        self.catalog = catalog
+        self.params = params
+        self.range = range
+        self.refreshAfterSeconds = refreshAfterSeconds
     }
 }
 
@@ -265,11 +566,14 @@ nonisolated struct ScreenPayload: Sendable, Equatable {
     let data: Data
     /// Account key (`ScreenCache.accountKey`) of the configuration the request was sent with.
     let account: String
+    /// Parameters the request was sent with (the stored identity when the response echoes none).
+    let requestParams: [String: String]
 
-    init(response: ScreenResponse, data: Data, account: String) {
+    init(response: ScreenResponse, data: Data, account: String, requestParams: [String: String] = [:]) {
         self.response = response
         self.data = data
         self.account = account
+        self.requestParams = requestParams
     }
 }
 
@@ -342,7 +646,9 @@ nonisolated enum ScreenWire {
         let fraction: Double?
     }
     private struct RawCard: Decodable {
-        let title, value_text, icon, subtitle, as_of, state: String?
+        let title, value_text, icon, subtitle, as_of, state, tone, trend: String?
+        let navigation: Lossy<RawNav>?
+        let action: Lossy<RawAction>?
     }
     private struct RawCards: Decodable { let items: [Lossy<RawCard>]? }
     private struct RawSegment: Decodable {
@@ -363,9 +669,175 @@ nonisolated enum ScreenWire {
         let series: [Lossy<RawSeries>]?
         let points: [Lossy<RawPoint>]?
     }
-    private struct RawRow: Decodable { let title, value_text, subtitle, icon, as_of: String? }
+    private struct RawRow: Decodable {
+        let title, value_text, subtitle, icon, as_of, tone: String?
+        let navigation: Lossy<RawNav>?
+        let action: Lossy<RawAction>?
+    }
     private struct RawList: Decodable { let rows: [Lossy<RawRow>]? }
     private struct RawSlot: Decodable { let slot: String? }
+
+    // Catalog v2 raw payloads.
+    private struct RawBand: Decodable { let low, high: Double? }
+    private struct RawMonitor: Decodable {
+        let key, title, value_text, state_text, range_text, as_of, explanation_key, explanation_date: String?
+        let band: Lossy<RawBand>?
+    }
+    private struct RawNav: Decodable {
+        let kind, label, screen, metric: String?
+        let params: [String: String]?
+        let monitor: Lossy<RawMonitor>?
+    }
+    private struct RawBadge: Decodable { let text, tone: String? }
+    private struct RawRingItem: Decodable {
+        let id, title, value_text, caption, tone, as_of: String?
+        let fraction: Double?
+        let navigation: Lossy<RawNav>?
+        let action: Lossy<RawAction>?
+    }
+    private struct RawRingRow: Decodable { let items: [Lossy<RawRingItem>]? }
+    private struct RawValueSeries: Decodable { let id, label, color_token: String? }
+    private struct RawValuePoint: Decodable {
+        let date, text: String?
+        let values: [String: Double]?
+    }
+    private struct RawAxis: Decodable { let min, max: Double? }
+    private struct RawValueChart: Decodable {
+        let unit, caption, accessibility_label: String?
+        let series: [Lossy<RawValueSeries>]?
+        let points: [Lossy<RawValuePoint>]?
+        let area, stacked, compact: Bool?
+        let axis: Lossy<RawAxis>?
+        let band: Lossy<RawBand>?
+    }
+    private struct RawText: Decodable {
+        let title: String?
+        let paragraphs: [String]?
+    }
+    private struct RawStat: Decodable {
+        let value_text, label, caption, as_of: String?
+        let badge: Lossy<RawBadge>?
+    }
+    private struct RawCallout: Decodable {
+        let title, body, tone, note: String?
+        let badge: Lossy<RawBadge>?
+        let lines: [String]?
+        let navigation: Lossy<RawNav>?
+        let action: Lossy<RawAction>?
+    }
+    private struct RawTileRange: Decodable { let low, high, value: Double? }
+    private struct RawTile: Decodable {
+        let id, title, value_text, icon, state_text, tone, range_text, note, as_of: String?
+        let range: Lossy<RawTileRange>?
+        let navigation: Lossy<RawNav>?
+        let action: Lossy<RawAction>?
+    }
+    private struct RawTileGrid: Decodable { let tiles: [Lossy<RawTile>]? }
+
+    struct RawRange: Decodable {
+        let param: String?
+        let options: [Int]?
+        let selected: Int?
+
+        /// `days` only, with a positive option list that contains `selected`.
+        func validated() -> ScreenRange? {
+            guard param == "days", let options, !options.isEmpty, options.allSatisfy({ $0 > 0 }),
+                  let selected, options.contains(selected) else { return nil }
+            return ScreenRange(param: "days", options: options, selected: selected)
+        }
+    }
+
+    private static func tone(_ raw: String?) -> ScreenTone? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return ScreenTone(raw: raw)
+    }
+
+    private static func isDate(_ s: String) -> Bool {
+        let parts = s.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]), (1...12).contains(m), d >= 1 else { return false }
+        var c = DateComponents(); c.year = y; c.month = m; c.day = 1
+        let cal = Calendar(identifier: .gregorian)
+        guard let first = cal.date(from: c), let days = cal.range(of: .day, in: .month, for: first) else { return false }
+        return days.contains(d)
+    }
+
+    private static func band(_ raw: Lossy<RawBand>?) -> ScreenBand? {
+        guard let b = raw?.value, let low = b.low, let high = b.high, low.isFinite, high.isFinite, low <= high else { return nil }
+        return ScreenBand(low: low, high: high)
+    }
+
+    private static func action(_ raw: Lossy<RawAction>?) -> ScreenAction? {
+        guard let a = raw?.value, a.kind == "open_explanation",
+              let key = clean(a.key), let date = clean(a.date), let label = clean(a.label) else { return nil }
+        return ScreenAction(key: key, date: date, label: label)
+    }
+
+    private static func badge(_ raw: Lossy<RawBadge>?) -> ScreenBadge? {
+        guard let b = raw?.value, let text = clean(b.text) else { return nil }
+        return ScreenBadge(text: text, tone: ScreenTone(raw: b.tone))
+    }
+
+    /// A valid navigation, or nil (unknown kind, missing fields, target outside the closed tables).
+    private static func navigation(_ raw: Lossy<RawNav>?) -> ScreenNavigation? {
+        guard let n = raw?.value, let label = clean(n.label) else { return nil }
+        switch n.kind {
+        case "open_screen":
+            guard let screen = clean(n.screen), clean(n.metric) == nil, n.monitor == nil else { return nil }
+            let params = n.params ?? [:]
+            guard ScreenNavigationTargets.isValid(screen: screen, params: params) else { return nil }
+            return ScreenNavigation(label: label, target: .screen(key: screen, params: params))
+        case "open_metric":
+            guard let metric = clean(n.metric), clean(n.screen) == nil, n.params == nil else { return nil }
+            guard let rawMonitor = n.monitor else {
+                return ScreenNavigation(label: label, target: .metric(key: metric, monitor: nil))
+            }
+            // A monitor that is present must be valid as a whole; otherwise the navigation is dropped.
+            guard let m = rawMonitor.value, let key = clean(m.key),
+                  ScreenNavigationTargets.monitorMetrics[key] == metric else { return nil }
+            var band: ScreenBand?
+            if let rawBand = m.band {
+                guard key != "wrist_temp", let b = Self.band(rawBand) else { return nil }
+                band = b
+            }
+            let asOf = clean(m.as_of).flatMap { isDate($0) ? $0 : nil }
+            let explanationDate = clean(m.explanation_date).flatMap { isDate($0) ? $0 : nil }
+            let monitor = ScreenMonitor(key: key, title: clean(m.title), valueText: clean(m.value_text),
+                                        stateText: clean(m.state_text), rangeText: clean(m.range_text), asOf: asOf,
+                                        explanationKey: clean(m.explanation_key), explanationDate: explanationDate, band: band)
+            return ScreenNavigation(label: label, target: .metric(key: metric, monitor: monitor))
+        default:
+            return nil
+        }
+    }
+
+    /// Shared validation of `chart_line` / `chart_bar`; nil when a required field is missing.
+    private static func valueChart(_ c: RawValueChart?, common: ScreenBlockCommon, bar: Bool) -> ScreenValueChartBlock? {
+        guard let c, clean(c.unit) != nil, let rawPoints = c.points else { return nil }
+        var seenSeries = Set<String>()
+        let series = (c.series ?? []).compactMap { $0.value }.compactMap { s -> ScreenValueSeries? in
+            guard let id = clean(s.id), let label = clean(s.label), seenSeries.insert(id).inserted else { return nil }
+            return ScreenValueSeries(id: id, label: label, colorToken: clean(s.color_token))
+        }
+        guard !series.isEmpty else { return nil }
+        var seenDates = Set<String>()
+        let points = rawPoints.compactMap { $0.value }.compactMap { p -> ScreenValuePoint? in
+            guard let d = clean(p.date), isDate(d), let values = p.values, seenDates.insert(d).inserted else { return nil }
+            return ScreenValuePoint(date: d, values: values.filter { seenSeries.contains($0.key) && $0.value.isFinite },
+                                    text: clean(p.text))
+        }
+        var axis: ScreenAxis?
+        if let a = c.axis?.value {
+            let lo = a.min.flatMap { $0.isFinite ? $0 : nil }
+            let hi = a.max.flatMap { $0.isFinite ? $0 : nil }
+            let consistent = (a.min == nil || lo != nil) && (a.max == nil || hi != nil) && (lo == nil || hi == nil || lo! <= hi!)
+            if consistent, lo != nil || hi != nil { axis = ScreenAxis(min: lo, max: hi) }
+        }
+        return ScreenValueChartBlock(common: common, unit: ScreenUnit(raw: c.unit), series: series, points: points,
+                                     area: c.area ?? false, stacked: bar && (c.stacked ?? false), axis: axis,
+                                     band: band(c.band), caption: clean(c.caption),
+                                     accessibilityLabel: clean(c.accessibility_label), compact: c.compact ?? false)
+    }
 
     private struct RawBlock: Decodable {
         let id, type, title, as_of, state: String?
@@ -376,6 +848,14 @@ nonisolated enum ScreenWire {
         let chart_stacked: Lossy<RawChart>?
         let list: Lossy<RawList>?
         let insight_slot: Lossy<RawSlot>?
+        let navigation: Lossy<RawNav>?
+        let ring_row: Lossy<RawRingRow>?
+        let chart_line: Lossy<RawValueChart>?
+        let chart_bar: Lossy<RawValueChart>?
+        let text: Lossy<RawText>?
+        let stat: Lossy<RawStat>?
+        let callout: Lossy<RawCallout>?
+        let tile_grid: Lossy<RawTileGrid>?
 
         func convert() -> ScreenBlock {
             let id = self.id ?? ""
@@ -383,13 +863,9 @@ nonisolated enum ScreenWire {
             let unsupported = ScreenBlock.unsupported(id: id, type: type)
             guard !id.isEmpty else { return unsupported }
 
-            var action: ScreenAction?
-            if let a = self.action?.value, a.kind == "open_explanation",
-               let key = ScreenWire.clean(a.key), let date = ScreenWire.clean(a.date), let label = ScreenWire.clean(a.label) {
-                action = ScreenAction(key: key, date: date, label: label)
-            }
             let common = ScreenBlockCommon(id: id, title: ScreenWire.clean(title), asOf: ScreenWire.clean(as_of),
-                                           state: ScreenState(raw: state), action: action)
+                                           state: ScreenState(raw: state), action: ScreenWire.action(self.action),
+                                           navigation: ScreenWire.navigation(self.navigation))
 
             switch type {
             case "ring":
@@ -403,7 +879,9 @@ nonisolated enum ScreenWire {
                     guard let t = ScreenWire.clean(i.title), let v = ScreenWire.clean(i.value_text) else { return nil }
                     return ScreenValueCard(title: t, valueText: v, icon: ScreenWire.icon(i.icon),
                                            subtitle: ScreenWire.clean(i.subtitle), asOf: ScreenWire.clean(i.as_of),
-                                           state: ScreenState(raw: i.state))
+                                           state: ScreenState(raw: i.state), tone: ScreenWire.tone(i.tone),
+                                           trend: i.trend.flatMap(ScreenTrend.init(rawValue:)),
+                                           navigation: ScreenWire.navigation(i.navigation), action: ScreenWire.action(i.action))
                 }
                 guard !items.isEmpty else { return unsupported }
                 return .valueCards(ScreenValueCardsBlock(common: common, items: Array(items.prefix(3))))
@@ -437,13 +915,66 @@ nonisolated enum ScreenWire {
                 let rows = (list?.value?.rows ?? []).compactMap { $0.value }.compactMap { r -> ScreenListRow? in
                     guard let t = ScreenWire.clean(r.title) else { return nil }
                     return ScreenListRow(title: t, valueText: ScreenWire.clean(r.value_text), subtitle: ScreenWire.clean(r.subtitle),
-                                         icon: ScreenWire.icon(r.icon), asOf: ScreenWire.clean(r.as_of))
+                                         icon: ScreenWire.icon(r.icon), asOf: ScreenWire.clean(r.as_of),
+                                         tone: ScreenWire.tone(r.tone), navigation: ScreenWire.navigation(r.navigation),
+                                         action: ScreenWire.action(r.action))
                 }
                 guard !rows.isEmpty else { return unsupported }
                 return .list(ScreenListBlock(common: common, rows: rows))
             case "insight_slot":
-                guard let slot = insight_slot?.value?.slot, ["sleep", "recovery", "energy"].contains(slot) else { return unsupported }
+                guard let slot = insight_slot?.value?.slot, ["sleep", "recovery", "energy", "today"].contains(slot) else { return unsupported }
                 return .insightSlot(ScreenInsightSlotBlock(common: common, slot: slot))
+            case "ring_row":
+                var seen = Set<String>()
+                let items = (ring_row?.value?.items ?? []).compactMap { $0.value }.compactMap { i -> ScreenRingItem? in
+                    guard let id = ScreenWire.clean(i.id), let t = ScreenWire.clean(i.title), let v = ScreenWire.clean(i.value_text),
+                          seen.insert(id).inserted else { return nil }
+                    let fraction = i.fraction.flatMap { $0.isFinite && $0 >= 0 && $0 <= 1 ? $0 : nil }
+                    return ScreenRingItem(id: id, title: t, valueText: v, fraction: fraction, caption: ScreenWire.clean(i.caption),
+                                          tone: ScreenTone(raw: i.tone), asOf: ScreenWire.clean(i.as_of),
+                                          navigation: ScreenWire.navigation(i.navigation), action: ScreenWire.action(i.action))
+                }
+                guard !items.isEmpty else { return unsupported }
+                return .ringRow(ScreenRingRowBlock(common: common, items: Array(items.prefix(3))))
+            case "chart_line":
+                guard let b = ScreenWire.valueChart(chart_line?.value, common: common, bar: false) else { return unsupported }
+                return .chartLine(b)
+            case "chart_bar":
+                guard let b = ScreenWire.valueChart(chart_bar?.value, common: common, bar: true) else { return unsupported }
+                return .chartBar(b)
+            case "text":
+                let paragraphs = (text?.value?.paragraphs ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                guard !paragraphs.isEmpty else { return unsupported }
+                return .text(ScreenTextBlock(common: common, title: ScreenWire.clean(text?.value?.title), paragraphs: paragraphs))
+            case "stat":
+                guard let s = stat?.value, let v = ScreenWire.clean(s.value_text), let l = ScreenWire.clean(s.label) else { return unsupported }
+                return .stat(ScreenStatBlock(common: common, valueText: v, label: l, caption: ScreenWire.clean(s.caption),
+                                             badge: ScreenWire.badge(s.badge), asOf: ScreenWire.clean(s.as_of)))
+            case "callout":
+                guard let c = callout?.value, let t = ScreenWire.clean(c.title) else { return unsupported }
+                let lines = (c.lines ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                return .callout(ScreenCalloutBlock(common: common, title: t, body: ScreenWire.clean(c.body),
+                                                   badge: ScreenWire.badge(c.badge), lines: lines, tone: ScreenWire.tone(c.tone),
+                                                   note: ScreenWire.clean(c.note), navigation: ScreenWire.navigation(c.navigation),
+                                                   action: ScreenWire.action(c.action)))
+            case "tile_grid":
+                var seen = Set<String>()
+                let tiles = (tile_grid?.value?.tiles ?? []).compactMap { $0.value }.compactMap { t -> ScreenTile? in
+                    guard let id = ScreenWire.clean(t.id), let title = ScreenWire.clean(t.title), let v = ScreenWire.clean(t.value_text),
+                          seen.insert(id).inserted else { return nil }
+                    var range: ScreenTileRange?
+                    if let r = t.range?.value, let lo = r.low, let hi = r.high, let val = r.value,
+                       lo.isFinite, hi.isFinite, val.isFinite, lo <= hi {
+                        range = ScreenTileRange(low: lo, high: hi, value: val)
+                    }
+                    return ScreenTile(id: id, title: title, valueText: v, icon: ScreenWire.icon(t.icon),
+                                      stateText: ScreenWire.clean(t.state_text), tone: ScreenWire.tone(t.tone), range: range,
+                                      rangeText: ScreenWire.clean(t.range_text), note: ScreenWire.clean(t.note),
+                                      asOf: ScreenWire.clean(t.as_of), navigation: ScreenWire.navigation(t.navigation),
+                                      action: ScreenWire.action(t.action))
+                }
+                guard !tiles.isEmpty else { return unsupported }
+                return .tileGrid(ScreenTileGridBlock(common: common, tiles: tiles))
             default:
                 return unsupported
             }

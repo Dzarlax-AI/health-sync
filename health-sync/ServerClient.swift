@@ -565,6 +565,39 @@ final class ServerClient {
         try await screenPayload(key: key).response
     }
 
+    /// Query of a catalog v2 screen request: lang, `catalog=2`, then the screen
+    /// parameters sorted by name (`lang` and `catalog` are reserved). Values
+    /// are percent-encoded when the URL is built.
+    nonisolated static func screenQuery(params: [String: String], lang: String) -> [URLQueryItem] {
+        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: "2")]
+        for name in params.keys.sorted() where name != "lang" && name != "catalog" && !name.isEmpty {
+            items.append(URLQueryItem(name: name, value: params[name]))
+        }
+        return items
+    }
+
+    /// One catalog v2 screen with parameters. Same account capture and lenient
+    /// decoding as `screenPayload(key:)`; the payload remembers the requested
+    /// parameters, which name the stored copy when the response echoes none.
+    func screenPayload(key: String, params: [String: String]) async throws -> ScreenPayload {
+        let snapshot = try config()
+        let lang = await serverLang()
+        let data = try await getData(path: "/api/screens/\(key)",
+                                     query: Self.screenQuery(params: params, lang: lang),
+                                     configuration: snapshot)
+        do {
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: ScreenCache.accountKey(forFingerprint: snapshot.fingerprint),
+                                 requestParams: params)
+        } catch {
+            throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
+        }
+    }
+
+    func screen(key: String, params: [String: String]) async throws -> ScreenResponse {
+        try await screenPayload(key: key, params: params).response
+    }
+
     /// The current configuration, only if it is still the given account.
     private func configuration(for account: String) throws -> ClientConfiguration {
         let current = try config()
