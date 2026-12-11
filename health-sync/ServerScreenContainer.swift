@@ -1,0 +1,177 @@
+import SwiftUI
+import Observation
+
+/// State of a `ServerScreenContainer`: the host of the current screen identity
+/// (`key` + params) and, while a period switch is loading, the host whose
+/// content stays on screen until the new one has something to show.
+@MainActor
+@Observable
+final class ServerScreenContainerModel {
+    typealias HostFactory = @MainActor (_ key: String, _ params: [String: String]) -> ServerScreenHost
+
+    let key: String
+    private(set) var host: ServerScreenHost
+    /// Bumps on every new host; the view restarts its loading task on it.
+    private(set) var generation = 0
+    /// The period the user picked (nil until they pick one).
+    private(set) var selectedRange: Int?
+    @ObservationIgnored private var previous: ServerScreenHost?
+    @ObservationIgnored private let makeHost: HostFactory
+
+    init(key: String, params: [String: String] = [:], makeHost: HostFactory? = nil) {
+        self.key = key
+        let factory: HostFactory = makeHost ?? { key, params in ServerScreenHost(key: key, params: params) }
+        self.makeHost = factory
+        self.host = factory(key, params)
+    }
+
+    /// What to draw: the current host's content, else (during a period
+    /// switch) what the previous host showed.
+    var renderable: (ScreenResponse, savedAt: Date?)? { host.renderable ?? previous?.renderable }
+
+    /// True while server content is on screen; the legacy view skips its own loaders then.
+    var isShowingServerScreen: Bool { renderable != nil }
+
+    /// The period to mark in the control: the current response's own once it
+    /// is in, else the user's pick.
+    func displayedRange(_ range: ScreenRange) -> Int {
+        if host.renderable != nil { return range.selected }
+        return selectedRange ?? range.selected
+    }
+
+    /// Re-points the screen at another period. Cached content of that
+    /// identity shows at once; otherwise the previous content stays until
+    /// the new request answers.
+    func selectRange(_ range: ScreenRange, value: Int) {
+        guard range.options.contains(value), value != displayedRange(range) else { return }
+        var params = host.params
+        params[range.param] = String(value)
+        if host.renderable != nil { previous = host }
+        selectedRange = value
+        host = makeHost(key, params)
+        generation += 1
+        host.start()
+        if host.renderable != nil { previous = nil }
+    }
+
+    /// Runs the host's load loop (snapshot, request, refresh hint); cancelled with the view.
+    func run() async {
+        await host.run()
+        if host.renderable != nil { previous = nil }
+    }
+
+    func refresh() async {
+        await host.refresh()
+        if host.renderable != nil { previous = nil }
+    }
+}
+
+/// A content screen driven by `GET /api/screens/{key}`: the header, the
+/// cached banner, the hero and blocks, the period control and the caller's
+/// insight slots. Without renderable server content it shows `legacy`.
+///
+/// The caller owns the scroll view and the page background. Attach
+/// `.refreshable { await model.refresh() }` to the scroll view (hand the
+/// container a model to keep a reference) and skip the legacy loaders while
+/// `showsServerScreen` is true.
+struct ServerScreenContainer<Legacy: View, Empty: View>: View {
+    @State private var model: ServerScreenContainerModel
+    @State private var explanation: ScreenExplanationTarget?
+    let appearance: DomainAppearance
+    let fallbackTitle: String
+    let insight: (String) -> AnyView?
+    @Binding var showsServerScreen: Bool
+    let legacy: Legacy
+    let empty: Empty
+
+    init(key: String,
+         params: [String: String] = [:],
+         model: ServerScreenContainerModel? = nil,
+         appearance: DomainAppearance,
+         fallbackTitle: String,
+         showsServerScreen: Binding<Bool> = .constant(false),
+         insight: @escaping (String) -> AnyView? = { _ in nil },
+         @ViewBuilder legacy: () -> Legacy,
+         @ViewBuilder empty: () -> Empty) {
+        _model = State(initialValue: model ?? ServerScreenContainerModel(key: key, params: params))
+        self.appearance = appearance
+        self.fallbackTitle = fallbackTitle
+        _showsServerScreen = showsServerScreen
+        self.insight = insight
+        self.legacy = legacy()
+        self.empty = empty()
+    }
+
+    var body: some View {
+        Group {
+            if let (response, savedAt) = model.renderable {
+                serverScreen(response, savedAt: savedAt)
+            } else {
+                legacy
+            }
+        }
+        .task(id: model.generation) { await model.run() }
+        .onChange(of: model.isShowingServerScreen, initial: true) { _, showing in showsServerScreen = showing }
+        .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
+    }
+
+    @ViewBuilder
+    private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
+        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero
+        let control = response.range.map { range in
+            AnyView(ScreenRangeControl(range: range, selected: model.displayedRange(range), appearance: appearance) {
+                model.selectRange(range, value: $0)
+            })
+        }
+        VStack(spacing: .dsSpacingLg) {
+            DomainPageHeader(title: response.title ?? fallbackTitle,
+                             date: SleepScreenController.headerDate(response, savedAt: savedAt))
+                .domainHero(appearance)
+            if let savedAt {
+                SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
+                    Task { await model.refresh() }
+                }
+            }
+            if isEmpty {
+                if let control { control }
+                empty
+            }
+            ScreenContentView(response: response, insight: insight,
+                              onAction: { explanation = ScreenExplanationTarget($0) },
+                              rangeControl: isEmpty ? nil : control)
+        }
+    }
+}
+
+extension ServerScreenContainer where Empty == EmptyView {
+    init(key: String,
+         params: [String: String] = [:],
+         model: ServerScreenContainerModel? = nil,
+         appearance: DomainAppearance,
+         fallbackTitle: String,
+         showsServerScreen: Binding<Bool> = .constant(false),
+         insight: @escaping (String) -> AnyView? = { _ in nil },
+         @ViewBuilder legacy: () -> Legacy) {
+        self.init(key: key, params: params, model: model, appearance: appearance, fallbackTitle: fallbackTitle,
+                  showsServerScreen: showsServerScreen, insight: insight, legacy: legacy, empty: { EmptyView() })
+    }
+}
+
+/// The segmented period switch of a screen with `range`.
+struct ScreenRangeControl: View {
+    let range: ScreenRange
+    let selected: Int
+    let appearance: DomainAppearance
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        Picker("Chart range", selection: Binding(get: { selected }, set: onSelect)) {
+            ForEach(range.options, id: \.self) { days in
+                Text(verbatim: ScreenBlockPresentation.rangeLabel(days)).tag(days)
+            }
+        }
+        .pickerStyle(.segmented)
+        .tint(appearance.accent)
+        .accessibilityIdentifier("screen-range-control")
+    }
+}

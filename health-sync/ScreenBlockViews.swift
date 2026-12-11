@@ -8,13 +8,21 @@ struct ScreenContentView: View {
     /// Content for an `insight_slot` key (sleep, recovery, energy); nil draws nothing.
     let insight: (String) -> AnyView?
     let onAction: (ScreenAction) -> Void
+    /// Period control placed under the hero (or first without one).
+    var rangeControl: AnyView?
 
     var body: some View {
+        let blocks = ScreenBlockPresentation.renderedBlocks(response)
+        let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
         VStack(alignment: .leading, spacing: .dsSpacing) {
-            ForEach(ScreenBlockPresentation.renderedBlocks(response)) { block in
+            ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                if index == controlIndex, let rangeControl { rangeControl }
                 ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
             }
+            if controlIndex >= blocks.count, let rangeControl { rangeControl }
         }
+        // The one destination of every push a block can make (energy, section, metric).
+        .navigationDestination(for: ScreenRoute.self) { ScreenRouteDestination(route: $0) }
     }
 }
 
@@ -28,14 +36,20 @@ struct ScreenBlockView: View {
     var body: some View {
         switch block {
         case .ring(let b): ScreenRingView(block: b, response: response, onAction: onAction)
-        case .valueCards(let b): ScreenValueCardsView(block: b, response: response)
+        case .valueCards(let b): ScreenValueCardsView(block: b, response: response, onAction: onAction)
         case .breakdown(let b): ScreenBreakdownView(block: b, response: response)
         case .chartStacked(let b): ScreenChartStackedView(block: b, response: response)
-        case .list(let b): ScreenListView(block: b, response: response)
+        case .list(let b): ScreenListView(block: b, response: response, onAction: onAction)
         case .insightSlot(let b):
             if let view = insight(b.slot) { view }
-        case .unsupported, .ringRow, .chartLine, .chartBar, .text, .stat, .callout, .tileGrid:
-            // Catalog v2 blocks get their views in the next unit.
+        case .ringRow(let b): ScreenRingRowView(block: b, response: response, onAction: onAction)
+        case .chartLine(let b): ScreenValueChartView(block: b, response: response, isBar: false)
+        case .chartBar(let b): ScreenValueChartView(block: b, response: response, isBar: true)
+        case .text(let b): ScreenTextView(block: b, response: response)
+        case .stat(let b): ScreenStatView(block: b, response: response, onAction: onAction)
+        case .callout(let b): ScreenCalloutView(block: b, response: response, onAction: onAction)
+        case .tileGrid(let b): ScreenTileGridView(block: b, response: response, onAction: onAction)
+        case .unsupported:
             EmptyView()
         }
     }
@@ -44,7 +58,7 @@ struct ScreenBlockView: View {
 // MARK: - Shared chrome
 
 /// Optional block title, `as_of` date and preliminary caption.
-private struct ScreenBlockHeader: View {
+struct ScreenBlockHeader: View {
     let common: ScreenBlockCommon
     let response: ScreenResponse
 
@@ -65,7 +79,7 @@ private struct ScreenBlockHeader: View {
     }
 }
 
-private struct ScreenCaptionLine: View {
+struct ScreenCaptionLine: View {
     let asOf: String?
     let preliminary: String?
 
@@ -149,6 +163,7 @@ struct ScreenRingView: View {
 struct ScreenValueCardsView: View {
     let block: ScreenValueCardsBlock
     let response: ScreenResponse
+    var onAction: (ScreenAction) -> Void = { _ in }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -168,9 +183,10 @@ struct ScreenValueCardsView: View {
     private func card(_ item: ScreenValueCard) -> some View {
         let asOf = ScreenBlockPresentation.asOfText(item.asOf, screenDate: response.date)
         let prelim = ScreenBlockPresentation.preliminaryText(state: item.state, labels: response.labels)
-        return VStack(alignment: .leading, spacing: 4) {
+        return ScreenTap(navigation: item.navigation) {
+          VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                if let symbol = ScreenBlockPresentation.symbol(item.icon) {
+                if let symbol = ScreenBlockPresentation.cardSymbol(icon: item.icon, trend: item.trend) {
                     Image(systemName: symbol)
                         .foregroundStyle(Color.dsHorizonAccent)
                         .accessibilityHidden(true)
@@ -179,10 +195,14 @@ struct ScreenValueCardsView: View {
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let action = item.action {
+                    Spacer(minLength: 0)
+                    ScreenWhyButton(action: action, subject: item.title, compact: true, onAction: onAction)
+                }
             }
             Text(verbatim: item.valueText)
                 .font(.dsSubhead)
-                .foregroundStyle(Color.dsHorizonText)
+                .foregroundStyle(ScreenBlockPresentation.valueColor(item.tone) ?? Color.dsHorizonText)
                 .minimumScaleFactor(0.7)
             if let subtitle = item.subtitle {
                 Text(verbatim: subtitle)
@@ -191,11 +211,13 @@ struct ScreenValueCardsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ScreenCaptionLine(asOf: asOf, preliminary: prelim)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+          .padding(.dsSpacing)
+          .horizonSurface()
+          .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.dsSpacing)
-        .horizonSurface()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: item.action == nil ? .combine : .contain)
     }
 }
 
@@ -341,6 +363,7 @@ struct ScreenChartStackedView: View {
 struct ScreenListView: View {
     let block: ScreenListBlock
     let response: ScreenResponse
+    var onAction: (ScreenAction) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
@@ -356,7 +379,8 @@ struct ScreenListView: View {
 
     private func rowView(_ row: ScreenListRow) -> some View {
         let asOf = ScreenBlockPresentation.asOfText(row.asOf, screenDate: response.date)
-        return HStack(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
+        return ScreenTap(navigation: row.navigation) {
+          HStack(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
             if let symbol = ScreenBlockPresentation.symbol(row.icon) {
                 Image(systemName: symbol)
                     .foregroundStyle(Color.dsHorizonAccent)
@@ -380,10 +404,21 @@ struct ScreenListView: View {
             if let value = row.valueText {
                 Text(verbatim: value)
                     .font(.dsBodySm.weight(.medium))
-                    .foregroundStyle(Color.dsHorizonText)
+                    .foregroundStyle(ScreenBlockPresentation.valueColor(row.tone) ?? Color.dsHorizonText)
                     .multilineTextAlignment(.trailing)
             }
+            if let action = row.action {
+                ScreenWhyButton(action: action, subject: row.title, compact: true, onAction: onAction)
+            }
+            if row.navigation?.isNavigable == true {
+                Image(systemName: "chevron.right")
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .accessibilityHidden(true)
+            }
+          }
+          .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: row.action == nil ? .combine : .contain)
     }
 }
