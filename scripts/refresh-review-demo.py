@@ -188,8 +188,7 @@ def main():
     if args.remote_apply:
         remote_apply(args.anchor, args.days)
     elif args.apply:
-        subprocess.run(["ssh", "-i", str(Path.home() / ".ssh/codex_vps"), "-o", "BatchMode=yes",
-                        "root@65.109.0.90", "python3", "-", "--remote-apply", "--anchor", args.anchor,
+        subprocess.run(["ssh", "-o", "BatchMode=yes", "ovh", "python3", "-", "--remote-apply", "--anchor", args.anchor,
                         "--days", str(args.days)], input=Path(__file__).read_bytes(), check=True)
     else:
         payload = make_payload(args.anchor, args.days)
