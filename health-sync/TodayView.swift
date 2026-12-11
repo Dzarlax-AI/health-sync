@@ -6,13 +6,8 @@ struct TodayView: View {
 
     @AppStorage("serverURL") private var serverURL = ""
     private let syncEngine = SyncEngine.shared
-    @State private var briefing: BriefingResponse?
-    @State private var history: [ReadinessPoint] = []
-    @State private var latestNight: SleepNight?
-    @State private var isLoading = false
-    @State private var loadError: DashboardError?
-    @State private var lastLoadedAt: Date?
-    @State private var loadGeneration = UUID()
+    @State private var core = TodayCoreController()
+    @State private var isVisible = false
     @State private var aiBriefing = TodayAIBriefingController()
     @State private var todayInsights = TodayInsightsController()
     @State private var inboxController = TodayInboxController()
@@ -119,14 +114,10 @@ struct TodayView: View {
         .onChange(of: serverURL) {
             // A new endpoint must not inherit the previous account's cached
             // dashboard while the first response for this endpoint loads.
-            briefing = nil
-            history = []
-            latestNight = nil
+            core.reset()
             aiBriefing.reset()
             todayInsights.reset()
             inboxController.reset()
-            loadError = nil
-            lastLoadedAt = nil
             syncEngine.refreshConfiguration()
             Task {
                 async let core: Void = load()
@@ -134,11 +125,24 @@ struct TodayView: View {
                 _ = await (core, inbox)
             }
         }
+        .onChange(of: core.interrupted) {
+            // A load cancelled before anything was shown (the view's task was
+            // cancelled or replaced): load again instead of leaving Today empty.
+            if core.interrupted, isVisible, !core.isLoading { Task { await load() } }
+        }
+        .onAppear { isVisible = true }
         .onDisappear {
+            isVisible = false
             aiBriefing.cancelPolling()
-            todayInsights.invalidateRequest()
         }
     }
+
+    private var briefing: BriefingResponse? { core.briefing }
+    private var history: [ReadinessPoint] { core.history }
+    private var latestNight: SleepNight? { core.latestNight }
+    private var isLoading: Bool { core.isLoading }
+    private var loadError: DashboardError? { core.loadError }
+    private var lastLoadedAt: Date? { core.lastLoadedAt }
 
     @ViewBuilder
     private func content(width: CGFloat) -> some View {
@@ -278,8 +282,13 @@ struct TodayView: View {
         } else if let loadError {
             DashboardErrorBlock(error: loadError) { Task { await load() } }
                 .frame(width: width)
-        } else {
+        } else if core.hasAnswer {
             DashboardEmptyBlock(message: "No data yet. Pull to refresh.")
+                .frame(width: width)
+        } else {
+            // No answer yet (or the last load was cancelled): never claim
+            // there is no data before the server has said so.
+            TodayLoadingState()
                 .frame(width: width)
         }
     }
@@ -326,35 +335,7 @@ struct TodayView: View {
     }
 
     private func load() async {
-        let requestGeneration = UUID()
-        loadGeneration = requestGeneration
-        isLoading = true
-        // Only the newest generation owns the spinner, including on early return.
-        defer { if requestGeneration == loadGeneration { isLoading = false } }
-        loadError = nil
-        async let briefingTask = ServerClient.shared.healthBriefing()
-        async let historyTask = ServerClient.shared.readinessHistory(days: 30)
-        async let nightTask = ServerClient.shared.latestSleepNight()
-
-        do {
-            let briefing = try await briefingTask
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.briefing = briefing
-            let loadedHistory = (try? await historyTask) ?? []
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.history = loadedHistory
-            // A failed lookup keeps the night already on screen; only a
-            // successful answer (a night or none) replaces it.
-            if let night = try? await nightTask {
-                guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-                self.latestNight = night
-            }
-            self.lastLoadedAt = Date()
-        } catch {
-            guard !Task.isCancelled, requestGeneration == loadGeneration,
-                  let mapped = DashboardError.make(error) else { return }
-            self.loadError = mapped
-        }
+        await core.load()
     }
 
     private func loadLegacyAI() async {

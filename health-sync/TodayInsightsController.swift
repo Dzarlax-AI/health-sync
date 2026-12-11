@@ -9,7 +9,15 @@ final class TodayInsightsController {
     private(set) var isStale = false
     private(set) var unavailable = false
     private(set) var contentIdentity = UUID()
-    private var requestID = UUID()
+    /// Newest request started; requests are numbered in start order.
+    private var requestSeq = 0
+    /// Newest request whose answer was applied, or the reset floor: anything
+    /// at or below it is late and dropped.
+    private var appliedSeq = 0
+    /// Requests at or below this were left behind by navigation: their
+    /// errors are not shown, but a successful answer for the same context is
+    /// still kept, so leaving and returning never empties the screen.
+    private var invalidatedSeq = 0
     private var appliedContext: String?
     private var lastAttemptContext: String?
     private let loader: @MainActor () async throws -> TodayInsightsResponse
@@ -28,7 +36,7 @@ final class TodayInsightsController {
     }
 
     func reset() {
-        requestID = UUID()
+        appliedSeq = requestSeq
         contentIdentity = UUID()
         response = nil
         appliedContext = nil
@@ -37,13 +45,13 @@ final class TodayInsightsController {
         unavailable = false
     }
 
-    func invalidateRequest() { requestID = UUID() }
+    func invalidateRequest() { invalidatedSeq = requestSeq }
 
     func refresh() async {
-        let id = UUID()
-        requestID = id
+        requestSeq += 1
+        let id = requestSeq
         await prepare()
-        guard id == requestID, !Task.isCancelled else { return }
+        guard id == requestSeq, id > appliedSeq, !Task.isCancelled else { return }
         lastAttemptContext = try? context()
         do {
             let requestedContext = try context()
@@ -53,14 +61,18 @@ final class TodayInsightsController {
                 isStale = false
             }
             let value = try await loader()
-            guard id == requestID, !Task.isCancelled else { return }
+            // A received answer is kept even if its task was cancelled or a
+            // newer request is still running; only a newer applied answer or
+            // a reset makes it late.
+            guard id > appliedSeq else { return }
             guard try context() == requestedContext else { reset(); return }
             response = value
+            appliedSeq = id
             appliedContext = requestedContext
             isStale = false
             unavailable = false
         } catch {
-            guard id == requestID, !Task.isCancelled else { return }
+            guard id == requestSeq, id > appliedSeq, id > invalidatedSeq, !Task.isCancelled else { return }
             if (try? context()) != appliedContext || Self.invalidatesContent(error) {
                 response = nil
                 appliedContext = nil
