@@ -37,6 +37,9 @@ nonisolated enum ScreenLoadEvent: Sendable, Equatable {
     case finished(generation: Int, account: String, result: ScreenFetchResult, now: Date)
     /// The configured account changed (nil: signed out). Carries no generation: it always applies.
     case accountChanged(to: String?)
+    /// Another host purged this account (access lost) or this screen key (disabled): the in-memory
+    /// content is gone with the disk copy and every request in flight is stale.
+    case invalidated
 }
 
 nonisolated enum ScreenEffect: Sendable, Equatable {
@@ -104,6 +107,16 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
             state = new == nil ? .signedOut : .loading
             return old.map { [.removeAll(account: $0)] } ?? []
 
+        case .invalidated:
+            generation += 1
+            epoch += 1
+            snapshot = nil
+            switch state {
+            case .fresh, .cached: state = .loading
+            default: break
+            }
+            return []
+
         case .finished(let gen, let acct, let result, let now):
             // A late answer of an older request, or of another account, changes nothing.
             guard gen == generation, acct == account else { return [] }
@@ -155,20 +168,110 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     }
 }
 
+// MARK: - Request identity
+
+/// A stored copy is named by the screen key plus its normalized parameters:
+/// `screen?k=v&k=v`, parameters sorted by name, names and values percent-encoded.
+nonisolated enum ScreenIdentity {
+    private static let allowed: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    /// `k=v&k=v`, sorted, empty keys and values left out.
+    static func canonicalParams(_ params: [String: String]) -> String {
+        params.filter { !$0.key.isEmpty && !$0.value.isEmpty }
+            .sorted { $0.key < $1.key }
+            .map { "\(encode($0.key))=\(encode($0.value))" }
+            .joined(separator: "&")
+    }
+
+    static func identity(screen: String, params: [String: String]) -> String {
+        screen + "?" + canonicalParams(params)
+    }
+
+    /// Params that name the stored copy: what the response echoes, else what was requested.
+    static func effectiveParams(echoed: [String: String]?, requested: [String: String]) -> [String: String] {
+        echoed ?? requested
+    }
+
+    /// SHA-256 hex of (account key, identity): the file name stem.
+    static func diskKey(account: String, screen: String, params: [String: String]) -> String {
+        let input = account + "\n" + identity(screen: screen, params: params)
+        return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func encode(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+}
+
+/// Snapshot of the two shared generations a request started under.
+nonisolated struct ScreenGenerationToken: Sendable, Equatable {
+    let account: String
+    let screen: String
+    let accountGeneration: Int
+    let screenGeneration: Int
+}
+
 // MARK: - Disk cache
 
-/// One snapshot per (account key, screen key):
-/// `Application Support/screens/<accountKey>/<screen>.json`.
+/// One snapshot per (account key, screen key, normalized params):
+/// `Application Support/screens/<accountKey>/<screen>.<sha256(account, identity)>.json`.
+/// At most `maxSnapshotsPerAccount` per account; the oldest by `savedAt` goes first.
 /// Never talks to the network and never needs the server language, so a cold
 /// offline start finds its snapshot.
+///
+/// Invalidation does not depend on deleting files. Two persisted epochs (one
+/// per account, one per (account, screen key)) are bumped by every purge and
+/// written to `invalidations.json`; every snapshot records the epochs it was
+/// stored under and `load` rejects one that is older than either. A purge
+/// whose file deletion fails therefore still hides the snapshot, and the
+/// deletion is retried lazily. The same epochs are the generations that tell
+/// every live host whether its in-flight result is still valid, and a purge is
+/// announced to every host so it can clear its in-memory copy at once.
 @MainActor
 final class ScreenCache {
     static let shared = ScreenCache()
+    static let maxSnapshotsPerAccount = 20
 
     private let baseURL: URL
     private let fileManager = FileManager.default
+    private let readFile: (URL) throws -> Data
+    private let removeFile: (URL) throws -> Void
+    private let writeFile: (Data, URL) throws -> Void
 
-    init(baseURL: URL? = nil) {
+    private struct Invalidations: Codable {
+        var accounts: [String: Int] = [:]
+        var screens: [String: Int] = [:]
+        /// Every epoch is at least this. A ledger that had to be rebuilt starts with a floor above
+        /// any epoch a stored snapshot can carry, which logically purges them all.
+        var floor: Int?
+    }
+    private var invalidations = Invalidations()
+    /// The in-memory ledger has changes that are not on disk. While true the cache is blocked:
+    /// `load` finds nothing and `store` does nothing, and every operation retries the write.
+    private var ledgerDirty = false
+    var isBlocked: Bool { ledgerDirty }
+
+    private struct Observer {
+        weak var owner: AnyObject?
+        let handler: @MainActor (_ account: String, _ screen: String?) -> Void
+    }
+    private var observers: [Observer] = []
+
+    /// Request sequence issued per (account, screen); newest success accepted per (account, effective identity).
+    private var issued: [String: Int] = [:]
+    private var accepted: [String: Int] = [:]
+
+    init(baseURL: URL? = nil,
+         readFile: @escaping (URL) throws -> Data = { try Data(contentsOf: $0) },
+         removeFile: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+         writeFile: @escaping (Data, URL) throws -> Void = { data, url in
+             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+             try data.write(to: url, options: .atomic)
+         }) {
         if let baseURL {
             self.baseURL = baseURL
         } else {
@@ -176,6 +279,21 @@ final class ScreenCache {
                 ?? FileManager.default.temporaryDirectory
             self.baseURL = support.appendingPathComponent("screens", isDirectory: true)
         }
+        self.readFile = readFile
+        self.removeFile = removeFile
+        self.writeFile = writeFile
+        let ledger = self.baseURL.appendingPathComponent("invalidations.json")
+        if FileManager.default.fileExists(atPath: ledger.path) {
+            if let data = try? readFile(ledger), let stored = try? JSONDecoder().decode(Invalidations.self, from: data) {
+                invalidations = stored
+            } else {
+                // Unreadable or corrupt: fail closed. Rebuild the ledger above every epoch a snapshot can carry.
+                invalidations = Invalidations(floor: max(Int(Date().timeIntervalSince1970), 1))
+                ledgerDirty = true
+                persistInvalidations()
+            }
+        }
+        // No ledger at all is a clean start: every epoch is 0.
     }
 
     /// SHA-256 hex of the account fingerprint: the directory name.
@@ -187,14 +305,97 @@ final class ScreenCache {
         let savedAt: Date
         /// Raw last good response bytes (base64 in JSON).
         let response: Data
+        /// Identity of the copy. Absent in files written before parameters existed (sleep, no params).
+        var screen: String?
+        var params: String?
+        /// Invalidation epochs the copy was stored under; absent means 0.
+        var accountEpoch: Int?
+        var screenEpoch: Int?
     }
+
+    // MARK: Generations (persisted epochs)
+
+    private func screenKey(_ account: String, _ screen: String) -> String { account + "|" + screen }
+
+    private func accountEpoch(_ account: String) -> Int {
+        max(invalidations.accounts[account, default: 0], invalidations.floor ?? 0)
+    }
+
+    private func screenEpoch(_ account: String, _ screen: String) -> Int {
+        max(invalidations.screens[screenKey(account, screen), default: 0], invalidations.floor ?? 0)
+    }
+
+    func generationToken(account: String, screen: String) -> ScreenGenerationToken {
+        ScreenGenerationToken(account: account, screen: screen,
+                              accountGeneration: accountEpoch(account), screenGeneration: screenEpoch(account, screen))
+    }
+
+    /// False once the account or the screen key was purged after the token was taken.
+    func isCurrent(_ token: ScreenGenerationToken) -> Bool {
+        token == generationToken(account: token.account, screen: token.screen)
+    }
+
+    /// Writes the ledger. A failure leaves the cache blocked until a later operation succeeds in writing it.
+    @discardableResult
+    private func persistInvalidations() -> Bool {
+        guard let data = try? JSONEncoder().encode(invalidations),
+              (try? writeFile(data, baseURL.appendingPathComponent("invalidations.json"))) != nil else {
+            ledgerDirty = true
+            return false
+        }
+        ledgerDirty = false
+        return true
+    }
+
+    private func retryLedgerIfNeeded() {
+        if ledgerDirty { persistInvalidations() }
+    }
+
+    /// Calls `handler(account, screen)` after every purge (`screen` nil: the whole account) for as long as `owner` lives.
+    func observePurges(owner: AnyObject, _ handler: @escaping @MainActor (_ account: String, _ screen: String?) -> Void) {
+        observers.removeAll { $0.owner == nil }
+        observers.append(Observer(owner: owner, handler: handler))
+    }
+
+    private func notify(account: String, screen: String?) {
+        for observer in observers where observer.owner != nil { observer.handler(account, screen) }
+    }
+
+    // MARK: Request sequence
+
+    /// A new request of this screen: one monotonic sequence per (account, screen), shared by all params.
+    func beginRequest(account: String, screen: String) -> Int {
+        let id = screenKey(account, screen)
+        let next = issued[id, default: 0] + 1
+        issued[id] = next
+        return next
+    }
+
+    /// Accepts a validated success (renderable or empty) of an account that is current. It is accepted only if
+    /// its sequence is higher than the last one accepted for the same effective storage identity
+    /// (the echoed params, else the requested ones). Failed outcomes never reach this.
+    func acceptSuccess(sequence: Int, account: String, screen: String, effectiveParams: [String: String]) -> Bool {
+        let id = account + "|" + ScreenIdentity.identity(screen: screen, params: effectiveParams)
+        guard sequence > accepted[id, default: 0] else { return false }
+        accepted[id] = sequence
+        return true
+    }
+
+    // MARK: Paths
 
     private func accountDirectory(_ account: String) -> URL? {
         guard Self.isSafeName(account) else { return nil }
         return baseURL.appendingPathComponent(account, isDirectory: true)
     }
 
-    private func fileURL(account: String, screen: String) -> URL? {
+    private func fileURL(account: String, screen: String, params: [String: String]) -> URL? {
+        guard Self.isSafeName(screen), let dir = accountDirectory(account) else { return nil }
+        let key = ScreenIdentity.diskKey(account: account, screen: screen, params: params)
+        return dir.appendingPathComponent("\(screen).\(key).json")
+    }
+
+    /// The file a no-params snapshot had before parameters existed.
+    private func legacyFileURL(account: String, screen: String) -> URL? {
         guard Self.isSafeName(screen), let dir = accountDirectory(account) else { return nil }
         return dir.appendingPathComponent(screen + ".json")
     }
@@ -203,55 +404,137 @@ final class ScreenCache {
         !name.isEmpty && name.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" }
     }
 
-    /// The stored snapshot, or nil. A file that was read and is corrupt or
-    /// unusable is deleted.
-    func load(account: String, screen: String) -> (response: ScreenResponse, savedAt: Date)? {
-        guard let url = fileURL(account: account, screen: screen), fileManager.fileExists(atPath: url.path) else { return nil }
+    private func snapshotFiles(account: String) -> [URL] {
+        guard let dir = accountDirectory(account),
+              let files = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "json" }
+    }
+
+    private func isStale(_ envelope: Envelope, account: String, screen: String) -> Bool {
+        (envelope.accountEpoch ?? 0) < accountEpoch(account) || (envelope.screenEpoch ?? 0) < screenEpoch(account, screen)
+    }
+
+    // MARK: Read / write
+
+    /// The stored snapshot of this exact request identity, or nil. A file that
+    /// was read and is corrupt, unusable or older than a purge is deleted.
+    func load(account: String, screen: String, params: [String: String] = [:]) -> (response: ScreenResponse, savedAt: Date)? {
+        retryLedgerIfNeeded()
+        guard !ledgerDirty, var url = fileURL(account: account, screen: screen, params: params) else { return nil }
+        if !fileManager.fileExists(atPath: url.path) {
+            // Pre-parameter layout: only the no-params copy of a screen.
+            guard ScreenIdentity.canonicalParams(params).isEmpty, let legacy = legacyFileURL(account: account, screen: screen),
+                  fileManager.fileExists(atPath: legacy.path) else { return nil }
+            url = legacy
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         // A read failure (for example before first unlock) is not corruption:
         // keep the file for the next attempt.
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = try? readFile(url) else { return nil }
         guard let envelope = try? decoder.decode(Envelope.self, from: data),
               let response = try? JSONDecoder().decode(ScreenResponse.self, from: envelope.response),
               response.enabled,
               ScreenOutcome.classify(response, expectedKey: screen) != .failed else {
-            try? fileManager.removeItem(at: url)
+            try? removeFile(url)
+            return nil
+        }
+        if isStale(envelope, account: account, screen: screen) {
+            try? removeFile(url) // retried lazily when an earlier purge could not delete it
             return nil
         }
         return (response, envelope.savedAt)
     }
 
-    /// Stores the raw bytes of a `.success` or `.empty` response. A failed,
+    /// Stores the raw bytes of a `.success` or `.empty` response under the
+    /// identity (screen, echoed params when present, else `params`). A failed,
     /// disabled or undecodable response never overwrites the snapshot.
     @discardableResult
-    func store(data: Data, account: String, screen: String, savedAt: Date = Date()) -> Bool {
+    func store(data: Data, account: String, screen: String, params: [String: String] = [:], savedAt: Date = Date()) -> Bool {
+        retryLedgerIfNeeded()
+        guard !ledgerDirty else { return false }
         guard let response = try? JSONDecoder().decode(ScreenResponse.self, from: data), response.enabled else { return false }
         switch ScreenOutcome.classify(response, expectedKey: screen) {
         case .failed: return false
         case .success, .empty: break
         }
-        guard let url = fileURL(account: account, screen: screen) else { return false }
+        let effective = ScreenIdentity.effectiveParams(echoed: response.params, requested: params)
+        guard let url = fileURL(account: account, screen: screen, params: effective) else { return false }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         do {
             try prepareDirectories(for: url.deletingLastPathComponent())
-            let file = try encoder.encode(Envelope(savedAt: savedAt, response: data))
+            let file = try encoder.encode(Envelope(savedAt: savedAt, response: data, screen: screen,
+                                                   params: ScreenIdentity.canonicalParams(effective),
+                                                   accountEpoch: accountEpoch(account), screenEpoch: screenEpoch(account, screen)))
             try file.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if ScreenIdentity.canonicalParams(effective).isEmpty, let legacy = legacyFileURL(account: account, screen: screen) {
+                try? removeFile(legacy)
+            }
+            enforceLimit(account: account)
             return true
         } catch {
             return false
         }
     }
 
-    func remove(account: String, screen: String) {
-        guard let url = fileURL(account: account, screen: screen) else { return }
-        try? fileManager.removeItem(at: url)
+    /// Keeps the newest `maxSnapshotsPerAccount` files of the account by `savedAt`.
+    /// A file that cannot be read stays untouched and is not counted (its age is unknown);
+    /// a file that was read and is corrupt or older than a purge is deleted.
+    private func enforceLimit(account: String) {
+        let files = snapshotFiles(account: account)
+        guard files.count > Self.maxSnapshotsPerAccount else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var dated: [(url: URL, savedAt: Date)] = []
+        for url in files {
+            guard let data = try? readFile(url) else { continue }
+            guard let envelope = try? decoder.decode(Envelope.self, from: data) else {
+                try? removeFile(url)
+                continue
+            }
+            let screen = envelope.screen ?? String(url.lastPathComponent.split(separator: ".").first ?? "")
+            if isStale(envelope, account: account, screen: screen) {
+                try? removeFile(url)
+                continue
+            }
+            dated.append((url, envelope.savedAt))
+        }
+        let excess = dated.count - Self.maxSnapshotsPerAccount
+        guard excess > 0 else { return }
+        for old in dated.sorted(by: { ($0.savedAt, $0.url.lastPathComponent) < ($1.savedAt, $1.url.lastPathComponent) }).prefix(excess) {
+            try? removeFile(old.url)
+        }
     }
 
-    func removeAll(account: String) {
-        guard let dir = accountDirectory(account) else { return }
-        try? fileManager.removeItem(at: dir)
+    /// Purges every params variant of the screen. The persisted epoch hides the
+    /// copies even if a file cannot be deleted; every host of the key is told.
+    /// Returns false when the ledger could not be written: the cache is then blocked
+    /// (nothing is loaded or stored) and the write is retried by the next operation.
+    @discardableResult
+    func remove(account: String, screen: String) -> Bool {
+        retryLedgerIfNeeded()
+        invalidations.screens[screenKey(account, screen), default: 0] = screenEpoch(account, screen) + 1
+        let persisted = persistInvalidations()
+        if Self.isSafeName(screen) {
+            for url in snapshotFiles(account: account) {
+                let name = url.lastPathComponent
+                if name == screen + ".json" || name.hasPrefix(screen + ".") { try? removeFile(url) }
+            }
+        }
+        notify(account: account, screen: screen)
+        return persisted
+    }
+
+    /// Purges the whole account; every host of it is told.
+    @discardableResult
+    func removeAll(account: String) -> Bool {
+        retryLedgerIfNeeded()
+        invalidations.accounts[account, default: 0] = accountEpoch(account) + 1
+        let persisted = persistInvalidations()
+        if let dir = accountDirectory(account) { try? removeFile(dir) }
+        notify(account: account, screen: nil)
+        return persisted
     }
 
     /// Applies the effects of `ScreenLoadMachine.reduce`, each with the account
@@ -261,7 +544,7 @@ final class ScreenCache {
         for effect in effects {
             switch effect {
             case .store(let payload, let account, let screen, let now):
-                store(data: payload.data, account: account, screen: screen, savedAt: now)
+                store(data: payload.data, account: account, screen: screen, params: payload.requestParams, savedAt: now)
             case .remove(let account, let screen): remove(account: account, screen: screen)
             case .removeAll(let account): removeAll(account: account)
             }

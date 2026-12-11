@@ -34,7 +34,8 @@ struct ScreenBlockView: View {
         case .list(let b): ScreenListView(block: b, response: response)
         case .insightSlot(let b):
             if let view = insight(b.slot) { view }
-        case .unsupported:
+        case .unsupported, .ringRow, .chartLine, .chartBar, .text, .stat, .callout, .tileGrid:
+            // Catalog v2 blocks get their views in the next unit.
             EmptyView()
         }
     }

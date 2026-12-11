@@ -38,7 +38,8 @@ struct SleepScreenControllerTests {
     }
 
     private func snapshotExists(_ dir: URL, _ account: String) -> Bool {
-        FileManager.default.fileExists(atPath: dir.appendingPathComponent(account).appendingPathComponent("sleep.json").path)
+        let all = (try? FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent(account), includingPropertiesForKeys: nil)) ?? []
+        return all.contains { $0.lastPathComponent.hasPrefix("sleep.") && $0.pathExtension == "json" }
     }
 
     @Test func disabledGivesLegacyAndRemovesSnapshot() async throws {

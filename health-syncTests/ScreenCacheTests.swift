@@ -9,6 +9,12 @@ struct ScreenCacheTests {
         return (ScreenCache(baseURL: dir), dir)
     }
 
+    /// Snapshot files of a screen: `<account>/<screen>.<hash>.json`, one per params variant.
+    private func files(_ dir: URL, _ account: String, screen: String = "sleep") -> [URL] {
+        let all = (try? FileManager.default.contentsOfDirectory(at: dir.appendingPathComponent(account), includingPropertiesForKeys: nil)) ?? []
+        return all.filter { $0.lastPathComponent.hasPrefix(screen + ".") && $0.pathExtension == "json" }
+    }
+
     private let acct = ScreenCache.accountKey(forFingerprint: "a")
     private let other = ScreenCache.accountKey(forFingerprint: "b")
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -24,7 +30,7 @@ struct ScreenCacheTests {
         #expect(loaded.response == (try ScreenFixture.response("sleep_full")))
         #expect(loaded.savedAt == t0)
         #expect(cache.load(account: other, screen: "sleep") == nil)
-        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent(acct).appendingPathComponent("sleep.json").path))
+        #expect(files(dir, acct).count == 1)
         let excluded = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
         #expect(excluded == true)
     }
@@ -54,7 +60,7 @@ struct ScreenCacheTests {
         let (cache, dir) = makeCache()
         defer { try? FileManager.default.removeItem(at: dir) }
         cache.store(data: try ScreenFixture.data("sleep_full"), account: acct, screen: "sleep")
-        let file = dir.appendingPathComponent(acct).appendingPathComponent("sleep.json")
+        let file = try #require(files(dir, acct).first)
         try Data("{broken".utf8).write(to: file)
         #expect(cache.load(account: acct, screen: "sleep") == nil)
         #expect(!FileManager.default.fileExists(atPath: file.path))
