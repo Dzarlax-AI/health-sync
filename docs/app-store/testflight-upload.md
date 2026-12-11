@@ -12,7 +12,14 @@
 defaults read com.apple.dt.Xcode DVTDeveloperAccountManagerAppleIDLists | sed -E 's/[^ ]+@[^ ]+/<apple-id>/'
 ```
 
-Если список пуст, `xcodebuild -exportArchive` завершается с кодом 70 и ошибкой `Failed to Use Accounts` / `Failed to find an account with App Store Connect access for team EMVJLWPLVL`. Organizer при этом может загрузить сборку, потому что спрашивает вход на время загрузки и не сохраняет его в Accounts. Решение: снова добавить Apple ID в Settings → Accounts. Входит владелец сам.
+Если список пуст, `xcodebuild -exportArchive` завершается с кодом 70 и ошибкой `Failed to Use Accounts` / `Failed to find an account with App Store Connect access for team EMVJLWPLVL`.
+
+Список может быть пуст, даже когда в Xcode выполнен вход и Organizer загружает сборки. Открытый Xcode держит учётную запись в памяти, а xcodebuild читает её из файла настроек `~/Library/Preferences/com.apple.dt.Xcode.plist`. 11 декабря 2026 Xcode работал без перезапуска с 6 декабря, и в файле настроек список был пуст, хотя в окне Xcode вход был. Причина, по которой список в файле опустел, не установлена.
+
+Что делать:
+1. Полностью закрыть Xcode (Cmd+Q) и открыть снова.
+2. Если после этого в Settings → Accounts учётной записи нет, добавить Apple ID заново. Входит владелец сам.
+3. Проверить командой выше, что список не пуст, и повторить загрузку.
 
 ## ExportOptions.plist
 
