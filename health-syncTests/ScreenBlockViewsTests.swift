@@ -89,6 +89,21 @@ nonisolated struct ScreenBlockViewsTests {
         #expect(ScreenBlockPresentation.unitLabel(.unknown) == nil)
     }
 
+    @MainActor @Test func chartSkipsOverflowAndRepeatedSeries() {
+        let common = ScreenBlockCommon(id: "c", title: "T", asOf: nil, state: .ready, action: nil)
+        let block = ScreenChartStackedBlock(
+            common: common, unit: .hours,
+            series: [ScreenChartSeries(stage: "deep", kind: .deep, label: "D"),
+                     ScreenChartSeries(stage: "deep", kind: .deep, label: "D again"),
+                     ScreenChartSeries(stage: "rem", kind: .rem, label: "R")],
+            points: [ScreenStackedPoint(date: "2026-12-10", values: ["deep": 1e308, "rem": 1e308], text: nil),
+                     ScreenStackedPoint(date: "2026-12-11", values: ["deep": 1, "rem": 2], text: "3 h")],
+            caption: nil, accessibilityLabel: nil)
+        let marks = ScreenBlockPresentation.chartMarks(block)
+        #expect(marks.map(\.stage) == ["deep", "rem"])
+        #expect(ScreenBlockPresentation.chartAccessibilityLabel(block) == "3 h")
+    }
+
     @MainActor @Test func fixtureChartHasMarks() throws {
         let r = try ScreenFixture.response("sleep_full")
         for case .chartStacked(let c) in r.renderableBlocks {

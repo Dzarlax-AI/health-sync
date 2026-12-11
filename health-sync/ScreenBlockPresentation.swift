@@ -104,12 +104,25 @@ enum ScreenBlockPresentation {
     /// stack order. A missing stage key is a gap and produces no mark; a
     /// point with an unreadable date is skipped.
     static func chartMarks(_ block: ScreenChartStackedBlock) -> [ChartMark] {
-        block.points.flatMap { point -> [ChartMark] in
+        let series = uniqueSeries(block)
+        return block.points.flatMap { point -> [ChartMark] in
             guard let date = DisplayFormat.isoDay(point.date) else { return [] }
-            return block.series.compactMap { s in
+            let marks = series.compactMap { s in
                 point.values[s.stage].map { ChartMark(date: date, stage: s.stage, value: $0) }
             }
+            // A night whose stack does not add up to a finite height is skipped.
+            let total = marks.reduce(0.0) { $0 + $1.value }
+            return total.isFinite ? marks : []
         }
+    }
+
+    /// VoiceOver text of a stacked chart: the server label, else the text of
+    /// the latest point, else the title.
+    static func chartAccessibilityLabel(_ block: ScreenChartStackedBlock) -> String {
+        if let label = block.accessibilityLabel, !label.isEmpty { return label }
+        let latest = block.points.max { $0.date < $1.date }
+        if let text = latest?.text, !text.isEmpty { return text }
+        return block.common.title ?? ""
     }
 
     /// Series with unique stage keys, in order (a repeated key is dropped).

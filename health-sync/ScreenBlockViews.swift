@@ -305,7 +305,7 @@ struct ScreenChartStackedView: View {
             .dynamicTypeSize(...DashboardChartAxis.labelSizeLimit)
             .frame(height: 220)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: block.accessibilityLabel ?? block.common.title ?? ""))
+            .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.chartAccessibilityLabel(block)))
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), alignment: .leading),
                                      count: dynamicTypeSize >= .xxxLarge ? 1 : 2),
