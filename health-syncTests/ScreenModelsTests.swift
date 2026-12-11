@@ -58,7 +58,9 @@ nonisolated struct ScreenModelsTests {
     @Test func stagesNotMeasuredKeepsTheNote() throws {
         let r = try ScreenFixture.response("sleep_stages_not_measured")
         guard case .breakdown(let b) = r.blocks[2] else { Issue.record("not a breakdown"); return }
-        #expect(b.segments.isEmpty && b.note?.isEmpty == false)
+        // A ring reports only time without a phase: no deep/core/rem segment, the note stays.
+        #expect(b.note?.isEmpty == false)
+        #expect(b.segments.allSatisfy { $0.kind == .unspecified || $0.kind == .awake })
     }
 
     @Test func emptyAndDisabled() throws {
