@@ -47,6 +47,7 @@ struct TodayView: View {
                                 } empty: {
                                     emptyState(width: contentWidth)
                                 }
+                                .environment(\.previousNativeGate, gate)
                             } else {
                                 content(width: contentWidth)
                             }

@@ -9,6 +9,9 @@ import Observation
 final class ServerScreenContainerModel {
     typealias HostFactory = @MainActor (_ key: String, _ params: [String: String]) -> ServerScreenHost
 
+    static let nativeWaitLimit: Duration = .seconds(3)
+    private var waitExpired = false
+
     let key: String
     private(set) var host: ServerScreenHost
     /// Bumps on every new host; the view restarts its loading task on it.
@@ -31,6 +34,20 @@ final class ServerScreenContainerModel {
 
     /// True while server content is on screen; the legacy view skips its own loaders then.
     var isShowingServerScreen: Bool { renderable != nil }
+
+    func nativeGate(previous: LegacyLoadGate) -> LegacyLoadGate {
+        previous.updated(showing: isShowingServerScreen, state: host.state, waitExpired: waitExpired)
+    }
+
+    /// Owned by the waiting view. Leaving it cancels the timer independently of the host request.
+    func waitForNativeFallback(
+        sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
+        let waitingHost = host
+        do { try await sleep(Self.nativeWaitLimit) } catch { return }
+        guard !Task.isCancelled, host === waitingHost, nativeGate(previous: .waiting) == .waiting else { return }
+        waitExpired = true
+    }
 
     /// The period to mark in the control: the current response's own once it
     /// is in, else the user's pick.
@@ -76,6 +93,7 @@ final class ServerScreenContainerModel {
 /// `showsServerScreen` is true.
 struct ServerScreenContainer<Legacy: View, Empty: View>: View {
     @State private var model: ServerScreenContainerModel
+    @Environment(\.previousNativeGate) private var previousGate
     @State private var explanation: ScreenExplanationTarget?
     let appearance: DomainAppearance
     /// Nil when the caller provides its own native header.
@@ -104,9 +122,15 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: .dsSpacingLg) {
             if let (response, savedAt) = model.renderable {
                 serverScreen(response, savedAt: savedAt)
+            } else if model.nativeGate(previous: previousGate) == .waiting {
+                if let fallbackTitle {
+                    DomainPageHeader(title: fallbackTitle).domainHero(appearance)
+                }
+                DashboardLoadingBlock()
+                    .task { await model.waitForNativeFallback() }
             } else {
                 legacy
             }

@@ -65,7 +65,7 @@ enum TodayScreenLayout {
         switch self {
         case .pending: .waiting
         case .native: .initial
-        case .verdict: previous.updated(showing: model.isShowingServerScreen, state: model.host.state)
+        case .verdict: model.nativeGate(previous: previous)
         }
     }
 }
@@ -77,10 +77,10 @@ enum LegacyLoadGate: Equatable {
 
     var isNative: Bool { self == .initial || self == .restored }
 
-    func updated(showing: Bool, state: ScreenLoadState) -> Self {
+    func updated(showing: Bool, state: ScreenLoadState, waitExpired: Bool) -> Self {
         if showing { return .server }
         if self == .server { return .restored }
-        if state == .loading { return self }
+        if state == .loading && !waitExpired { return self }
         return isNative ? self : .initial
     }
 
@@ -90,6 +90,10 @@ enum LegacyLoadGate: Equatable {
 
     // On a switch to native, the visibility task owns the load.
     func shouldRefresh(from previous: Self) -> Bool { previous.isNative && isNative }
+}
+
+extension EnvironmentValues {
+    @Entry var previousNativeGate: LegacyLoadGate = .waiting
 }
 
 struct NativeScreenLifecycle: ViewModifier {
@@ -116,11 +120,12 @@ struct NativeScreenLifecycle: ViewModifier {
     }
 
     private var next: LegacyLoadGate {
-        gate.updated(showing: model.isShowingServerScreen, state: model.host.state)
+        model.nativeGate(previous: gate)
     }
 
     func body(content: Content) -> some View {
         content
+            .environment(\.previousNativeGate, gate)
             .onChange(of: next, initial: true) { _, decision in gate = decision }
             .task(id: active ? next : .waiting) {
                 let decision = next
