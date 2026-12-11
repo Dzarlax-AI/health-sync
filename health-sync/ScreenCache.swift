@@ -66,7 +66,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     }
 
     static func == (l: Self, r: Self) -> Bool {
-        l.screen == r.screen && l.account == r.account && l.state == r.state && l.generation == r.generation
+        l.screen == r.screen && l.account == r.account && l.state == r.state && l.generation == r.generation && l.epoch == r.epoch
             && l.snapshot?.response == r.snapshot?.response && l.snapshot?.savedAt == r.snapshot?.savedAt
     }
 
