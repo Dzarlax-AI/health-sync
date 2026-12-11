@@ -27,6 +27,49 @@ enum DashboardScreenRequest {
     }
 }
 
+/// The insights snapshot selects Today's layout. Wait for its first answer
+/// before starting either the verdict screen request or the native core load.
+enum TodayScreenLayout {
+    case pending, native, verdict
+
+    init(usesVerdict: Bool?, unavailable: Bool) {
+        switch usesVerdict {
+        case true: self = .verdict
+        case false: self = .native
+        case nil: self = unavailable ? .native : .pending
+        }
+    }
+
+    static func makeModel(makeHost: ServerScreenContainerModel.HostFactory? = nil) -> ServerScreenContainerModel {
+        ServerScreenContainerModel(key: "today", makeHost: makeHost)
+    }
+
+    func serverModel(_ model: ServerScreenContainerModel) -> ServerScreenContainerModel? {
+        self == .verdict ? model : nil
+    }
+
+    static func headerDate(showingServer: Bool, screen: String?, briefing: String?, insights: String?) -> String? {
+        showingServer ? screen : (briefing ?? insights)
+    }
+
+    func refresh(_ model: ServerScreenContainerModel, gate: @MainActor () -> LegacyLoadGate,
+                 insights: @MainActor () async -> Void, native: @MainActor () async -> Void) async {
+        let previous = gate()
+        async let insightRefresh: Void = insights()
+        await serverModel(model)?.refresh()
+        if gate().shouldRefresh(from: previous), !Task.isCancelled { await native() }
+        await insightRefresh
+    }
+
+    func nativeGate(previous: LegacyLoadGate, model: ServerScreenContainerModel) -> LegacyLoadGate {
+        switch self {
+        case .pending: .waiting
+        case .native: .initial
+        case .verdict: previous.updated(showing: model.isShowingServerScreen, state: model.host.state)
+        }
+    }
+}
+
 /// Keep the current native task during a refresh. A cold start waits for the
 /// first host decision; a purge of displayed content immediately restores native.
 enum LegacyLoadGate: Equatable {
