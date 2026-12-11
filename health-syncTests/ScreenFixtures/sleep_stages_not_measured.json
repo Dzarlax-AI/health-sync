@@ -1,0 +1,130 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сон",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
+  "hero": {
+    "id": "sleep.hero",
+    "type": "ring",
+    "as_of": "2026-12-11",
+    "action": {
+      "kind": "open_explanation",
+      "key": "sleep_duration",
+      "date": "2026-12-11",
+      "label": "Почему так"
+    },
+    "ring": {
+      "value_text": "7 ч 30 мин",
+      "caption": "на 10 мин меньше обычного",
+      "fraction": 0.98,
+      "tone": "neutral",
+      "accessibility_label": "Сон 7 ч 30 мин, на 10 мин меньше обычного"
+    }
+  },
+  "blocks": [
+    {
+      "id": "sleep.cards",
+      "type": "value_cards",
+      "as_of": "2026-12-11",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Эффективность сна",
+            "value_text": "91%",
+            "icon": "gauge"
+          },
+          {
+            "title": "Бодрствование",
+            "value_text": "24 мин",
+            "icon": "wake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sleep.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "sleep"
+      }
+    },
+    {
+      "id": "sleep.structure",
+      "type": "breakdown",
+      "title": "Структура сна",
+      "as_of": "2026-12-11",
+      "breakdown": {
+        "segments": [
+          {
+            "stage": "unspecified",
+            "label": "Без фазы",
+            "value": 450,
+            "value_text": "7 ч 30 мин"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование",
+            "value": 24,
+            "value_text": "24 мин"
+          }
+        ],
+        "note": "Стадии не измерялись: источник записывает только сон без фазы."
+      }
+    },
+    {
+      "id": "sleep.stages_chart",
+      "type": "chart_stacked",
+      "title": "Стадии по ночам",
+      "chart_stacked": {
+        "unit": "hours",
+        "series": [
+          {
+            "stage": "unspecified",
+            "label": "Без фазы"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-10",
+            "values": {
+              "unspecified": 7.2
+            },
+            "text": "7 ч 12 мин"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "awake": 0.4,
+              "unspecified": 7.5
+            },
+            "text": "7 ч 30 мин"
+          }
+        ],
+        "accessibility_label": "Ночь 11 декабря: 7 ч 30 мин"
+      }
+    },
+    {
+      "id": "sleep.source",
+      "type": "list",
+      "title": "Источник",
+      "as_of": "2026-12-11",
+      "list": {
+        "rows": [
+          {
+            "title": "RingConn",
+            "icon": "ring"
+          }
+        ]
+      }
+    }
+  ]
+}
