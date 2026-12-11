@@ -310,4 +310,60 @@ nonisolated struct ScreenModelsV2Tests {
         comps.queryItems = ServerClient.screenQuery(params: ["x": "a b&c"], lang: "ru")
         #expect(comps.percentEncodedQuery == "lang=ru&catalog=2&x=a%20b%26c")
     }
+
+    // MARK: Lenient optional fields
+
+    @Test func aBadOptionalFieldNeverDropsItsElement() throws {
+        let r = try response(blocks: #"""
+        [{"id":"v","type":"value_cards","value_cards":{"items":[
+           {"title":"A","value_text":"1","tone":5,"trend":["up"],"navigation":"x","action":7}]}},
+         {"id":"l","type":"list","list":{"rows":[{"title":"R","tone":false,"navigation":3}]}},
+         {"id":"c","type":"chart_line","chart_line":{"unit":"bpm","area":"yes","compact":1,"stacked":"no","axis":4,"band":"b",
+           "caption":9,"series":[{"id":"a","label":"A","color_token":7}],
+           "points":[{"date":"2026-12-10","text":3,"values":{"a":1}}]}},
+         {"id":"s","type":"stat","stat":{"value_text":"1","label":"L","caption":2,"badge":"x","as_of":4}},
+         {"id":"k","type":"callout","callout":{"title":"T","body":1,"tone":2,"note":3,"badge":{"text":5},"lines":"x"}},
+         {"id":"g","type":"tile_grid","tile_grid":{"tiles":[{"id":"t","title":"T","value_text":"1","icon":1,"tone":2,
+           "state_text":3,"range":"r","range_text":4,"note":5,"as_of":6,"navigation":7,"action":8}]}},
+         {"id":"r","type":"ring_row","ring_row":{"items":[{"id":"a","title":"A","value_text":"1","fraction":"x","tone":1,"caption":2}]}}]
+        """#)
+        #expect(r.renderableBlocks.count == 7)
+        guard case .valueCards(let cards) = r.blocks[0] else { Issue.record("card dropped"); return }
+        #expect(cards.items.count == 1 && cards.items[0].tone == nil && cards.items[0].trend == nil && cards.items[0].navigation == nil)
+        guard case .chartLine(let chart) = r.blocks[2] else { Issue.record("chart dropped"); return }
+        #expect(!chart.area && !chart.compact && chart.axis == nil && chart.band == nil && chart.caption == nil)
+        #expect(chart.series[0].colorToken == nil && chart.points[0].values == ["a": 1] && chart.points[0].text == nil)
+        guard case .tileGrid(let grid) = r.blocks[5] else { Issue.record("tiles dropped"); return }
+        #expect(grid.tiles.count == 1 && grid.tiles[0].icon == nil && grid.tiles[0].range == nil && grid.tiles[0].navigation == nil)
+        guard case .ringRow(let ring) = r.blocks[6] else { Issue.record("rings dropped"); return }
+        #expect(ring.items[0].fraction == nil && ring.items[0].tone == .neutral)
+    }
+
+    @Test func collectionsKeepValidSiblingsInWireOrder() throws {
+        let r = try response(blocks: #"""
+        [{"id":"c","type":"chart_bar","chart_bar":{"unit":"kcal",
+           "series":[{"id":"a","label":"A"},5,{"id":"b","label":"B"}],
+           "points":[{"date":"2026-12-10","values":{"a":1,"b":"x","c":null}},"junk",{"date":"2026-12-11","values":{"b":2}}]}},
+         {"id":"t","type":"text","text":{"paragraphs":["one",2,"  ","three"]}},
+         {"id":"k","type":"callout","callout":{"title":"T","lines":["l1",null,"l2",3]}}]
+        """#)
+        guard case .chartBar(let chart) = r.blocks[0], case .text(let text) = r.blocks[1], case .callout(let callout) = r.blocks[2] else {
+            Issue.record("blocks dropped"); return
+        }
+        #expect(chart.series.map(\.id) == ["a", "b"])
+        #expect(chart.points.map(\.date) == ["2026-12-10", "2026-12-11"])
+        #expect(chart.points[0].values == ["a": 1] && chart.points[1].values == ["b": 2])
+        #expect(text.paragraphs == ["one", "three"])
+        #expect(callout.lines == ["l1", "l2"])
+    }
+
+    @Test func navigationParamsOfTheWrongTypeDropOnlyTheNavigation() throws {
+        let r = try response(blocks: #"""
+        [{"id":"c","type":"callout","callout":{"title":"T","navigation":{"kind":"open_screen","label":"L","screen":"trends","params":{"days":7}}}}]
+        """#)
+        guard case .callout(let c) = r.blocks[0] else { Issue.record("callout dropped"); return }
+        #expect(c.navigation == nil)
+        let echoed = try response(blocks: "[]", extra: #","params":{"days":"7","bad":3}"#)
+        #expect(echoed.params == ["days": "7"])
+    }
 }

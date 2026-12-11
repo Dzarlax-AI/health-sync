@@ -198,8 +198,7 @@ struct ServerScreenHostTests {
         await b.refresh()
         #expect(b.state == .legacy && !b.isShowingServerScreen)
         #expect(files(dir, acct).isEmpty)
-        // The other host notices at its next look and drops its in-memory copy too.
-        a.start()
+        // The other host drops its in-memory copy at once, without start() or refresh().
         #expect(a.renderable == nil)
     }
 
@@ -298,5 +297,131 @@ struct ServerScreenHostTests {
         let h = host(cache, box, key: "trends", params: ["days": "30", "empty": ""])
         await h.refresh()
         #expect(h.params == ["days": "30"] && box.fetches == [["days": "30"]])
+    }
+
+    // MARK: Review fixes
+
+    @Test func aPurgeClearsEveryLiveHostImmediately() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        box.next = { p in try self.payload(try self.v2Data(days: p["days"]), account: self.acct, params: p) }
+        let a = host(cache, box, params: ["days": "7"]), b = host(cache, box, params: ["days": "30"])
+        let today = host(cache, box, key: "today")
+        await a.refresh(); await b.refresh()
+        #expect(a.renderable != nil && b.renderable != nil)
+        // 404 of another params variant switches the screen off for every variant.
+        box.next = { _ in throw ServerError.http(404, nil) }
+        await b.refresh()
+        #expect(a.renderable == nil && b.renderable == nil)
+        // 403 clears every screen of the account.
+        box.next = { p in try self.payload(try self.v2Data(days: p["days"]), account: self.acct, params: p) }
+        await a.refresh()
+        box.next = { _ in throw ServerError.http(403, nil) }
+        await today.refresh()
+        #expect(a.renderable == nil && today.state == .accessDenied)
+    }
+
+    @Test func aFailureAfterAnAccountSwitchShowsNothingOfTheOldAccount() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        box.next = { p in try self.payload(try self.v2Data(days: nil), account: self.acct, params: p) }
+        let h = host(cache, box)
+        await h.refresh()
+        #expect(h.renderable != nil && files(dir, acct).count == 1)
+        // The credentials switch to B while the request is out; it then fails on the transport.
+        box.next = { _ in box.account = self.other; throw URLError(.notConnectedToInternet) }
+        await h.refresh()
+        #expect(h.renderable == nil && h.machine.account == other)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent(acct).path))
+        // A success of the old account arriving after the switch is discarded too.
+        let h2 = host(cache, box, params: ["days": "7"])
+        box.account = acct
+        await h2.refresh() // A again, with a failing fetch: nothing stored
+        box.next = { p in box.account = self.other; return try self.payload(try self.v2Data(days: nil), account: self.acct, params: p) }
+        await h2.refresh()
+        #expect(h2.renderable == nil && files(dir, acct).isEmpty)
+    }
+
+    @Test func anOlderResponseOfTheSameIdentityNeverReplacesANewerOne() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = Box(); first.account = acct
+        let second = Box(); second.account = acct
+        let older = try payload(try v2Data(days: nil, refresh: 60), account: acct)
+        let newer = try payload(try v2Data(days: nil, refresh: 90), account: acct)
+        first.next = { _ in
+            first.inFlight = true
+            await withCheckedContinuation { first.continuation = $0 }
+            return older
+        }
+        second.next = { _ in newer }
+        let x = host(cache, first), y = host(cache, second)
+        let running = Task { await x.refresh() }
+        await waitInFlight(first)
+        await y.refresh() // the second request finishes first
+        #expect(y.content?.refreshAfterSeconds == 90)
+        first.continuation?.resume()
+        await running.value
+        // Disk and both displays keep the newer answer.
+        #expect(cache.load(account: acct, screen: "sleep", params: [:])?.response.refreshAfterSeconds == 90)
+        #expect(y.content?.refreshAfterSeconds == 90 && x.content?.refreshAfterSeconds == 90)
+        #expect(files(dir, acct).count == 1)
+    }
+
+    @Test func aPurgeSurvivesFailedFileDeletion() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let data = try ScreenFixture.data("sleep_full")
+        let stuck = ScreenCache(baseURL: dir, removeFile: { _ in throw CocoaError(.fileWriteNoPermission) })
+        stuck.store(data: data, account: acct, screen: "sleep", params: ["days": "7"], savedAt: t0)
+        stuck.store(data: data, account: acct, screen: "sleep", savedAt: t0)
+        stuck.store(data: data, account: other, screen: "sleep", savedAt: t0)
+        stuck.remove(account: acct, screen: "sleep") // the disable could not delete anything
+        #expect(files(dir, acct).count == 2)
+        // A fresh process, with working file operations, still shows nothing and cleans up lazily.
+        let reopened = ScreenCache(baseURL: dir)
+        #expect(reopened.load(account: acct, screen: "sleep") == nil)
+        #expect(reopened.load(account: acct, screen: "sleep", params: ["days": "7"]) == nil)
+        #expect(files(dir, acct).isEmpty)
+        #expect(reopened.load(account: other, screen: "sleep") != nil)
+        // A copy stored after the purge is valid again.
+        #expect(reopened.store(data: data, account: acct, screen: "sleep", savedAt: t0 + 5))
+        #expect(ScreenCache(baseURL: dir).load(account: acct, screen: "sleep")?.savedAt == t0 + 5)
+
+        // Same for a whole-account purge, seen by a host that opens offline.
+        let stuck2 = ScreenCache(baseURL: dir, removeFile: { _ in throw CocoaError(.fileWriteNoPermission) })
+        stuck2.removeAll(account: acct)
+        #expect(!files(dir, acct).isEmpty)
+        let box = Box(); box.account = acct
+        let offline = host(ScreenCache(baseURL: dir), box)
+        offline.start()
+        #expect(offline.renderable == nil)
+    }
+
+    @Test func anUnreadableFileSurvivesEviction() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        final class Unreadable { var name: String? }
+        let hidden = Unreadable()
+        let cache = ScreenCache(baseURL: dir, readFile: { url in
+            if url.lastPathComponent == hidden.name { throw CocoaError(.fileReadNoPermission) }
+            return try Data(contentsOf: url)
+        })
+        let data = try ScreenFixture.data("sleep_full")
+        cache.store(data: data, account: acct, screen: "sleep", params: ["n": "0"], savedAt: t0)
+        hidden.name = files(dir, acct).first?.lastPathComponent
+        for i in 1..<22 { cache.store(data: data, account: acct, screen: "sleep", params: ["n": String(i)], savedAt: t0 + Double(i)) }
+        // The oldest file could not be read: it stays, and is not counted. The readable ones are trimmed to 20.
+        #expect(files(dir, acct).contains { $0.lastPathComponent == hidden.name })
+        #expect(files(dir, acct).count == ScreenCache.maxSnapshotsPerAccount + 1)
+        #expect(cache.load(account: acct, screen: "sleep", params: ["n": "1"]) == nil)
+        #expect(cache.load(account: acct, screen: "sleep", params: ["n": "21"]) != nil)
+        // A file that was read and is corrupt is removed by eviction.
+        let corrupt = files(dir, acct).first { $0.lastPathComponent != hidden.name }!
+        try Data("{broken".utf8).write(to: corrupt)
+        cache.store(data: data, account: acct, screen: "sleep", params: ["n": "22"], savedAt: t0 + 22)
+        #expect(!FileManager.default.fileExists(atPath: corrupt.path))
     }
 }

@@ -25,8 +25,6 @@ final class ServerScreenHost {
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let sleeper: @MainActor (TimeInterval) async throws -> Void
-    /// Generations this host last agreed with the cache on.
-    @ObservationIgnored private var seen: ScreenGenerationToken?
 
     init(key: String,
          params: [String: String] = [:],
@@ -45,6 +43,10 @@ final class ServerScreenHost {
         self.defaults = defaults
         self.sleeper = sleeper
         self.machine = ScreenLoadMachine(screen: key, account: accountKey())
+        // A purge by any host clears this host's in-memory copy at once.
+        cache.observePurges(owner: self) { [weak self] account, screen in
+            self?.purged(account: account, screen: screen)
+        }
     }
 
     var state: ScreenLoadState { machine.state }
@@ -83,7 +85,6 @@ final class ServerScreenHost {
             apply(.accountChanged(to: current))
         }
         guard let account = machine.account else { return }
-        syncGenerations()
         let token = machine.snapshotToken()
         guard let stored = cache.load(account: account, screen: key, params: params), let tokenAccount = token.account else { return }
         apply(.snapshotLoaded(account: tokenAccount, generation: token.generation,
@@ -112,25 +113,28 @@ final class ServerScreenHost {
             apply(.accountChanged(to: current))
         }
         guard let account = machine.account else { return }
-        syncGenerations()
         let token = cache.generationToken(account: account, screen: key)
+        let sequence = cache.beginRequest(account: account, screen: key, params: params)
         let generation = machine.beginRequest()
-        let resultAccount: String
         let result: ScreenFetchResult
         do {
-            let payload = try await fetch(params)
-            resultAccount = payload.account
-            result = .response(payload)
+            result = .response(try await fetch(params))
         } catch ServerError.configurationChanged {
             apply(.accountChanged(to: accountKey()))
             return
         } catch ServerError.http(let code, _) {
-            resultAccount = machine.account ?? ""
             result = .httpError(code)
         } catch {
             if Task.isCancelled { return }
-            resultAccount = machine.account ?? ""
             result = .networkError
+        }
+        // Whatever the outcome, it belongs to the account the request was sent
+        // for. If the live account moved on meanwhile, purge the old account
+        // and show nothing of it.
+        let live = accountKey()
+        if live != account {
+            apply(.accountChanged(to: live))
+            return
         }
         // A purge by any host (this account lost access, this screen disabled)
         // while the request was out makes its answer older than the cache: discard it.
@@ -138,23 +142,35 @@ final class ServerScreenHost {
             if retryIfStale, !Task.isCancelled { await refresh(retryIfStale: false) }
             return
         }
-        apply(.finished(generation: generation, account: resultAccount, result: result, now: now()))
-    }
-
-    /// Reduce, perform the effects, and record the generations they produced as seen.
-    private func apply(_ event: ScreenLoadEvent) {
-        cache.apply(event, to: &machine)
-        if let account = machine.account { seen = cache.generationToken(account: account, screen: key) } else { seen = nil }
-    }
-
-    /// Another host purged since this one last looked: drop the in-memory content too.
-    private func syncGenerations() {
-        guard let account = machine.account else { seen = nil; return }
-        let token = cache.generationToken(account: account, screen: key)
-        if let seen, seen.account == account, seen != token {
-            machine.reduce(.invalidated)
+        // An older request of this identity must not replace what a newer one already delivered.
+        if case .response(let payload) = result, payload.response.enabled,
+           !cache.acceptSuccess(sequence: sequence, account: account, screen: key, params: params) {
+            adoptStoredSnapshot()
+            return
         }
-        seen = token
+        apply(.finished(generation: generation, account: account, result: result, now: now()))
+    }
+
+    /// Shows the newest stored copy of this identity (written by a newer request) instead of an older answer.
+    private func adoptStoredSnapshot() {
+        guard let account = machine.account else { return }
+        let token = machine.snapshotToken()
+        guard let stored = cache.load(account: account, screen: key, params: params), let tokenAccount = token.account else { return }
+        apply(.snapshotLoaded(account: tokenAccount, generation: token.generation, response: stored.response, savedAt: stored.savedAt))
+    }
+
+    /// Reduce and perform the effects. The machine is reduced on a copy: effects notify every
+    /// host (this one included) and a handler must not touch `machine` during the mutation.
+    private func apply(_ event: ScreenLoadEvent) {
+        var copy = machine
+        cache.apply(event, to: &copy)
+        machine = copy
+    }
+
+    /// Another host (or this one) purged: drop the in-memory copy of what was purged.
+    private func purged(account: String, screen: String?) {
+        guard account == machine.account, screen == nil || screen == key else { return }
+        machine.reduce(.invalidated)
     }
 }
 
