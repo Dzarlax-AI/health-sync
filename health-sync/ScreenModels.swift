@@ -84,13 +84,13 @@ nonisolated struct ScreenAction: Sendable, Equatable {
 // MARK: - Navigation (catalog v2)
 
 /// A normal range in chart units.
-nonisolated struct ScreenBand: Sendable, Equatable {
+nonisolated struct ScreenBand: Sendable, Equatable, Hashable {
     let low: Double
     let high: Double
 }
 
 /// The context a metric detail shows in monitor mode.
-nonisolated struct ScreenMonitor: Sendable, Equatable {
+nonisolated struct ScreenMonitor: Sendable, Equatable, Hashable {
     let key: String
     let title: String?
     let valueText: String?

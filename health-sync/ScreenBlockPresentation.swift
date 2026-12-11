@@ -57,10 +57,10 @@ enum ScreenBlockPresentation {
         case .waveform: return "waveform.path.ecg"
         case .drop: return "drop.fill"
         case .bed: return "bed.double.fill"
-        case .safety: return "checkmark.shield.fill"
-        case .trendUp: return "chart.line.uptrend.xyaxis"
+        case .safety: return "cross.case" // TodayFindingLink
+        case .trendUp: return "chart.line.uptrend.xyaxis" // TodayFindingLink
         case .calendar: return "calendar"
-        case .stack: return "square.stack.fill"
+        case .stack: return "square.stack.3d.up" // TodayFindingLink
         }
     }
 
@@ -152,5 +152,268 @@ enum ScreenBlockPresentation {
     static func uniqueSeries(_ block: ScreenChartStackedBlock) -> [ScreenChartSeries] {
         var seen = Set<String>()
         return block.series.filter { seen.insert($0.stage).inserted }
+    }
+}
+
+// MARK: - Catalog v2
+
+extension ScreenBlockPresentation {
+    // MARK: Colors and tones
+
+    /// Neutral series colors, used when a token is unknown or missing: the
+    /// first series takes the accent, the following ones stay quiet and apart.
+    static func neutralSeriesColor(index: Int) -> Color {
+        switch index {
+        case 0: .dsHorizonAccent
+        case 1: .dsHorizonTextSecondary
+        default: .dsHorizonBorder
+        }
+    }
+
+    /// A design-system token key to its color. Hex values never come from the
+    /// server; an unknown token is neutral.
+    static func chartColor(token: String?, index: Int = 0) -> Color {
+        guard let token, let known = DashboardChartColor.Token(rawValue: token.lowercased()) else {
+            return neutralSeriesColor(index: index)
+        }
+        return DashboardChartColor.color(for: known)
+    }
+
+    /// Readable text color for a tone (value, state and badge text).
+    static func toneTextColor(_ tone: ScreenTone) -> Color {
+        switch tone {
+        case .positive: .dsGoodText
+        case .negative: .dsDangerText
+        case .warning: .dsWarnText
+        case .info: .dsCardio
+        case .neutral: .dsHorizonTextSecondary
+        }
+    }
+
+    /// Tone of a monitor tile. A deviation is amber (never red) or green,
+    /// everything else is neutral: the same rule as `TodayMonitorTile.tone`.
+    static func tileTone(_ tone: ScreenTone?) -> TodayMonitorTone {
+        switch tone {
+        case .positive: .favorable
+        case .warning, .negative: .adverse
+        case .info, .neutral, nil: .neutral
+        }
+    }
+
+    /// The ring gradient of a ring item: by the ids the native hero uses.
+    static func ringAppearance(id: String) -> DomainAppearance {
+        switch id {
+        case "energy": .energy
+        case "sleep": .sleep
+        case "cardio": .cardio
+        case "activity": .activity
+        default: .recovery // recovery, readiness and anything new
+        }
+    }
+
+    /// Caption color under a ring: plain for neutral, tone text otherwise.
+    static func ringCaptionColor(_ tone: ScreenTone) -> Color {
+        tone == .neutral ? .dsHorizonTextSecondary : toneTextColor(tone)
+    }
+
+    /// Value text color of a card or row; nil keeps the default text color.
+    static func valueColor(_ tone: ScreenTone?) -> Color? {
+        guard let tone, tone != .neutral else { return nil }
+        return toneTextColor(tone)
+    }
+
+    // MARK: Icons and trends
+
+    /// Arrow of a KPI card trend, as in the section detail; flat has none.
+    static func trendSymbol(_ trend: ScreenTrend?) -> String? {
+        switch trend {
+        case .up: "arrow.up.right"
+        case .down: "arrow.down.right"
+        case .flat, nil: nil
+        }
+    }
+
+    /// A trend arrow replaces the card icon (as `SectionDetailView.kpiBlock`);
+    /// without a direction the icon stays.
+    static func cardSymbol(icon: ScreenIcon?, trend: ScreenTrend?) -> String? {
+        trendSymbol(trend) ?? symbol(icon)
+    }
+
+    // MARK: Tile geometry
+
+    /// Position on a 0...1 track of the personal range and the value. The
+    /// range is the middle half of the track; a value far outside pins to an
+    /// end. The same rule as `TodayMonitorTile.rangePosition`.
+    nonisolated static func rangeBar(low: Double, high: Double, value: Double) -> (low: Double, high: Double, dot: Double)? {
+        guard value.isFinite, low.isFinite, high.isFinite, high >= low else { return nil }
+        let span = max(high - low, max(abs(high), 1) * 0.02)
+        let start = low - span / 2, end = high + span / 2
+        let position = { (v: Double) in min(1, max(0, (v - start) / (end - start))) }
+        return (position(low), position(high), position(value))
+    }
+
+    nonisolated static func rangeBar(_ range: ScreenTileRange?) -> (low: Double, high: Double, dot: Double)? {
+        guard let range else { return nil }
+        return rangeBar(low: range.low, high: range.high, value: range.value)
+    }
+
+    /// "Range · note", as the native tile joins them.
+    static func tileNote(_ tile: ScreenTile) -> String? {
+        let parts = [tile.rangeText, tile.note].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// VoiceOver text of a tile: the strings the server sent, in reading order.
+    static func tileAccessibilityText(_ tile: ScreenTile) -> String {
+        [tile.title, tile.valueText, tile.stateText, tile.rangeText, tile.note]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// VoiceOver value of a ring item.
+    static func ringAccessibilityValue(_ item: ScreenRingItem) -> String {
+        [item.valueText, item.caption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    // MARK: Axis labels
+
+    /// The locale of client-formatted axis dates and numbers: the screen's
+    /// own language (`ru`, `en`, `sr`), else the app locale. Serbian is Latin,
+    /// as the app's catalog.
+    static func axisLocale(lang: String?) -> Locale {
+        guard let lang, !lang.isEmpty, Locale.LanguageCode(lang).isISOLanguage else { return DisplayFormat.locale }
+        return DisplayFormat.formattingLocale(for: Locale(identifier: lang))
+    }
+
+    /// Axis label for a value in the chart unit (client chrome only). An
+    /// unknown unit is a plain number.
+    static func axisLabel(_ value: Double, unit: ScreenUnit, locale: Locale = DisplayFormat.locale) -> String {
+        guard value.isFinite else { return "" }
+        func fixed(_ digits: Int) -> String {
+            value.formatted(.number.precision(.fractionLength(0...digits)).locale(locale))
+        }
+        switch unit {
+        case .hours, .km: return fixed(1)
+        case .percent: return fixed(0) + "%"
+        case .celsius: return fixed(1) + "°"
+        case .minutes, .score, .bpm, .ms, .count, .kcal, .steps: return fixed(0)
+        case .number, .unknown: return DisplayFormat.number(value, locale: locale)
+        }
+    }
+
+    // MARK: Value charts (line and bar)
+
+    struct ValueMark: Equatable, Identifiable {
+        let series: String
+        let date: Date
+        let value: Double
+        /// Index of the unbroken run of this series the mark belongs to.
+        /// A missing value ends a run: the line never bridges a gap.
+        let run: Int
+        var id: String { "\(series)|\(date.timeIntervalSince1970)" }
+        var segment: String { "\(series)#\(run)" }
+    }
+
+    /// Series with unique ids, in order (a repeated id is dropped).
+    static func uniqueSeries(_ block: ScreenValueChartBlock) -> [ScreenValueSeries] {
+        var seen = Set<String>()
+        return block.series.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Series color: its token, else a neutral by position.
+    static func seriesColor(_ series: [ScreenValueSeries], at index: Int) -> Color {
+        chartColor(token: series[index].colorToken, index: index)
+    }
+
+    /// Marks in date order, series in the block's order inside one point. A
+    /// missing, non-finite or unknown-series value draws nothing (a gap,
+    /// never zero); a point with an unreadable date is skipped.
+    static func valueMarks(_ block: ScreenValueChartBlock) -> [ValueMark] {
+        let series = uniqueSeries(block)
+        let dated = block.points.compactMap { point -> (Date, ScreenValuePoint)? in
+            DisplayFormat.isoDay(point.date).map { ($0, point) }
+        }.sorted { $0.0 < $1.0 }
+        var run = Dictionary(uniqueKeysWithValues: series.map { ($0.id, 0) })
+        var open = Set<String>()
+        var marks: [ValueMark] = []
+        for (date, point) in dated {
+            for s in series {
+                if let v = point.values[s.id], v.isFinite {
+                    open.insert(s.id)
+                    marks.append(ValueMark(series: s.id, date: date, value: v, run: run[s.id] ?? 0))
+                } else if open.remove(s.id) != nil {
+                    run[s.id, default: 0] += 1
+                }
+            }
+        }
+        return marks
+    }
+
+    /// Marks that stand alone in their run (a line cannot show them, so they
+    /// get a dot).
+    static func isolatedMarks(_ marks: [ValueMark]) -> [ValueMark] {
+        var counts: [String: Int] = [:]
+        for m in marks { counts[m.segment, default: 0] += 1 }
+        return marks.filter { counts[$0.segment] == 1 }
+    }
+
+    /// The y domain to plot, or nil for the chart's own scale. The server
+    /// bounds win; an observed value outside them still widens the scale.
+    static func valueDomain(_ block: ScreenValueChartBlock, isBar: Bool) -> ClosedRange<Double>? {
+        let marks = valueMarks(block)
+        var values = marks.map(\.value)
+        if let band = block.band, band.low.isFinite, band.high.isFinite { values += [band.low, band.high] }
+        guard let lowest = values.min(), let highest = values.max() else { return nil }
+        let hintMin = block.axis?.min.flatMap { $0.isFinite ? $0 : nil }
+        let hintMax = block.axis?.max.flatMap { $0.isFinite ? $0 : nil }
+        if isBar {
+            guard hintMin != nil || hintMax != nil else { return nil }
+            var top = highest
+            if block.stacked {
+                var totals: [Date: Double] = [:]
+                for m in marks { totals[m.date, default: 0] += max(m.value, 0) }
+                top = max(totals.values.max() ?? highest, highest)
+            }
+            let lower = min(hintMin ?? min(0, lowest), lowest)
+            let upper = max(hintMax ?? top, top)
+            return lower < upper ? lower...upper : lower...(lower + 1)
+        }
+        let hint = DashboardChartScale.AxisHint(min: hintMin, max: hintMax)
+        guard var domain = DashboardChartScale.domain(for: "", values: values, isBar: false, axis: hint) else { return nil }
+        if let hintMin { domain = (lowest < hintMin ? floor(lowest) : hintMin)...domain.upperBound }
+        if let hintMax { domain = domain.lowerBound...(highest > hintMax ? ceil(highest) : hintMax) }
+        return domain.lowerBound < domain.upperBound ? domain : nil
+    }
+
+    /// VoiceOver text of a line or bar chart: the server label, else the text
+    /// of the newest point, else the caption, else the title.
+    static func valueChartAccessibilityLabel(_ block: ScreenValueChartBlock) -> String {
+        if let label = block.accessibilityLabel, !label.isEmpty { return label }
+        let latest = block.points.max { $0.date < $1.date }
+        if let text = latest?.text, !text.isEmpty { return text }
+        if let caption = block.caption, !caption.isEmpty { return caption }
+        return block.common.title ?? ""
+    }
+
+    // MARK: Text, range control
+
+    /// Paragraphs to draw: the non-empty ones, verbatim.
+    static func paragraphs(_ block: ScreenTextBlock) -> [String] {
+        block.paragraphs.filter { !$0.isEmpty }
+    }
+
+    /// Where the range control goes: right under a hero, else on top.
+    static func rangeControlIndex(_ response: ScreenResponse) -> Int {
+        response.hasRenderableHero ? 1 : 0
+    }
+
+    /// The short label of a period option ("7d"). The usual options reuse the
+    /// existing localized keys.
+    static func rangeLabel(_ days: Int) -> String {
+        switch days {
+        case 7: String(localized: "7d")
+        case 30: String(localized: "30d")
+        case 90: String(localized: "90d")
+        default: String(localized: "\(days)d", comment: "Period option, days")
+        }
     }
 }
