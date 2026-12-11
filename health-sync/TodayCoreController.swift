@@ -32,16 +32,23 @@ final class TodayCoreController {
     @ObservationIgnored private let fetchBriefing: @MainActor () async throws -> BriefingResponse
     @ObservationIgnored private let fetchHistory: @MainActor () async throws -> [ReadinessPoint]
     @ObservationIgnored private let fetchNight: @MainActor () async throws -> SleepNight?
+    @ObservationIgnored private let clock: @MainActor () -> Date
+    @ObservationIgnored private let calendar: Calendar
 
     init(fetchBriefing: @escaping @MainActor () async throws -> BriefingResponse = { try await ServerClient.shared.healthBriefing() },
          fetchHistory: @escaping @MainActor () async throws -> [ReadinessPoint] = { try await ServerClient.shared.readinessHistory(days: 30) },
-         fetchNight: @escaping @MainActor () async throws -> SleepNight? = { try await ServerClient.shared.latestSleepNight() }) {
+         fetchNight: @escaping @MainActor () async throws -> SleepNight? = { try await ServerClient.shared.latestSleepNight() },
+         clock: @escaping @MainActor () -> Date = { Date() },
+         calendar: Calendar = .current) {
         self.fetchBriefing = fetchBriefing
         self.fetchHistory = fetchHistory
         self.fetchNight = fetchNight
+        self.clock = clock
+        self.calendar = calendar
     }
 
-    /// How long an answer counts as current when Today appears again.
+    /// How long an answer counts as current when Today appears again (on the
+    /// same local day only: after midnight Today always loads again).
     static let appearMaxAge: TimeInterval = 60
 
     /// The load for Today appearing (launch, a tab switch back to Today).
@@ -52,13 +59,15 @@ final class TodayCoreController {
     /// every return to Today and aborted it whenever the user left mid-load.
     /// Here the fetch runs in its own task, so leaving Today does not cancel
     /// it; a load already running is joined, and a recent answer is kept.
-    func loadOnAppear(maxAge: TimeInterval = TodayCoreController.appearMaxAge, now: Date = Date()) async {
+    func loadOnAppear(maxAge: TimeInterval = TodayCoreController.appearMaxAge) async {
         if let appearLoad {
             LoadTrace.event("today.loadOnAppear join")
             await appearLoad.value
             return
         }
-        if briefing != nil, loadError == nil, let lastLoadedAt, now.timeIntervalSince(lastLoadedAt) < maxAge {
+        let now = clock()
+        if briefing != nil, loadError == nil, let lastLoadedAt,
+           now.timeIntervalSince(lastLoadedAt) < maxAge, calendar.isDate(lastLoadedAt, inSameDayAs: now) {
             LoadTrace.event("today.loadOnAppear fresh, skip")
             return
         }
@@ -125,7 +134,7 @@ final class TodayCoreController {
             if let night = try? await nightTask, published == sequence {
                 latestNight = night
             }
-            if published == sequence { lastLoadedAt = Date() }
+            if published == sequence { lastLoadedAt = clock() }
         } catch {
             if DashboardError.isCancellation(error) || Task.isCancelled {
                 LoadTrace.event("today.load cancel #\(sequence)")

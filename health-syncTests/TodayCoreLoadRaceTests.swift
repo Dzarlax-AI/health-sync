@@ -176,20 +176,42 @@ struct TodayCoreLoadRaceTests {
 
     @Test func returningToFreshTodayKeepsTheAnswer() async throws {
         let gate = BriefingGate()
-        let core = gate.controller()
+        let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let core = gate.controller(clock: clock)
         let first = Task { await core.loadOnAppear() }
         await gate.waitForRequests(1)
         gate.finish(0, date: "2026-12-11")
         await first.value
-        let loadedAt = try #require(core.lastLoadedAt)
 
-        await core.loadOnAppear(now: loadedAt.addingTimeInterval(TodayCoreController.appearMaxAge - 1))
+        clock.now += TodayCoreController.appearMaxAge - 1
+        await core.loadOnAppear()
         #expect(gate.requests == 1)
 
-        let stale = Task { await core.loadOnAppear(now: loadedAt.addingTimeInterval(TodayCoreController.appearMaxAge + 1)) }
+        clock.now += 2
+        let stale = Task { await core.loadOnAppear() }
         await gate.waitForRequests(2)
         gate.finish(1, date: "2026-12-12")
         await stale.value
+        #expect(core.briefing?.date == "2026-12-12")
+    }
+
+    @Test func midnightEndsFreshnessEvenWithinMaxAge() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Belgrade")!
+        let beforeMidnight = calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 23, minute: 59, second: 50))!
+        let gate = BriefingGate()
+        let clock = TestClock(beforeMidnight)
+        let core = gate.controller(clock: clock, calendar: calendar)
+        let first = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(1)
+        gate.finish(0, date: "2026-12-11")
+        await first.value
+
+        clock.now += 20   // 00:00:10, well within the max age
+        let nextDay = Task { await core.loadOnAppear() }
+        await gate.waitForRequests(2)
+        gate.finish(1, date: "2026-12-12")
+        await nextDay.value
         #expect(core.briefing?.date == "2026-12-12")
     }
 
@@ -254,6 +276,12 @@ struct TodayCoreLoadRaceTests {
     }
 }
 
+@MainActor
+private final class TestClock {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}
+
 /// Holds each briefing request until the test answers it. A cancelled
 /// request throws `CancellationError`, as URLSession does.
 @MainActor
@@ -263,10 +291,13 @@ private final class BriefingGate {
     private(set) var requests = 0
     private var registered = 0
 
-    func controller() -> TodayCoreController {
-        TodayCoreController(fetchBriefing: { [self] in try await self.request() },
+    func controller(clock: TestClock? = nil, calendar: Calendar = .current) -> TodayCoreController {
+        let clock = clock ?? TestClock(Date())
+        return TodayCoreController(fetchBriefing: { [self] in try await self.request() },
                             fetchHistory: { [] },
-                            fetchNight: { nil })
+                            fetchNight: { nil },
+                            clock: { clock.now },
+                            calendar: calendar)
     }
 
     private func request() async throws -> BriefingResponse {
