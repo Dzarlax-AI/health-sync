@@ -629,8 +629,9 @@ nonisolated enum ScreenWire {
         init(_ decoder: Decoder) throws { c = try decoder.container(keyedBy: AnyKey.self) }
 
         func value<T: Decodable>(_ key: String, _ type: T.Type = T.self) -> T? {
+            // decodeIfPresent: an explicit null is the same as absent.
             guard let k = AnyKey(stringValue: key) else { return nil }
-            return try? c.decode(T.self, forKey: k)
+            return (try? c.decodeIfPresent(T.self, forKey: k)) ?? nil
         }
         func has(_ key: String) -> Bool {
             guard let k = AnyKey(stringValue: key), c.contains(k) else { return false }
@@ -663,10 +664,21 @@ nonisolated enum ScreenWire {
     private static func icon(_ raw: String?) -> ScreenIcon? { raw.flatMap(ScreenIcon.init(rawValue:)) }
 
     // Raw payloads: every field optional, validated in `convert`.
-    private struct RawAction: Decodable { let kind, key, date, label: String? }
+    private struct RawAction: Decodable {
+        let kind, key, date, label: String?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            kind = f.string("kind"); key = f.string("key"); date = f.string("date"); label = f.string("label")
+        }
+    }
     private struct RawRing: Decodable {
         let value_text, caption, tone, accessibility_label: String?
         let fraction: Double?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            value_text = f.string("value_text"); caption = f.string("caption"); tone = f.string("tone")
+            accessibility_label = f.string("accessibility_label"); fraction = f.double("fraction")
+        }
     }
     private struct RawCard: Decodable {
         let title, value_text, icon, subtitle, as_of, state, tone, trend: String?
@@ -680,24 +692,51 @@ nonisolated enum ScreenWire {
             navigation = f.value("navigation"); action = f.value("action")
         }
     }
-    private struct RawCards: Decodable { let items: [Lossy<RawCard>]? }
+    private struct RawCards: Decodable {
+        let items: [Lossy<RawCard>]?
+        init(from decoder: Decoder) throws { items = try Fields(decoder).list("items", RawCard.self) }
+    }
     private struct RawSegment: Decodable {
         let stage, label, value_text: String?
         let value: Double?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            stage = f.string("stage"); label = f.string("label"); value_text = f.string("value_text"); value = f.double("value")
+        }
     }
     private struct RawBreakdown: Decodable {
         let segments: [Lossy<RawSegment>]?
         let note: String?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            segments = f.list("segments", RawSegment.self); note = f.string("note")
+        }
     }
-    private struct RawSeries: Decodable { let stage, label: String? }
+    private struct RawSeries: Decodable {
+        let stage, label: String?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            stage = f.string("stage"); label = f.string("label")
+        }
+    }
     private struct RawPoint: Decodable {
         let date, text: String?
+        /// A stage value that is not a number is left out; the point keeps the valid stages.
         let values: [String: Double]?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            date = f.string("date"); text = f.string("text"); values = f.numbers("values")
+        }
     }
     private struct RawChart: Decodable {
         let unit, caption, accessibility_label: String?
         let series: [Lossy<RawSeries>]?
         let points: [Lossy<RawPoint>]?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            unit = f.string("unit"); caption = f.string("caption"); accessibility_label = f.string("accessibility_label")
+            series = f.list("series", RawSeries.self); points = f.list("points", RawPoint.self)
+        }
     }
     private struct RawRow: Decodable {
         let title, value_text, subtitle, icon, as_of, tone: String?
@@ -710,8 +749,14 @@ nonisolated enum ScreenWire {
             navigation = f.value("navigation"); action = f.value("action")
         }
     }
-    private struct RawList: Decodable { let rows: [Lossy<RawRow>]? }
-    private struct RawSlot: Decodable { let slot: String? }
+    private struct RawList: Decodable {
+        let rows: [Lossy<RawRow>]?
+        init(from decoder: Decoder) throws { rows = try Fields(decoder).list("rows", RawRow.self) }
+    }
+    private struct RawSlot: Decodable {
+        let slot: String?
+        init(from decoder: Decoder) throws { slot = try Fields(decoder).string("slot") }
+    }
 
     // Catalog v2 raw payloads.
     private struct RawBand: Decodable {
@@ -991,6 +1036,18 @@ nonisolated enum ScreenWire {
         let stat: Lossy<RawStat>?
         let callout: Lossy<RawCallout>?
         let tile_grid: Lossy<RawTileGrid>?
+
+        /// Every common field is read on its own: a mistyped optional is nil and the block stays.
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            id = f.string("id"); type = f.string("type"); title = f.string("title"); as_of = f.string("as_of")
+            state = f.string("state")
+            action = f.value("action"); navigation = f.value("navigation")
+            ring = f.value("ring"); value_cards = f.value("value_cards"); breakdown = f.value("breakdown")
+            chart_stacked = f.value("chart_stacked"); list = f.value("list"); insight_slot = f.value("insight_slot")
+            ring_row = f.value("ring_row"); chart_line = f.value("chart_line"); chart_bar = f.value("chart_bar")
+            text = f.value("text"); stat = f.value("stat"); callout = f.value("callout"); tile_grid = f.value("tile_grid")
+        }
 
         func convert() -> ScreenBlock {
             let id = self.id ?? ""

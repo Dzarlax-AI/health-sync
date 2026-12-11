@@ -240,12 +240,20 @@ final class ScreenCache {
     private let fileManager = FileManager.default
     private let readFile: (URL) throws -> Data
     private let removeFile: (URL) throws -> Void
+    private let writeFile: (Data, URL) throws -> Void
 
     private struct Invalidations: Codable {
         var accounts: [String: Int] = [:]
         var screens: [String: Int] = [:]
+        /// Every epoch is at least this. A ledger that had to be rebuilt starts with a floor above
+        /// any epoch a stored snapshot can carry, which logically purges them all.
+        var floor: Int?
     }
     private var invalidations = Invalidations()
+    /// The in-memory ledger has changes that are not on disk. While true the cache is blocked:
+    /// `load` finds nothing and `store` does nothing, and every operation retries the write.
+    private var ledgerDirty = false
+    var isBlocked: Bool { ledgerDirty }
 
     private struct Observer {
         weak var owner: AnyObject?
@@ -253,13 +261,17 @@ final class ScreenCache {
     }
     private var observers: [Observer] = []
 
-    /// Newest request sequence issued / newest success accepted, per (account, identity).
+    /// Request sequence issued per (account, screen); newest success accepted per (account, effective identity).
     private var issued: [String: Int] = [:]
     private var accepted: [String: Int] = [:]
 
     init(baseURL: URL? = nil,
          readFile: @escaping (URL) throws -> Data = { try Data(contentsOf: $0) },
-         removeFile: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
+         removeFile: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+         writeFile: @escaping (Data, URL) throws -> Void = { data, url in
+             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+             try data.write(to: url, options: .atomic)
+         }) {
         if let baseURL {
             self.baseURL = baseURL
         } else {
@@ -269,10 +281,19 @@ final class ScreenCache {
         }
         self.readFile = readFile
         self.removeFile = removeFile
-        if let data = try? readFile(self.baseURL.appendingPathComponent("invalidations.json")),
-           let stored = try? JSONDecoder().decode(Invalidations.self, from: data) {
-            invalidations = stored
+        self.writeFile = writeFile
+        let ledger = self.baseURL.appendingPathComponent("invalidations.json")
+        if FileManager.default.fileExists(atPath: ledger.path) {
+            if let data = try? readFile(ledger), let stored = try? JSONDecoder().decode(Invalidations.self, from: data) {
+                invalidations = stored
+            } else {
+                // Unreadable or corrupt: fail closed. Rebuild the ledger above every epoch a snapshot can carry.
+                invalidations = Invalidations(floor: max(Int(Date().timeIntervalSince1970), 1))
+                ledgerDirty = true
+                persistInvalidations()
+            }
         }
+        // No ledger at all is a clean start: every epoch is 0.
     }
 
     /// SHA-256 hex of the account fingerprint: the directory name.
@@ -296,10 +317,17 @@ final class ScreenCache {
 
     private func screenKey(_ account: String, _ screen: String) -> String { account + "|" + screen }
 
+    private func accountEpoch(_ account: String) -> Int {
+        max(invalidations.accounts[account, default: 0], invalidations.floor ?? 0)
+    }
+
+    private func screenEpoch(_ account: String, _ screen: String) -> Int {
+        max(invalidations.screens[screenKey(account, screen), default: 0], invalidations.floor ?? 0)
+    }
+
     func generationToken(account: String, screen: String) -> ScreenGenerationToken {
         ScreenGenerationToken(account: account, screen: screen,
-                              accountGeneration: invalidations.accounts[account, default: 0],
-                              screenGeneration: invalidations.screens[screenKey(account, screen), default: 0])
+                              accountGeneration: accountEpoch(account), screenGeneration: screenEpoch(account, screen))
     }
 
     /// False once the account or the screen key was purged after the token was taken.
@@ -307,10 +335,20 @@ final class ScreenCache {
         token == generationToken(account: token.account, screen: token.screen)
     }
 
-    private func persistInvalidations() {
-        guard let data = try? JSONEncoder().encode(invalidations) else { return }
-        try? fileManager.createDirectory(at: baseURL, withIntermediateDirectories: true)
-        try? data.write(to: baseURL.appendingPathComponent("invalidations.json"), options: .atomic)
+    /// Writes the ledger. A failure leaves the cache blocked until a later operation succeeds in writing it.
+    @discardableResult
+    private func persistInvalidations() -> Bool {
+        guard let data = try? JSONEncoder().encode(invalidations),
+              (try? writeFile(data, baseURL.appendingPathComponent("invalidations.json"))) != nil else {
+            ledgerDirty = true
+            return false
+        }
+        ledgerDirty = false
+        return true
+    }
+
+    private func retryLedgerIfNeeded() {
+        if ledgerDirty { persistInvalidations() }
     }
 
     /// Calls `handler(account, screen)` after every purge (`screen` nil: the whole account) for as long as `owner` lives.
@@ -325,17 +363,19 @@ final class ScreenCache {
 
     // MARK: Request sequence
 
-    /// A new request of this identity. Sequences grow per (account, screen, params).
-    func beginRequest(account: String, screen: String, params: [String: String]) -> Int {
-        let id = account + "|" + ScreenIdentity.identity(screen: screen, params: params)
+    /// A new request of this screen: one monotonic sequence per (account, screen), shared by all params.
+    func beginRequest(account: String, screen: String) -> Int {
+        let id = screenKey(account, screen)
         let next = issued[id, default: 0] + 1
         issued[id] = next
         return next
     }
 
-    /// True when no newer request of the identity has already delivered a success; then this one is the newest delivered.
-    func acceptSuccess(sequence: Int, account: String, screen: String, params: [String: String]) -> Bool {
-        let id = account + "|" + ScreenIdentity.identity(screen: screen, params: params)
+    /// Accepts a validated success (renderable or empty) of an account that is current. It is accepted only if
+    /// its sequence is higher than the last one accepted for the same effective storage identity
+    /// (the echoed params, else the requested ones). Failed outcomes never reach this.
+    func acceptSuccess(sequence: Int, account: String, screen: String, effectiveParams: [String: String]) -> Bool {
+        let id = account + "|" + ScreenIdentity.identity(screen: screen, params: effectiveParams)
         guard sequence > accepted[id, default: 0] else { return false }
         accepted[id] = sequence
         return true
@@ -371,8 +411,7 @@ final class ScreenCache {
     }
 
     private func isStale(_ envelope: Envelope, account: String, screen: String) -> Bool {
-        (envelope.accountEpoch ?? 0) < invalidations.accounts[account, default: 0]
-            || (envelope.screenEpoch ?? 0) < invalidations.screens[screenKey(account, screen), default: 0]
+        (envelope.accountEpoch ?? 0) < accountEpoch(account) || (envelope.screenEpoch ?? 0) < screenEpoch(account, screen)
     }
 
     // MARK: Read / write
@@ -380,7 +419,8 @@ final class ScreenCache {
     /// The stored snapshot of this exact request identity, or nil. A file that
     /// was read and is corrupt, unusable or older than a purge is deleted.
     func load(account: String, screen: String, params: [String: String] = [:]) -> (response: ScreenResponse, savedAt: Date)? {
-        guard var url = fileURL(account: account, screen: screen, params: params) else { return nil }
+        retryLedgerIfNeeded()
+        guard !ledgerDirty, var url = fileURL(account: account, screen: screen, params: params) else { return nil }
         if !fileManager.fileExists(atPath: url.path) {
             // Pre-parameter layout: only the no-params copy of a screen.
             guard ScreenIdentity.canonicalParams(params).isEmpty, let legacy = legacyFileURL(account: account, screen: screen),
@@ -411,6 +451,8 @@ final class ScreenCache {
     /// disabled or undecodable response never overwrites the snapshot.
     @discardableResult
     func store(data: Data, account: String, screen: String, params: [String: String] = [:], savedAt: Date = Date()) -> Bool {
+        retryLedgerIfNeeded()
+        guard !ledgerDirty else { return false }
         guard let response = try? JSONDecoder().decode(ScreenResponse.self, from: data), response.enabled else { return false }
         switch ScreenOutcome.classify(response, expectedKey: screen) {
         case .failed: return false
@@ -424,8 +466,7 @@ final class ScreenCache {
             try prepareDirectories(for: url.deletingLastPathComponent())
             let file = try encoder.encode(Envelope(savedAt: savedAt, response: data, screen: screen,
                                                    params: ScreenIdentity.canonicalParams(effective),
-                                                   accountEpoch: invalidations.accounts[account, default: 0],
-                                                   screenEpoch: invalidations.screens[screenKey(account, screen), default: 0]))
+                                                   accountEpoch: accountEpoch(account), screenEpoch: screenEpoch(account, screen)))
             try file.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             if ScreenIdentity.canonicalParams(effective).isEmpty, let legacy = legacyFileURL(account: account, screen: screen) {
                 try? removeFile(legacy)
@@ -468,9 +509,13 @@ final class ScreenCache {
 
     /// Purges every params variant of the screen. The persisted epoch hides the
     /// copies even if a file cannot be deleted; every host of the key is told.
-    func remove(account: String, screen: String) {
-        invalidations.screens[screenKey(account, screen), default: 0] += 1
-        persistInvalidations()
+    /// Returns false when the ledger could not be written: the cache is then blocked
+    /// (nothing is loaded or stored) and the write is retried by the next operation.
+    @discardableResult
+    func remove(account: String, screen: String) -> Bool {
+        retryLedgerIfNeeded()
+        invalidations.screens[screenKey(account, screen), default: 0] = screenEpoch(account, screen) + 1
+        let persisted = persistInvalidations()
         if Self.isSafeName(screen) {
             for url in snapshotFiles(account: account) {
                 let name = url.lastPathComponent
@@ -478,14 +523,18 @@ final class ScreenCache {
             }
         }
         notify(account: account, screen: screen)
+        return persisted
     }
 
     /// Purges the whole account; every host of it is told.
-    func removeAll(account: String) {
-        invalidations.accounts[account, default: 0] += 1
-        persistInvalidations()
+    @discardableResult
+    func removeAll(account: String) -> Bool {
+        retryLedgerIfNeeded()
+        invalidations.accounts[account, default: 0] = accountEpoch(account) + 1
+        let persisted = persistInvalidations()
         if let dir = accountDirectory(account) { try? removeFile(dir) }
         notify(account: account, screen: nil)
+        return persisted
     }
 
     /// Applies the effects of `ScreenLoadMachine.reduce`, each with the account

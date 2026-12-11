@@ -424,4 +424,129 @@ struct ServerScreenHostTests {
         cache.store(data: data, account: acct, screen: "sleep", params: ["n": "22"], savedAt: t0 + 22)
         #expect(!FileManager.default.fileExists(atPath: corrupt.path))
     }
+
+    // MARK: Review round 2
+
+    @Test func aCancelledRequestAfterAnAccountSwitchLeavesNothingOfTheOldAccount() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box(); box.account = acct
+        box.next = { p in try self.payload(try self.v2Data(days: nil), account: self.acct, params: p) }
+        let h = host(cache, box)
+        await h.refresh()
+        #expect(h.renderable != nil)
+        box.next = { _ in
+            box.inFlight = true
+            await withCheckedContinuation { box.continuation = $0 }
+            throw URLError(.cancelled)
+        }
+        box.inFlight = false
+        let running = Task { await h.refresh() }
+        await waitInFlight(box)
+        box.account = other
+        running.cancel()
+        box.continuation?.resume()
+        await running.value
+        #expect(h.renderable == nil && h.machine.account == other)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent(acct).path))
+    }
+
+    @Test func aFailedNewerOutcomeNeverBlocksAnOlderSuccess() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = Box(); first.account = acct
+        let second = Box(); second.account = acct
+        let older = try payload(try v2Data(days: nil, refresh: 60), account: acct)
+        first.next = { _ in
+            first.inFlight = true
+            await withCheckedContinuation { first.continuation = $0 }
+            return older
+        }
+        second.next = { _ in try self.payload(try ScreenFixture.data("client_all_unrenderable"), account: self.acct) }
+        let x = host(cache, first), y = host(cache, second)
+        let running = Task { await x.refresh() }
+        await waitInFlight(first)
+        await y.refresh() // newer request, nothing renderable
+        #expect(y.state == .error)
+        first.continuation?.resume()
+        await running.value
+        #expect(x.content?.refreshAfterSeconds == 60 && x.cachedSavedAt == nil)
+        #expect(cache.load(account: acct, screen: "sleep")?.response.refreshAfterSeconds == 60)
+    }
+
+    @Test func orderingFollowsTheEffectiveStorageIdentity() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = Box(); first.account = acct
+        let second = Box(); second.account = acct
+        // The older request asked for days=7; the server normalized it to 30.
+        let older = try payload(try v2Data(days: "30", refresh: 60), account: acct, params: ["days": "7"])
+        let newer = try payload(try v2Data(days: "30", refresh: 90), account: acct, params: ["days": "30"])
+        first.next = { _ in
+            first.inFlight = true
+            await withCheckedContinuation { first.continuation = $0 }
+            return older
+        }
+        second.next = { _ in newer }
+        let x = host(cache, first, params: ["days": "7"]), y = host(cache, second, params: ["days": "30"])
+        let running = Task { await x.refresh() }
+        await waitInFlight(first)
+        await y.refresh()
+        first.continuation?.resume()
+        await running.value
+        #expect(cache.load(account: acct, screen: "sleep", params: ["days": "30"])?.response.refreshAfterSeconds == 90)
+        #expect(y.content?.refreshAfterSeconds == 90 && x.content?.refreshAfterSeconds == 90)
+        #expect(files(dir, acct).count == 1)
+    }
+
+    @Test func aCorruptLedgerFailsClosedAndRecovers() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let data = try ScreenFixture.data("sleep_full")
+        let before = ScreenCache(baseURL: dir)
+        before.store(data: data, account: acct, screen: "sleep", savedAt: t0)
+        before.store(data: data, account: other, screen: "sleep", savedAt: t0)
+        #expect(ScreenCache(baseURL: dir).load(account: acct, screen: "sleep") != nil) // a missing ledger is fine
+        try Data("{broken".utf8).write(to: dir.appendingPathComponent("invalidations.json"))
+        let rebuilt = ScreenCache(baseURL: dir)
+        #expect(!rebuilt.isBlocked)
+        #expect(rebuilt.load(account: acct, screen: "sleep") == nil && rebuilt.load(account: other, screen: "sleep") == nil)
+        #expect(rebuilt.store(data: data, account: acct, screen: "sleep", savedAt: t0 + 5))
+        #expect(rebuilt.load(account: acct, screen: "sleep")?.savedAt == t0 + 5)
+        // The rebuilt ledger was persisted: the next process sees the same state.
+        let next = ScreenCache(baseURL: dir)
+        #expect(next.load(account: acct, screen: "sleep")?.savedAt == t0 + 5 && next.load(account: other, screen: "sleep") == nil)
+    }
+
+    @Test func anUnwritableLedgerBlocksTheCacheUntilItCanBeWritten() throws {
+        final class Gate { var writable = false }
+        let gate = Gate()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("host-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let data = try ScreenFixture.data("sleep_full")
+        ScreenCache(baseURL: dir).store(data: data, account: acct, screen: "sleep", savedAt: t0)
+        try Data("{broken".utf8).write(to: dir.appendingPathComponent("invalidations.json"))
+        let cache = ScreenCache(baseURL: dir, writeFile: { data, url in
+            guard gate.writable else { throw CocoaError(.fileWriteNoPermission) }
+            try data.write(to: url, options: .atomic)
+        })
+        #expect(cache.isBlocked)
+        #expect(cache.load(account: acct, screen: "sleep") == nil)
+        #expect(files(dir, acct).count == 1)
+        gate.writable = false
+        #expect(!cache.store(data: data, account: other, screen: "sleep", savedAt: t0)) // skipped while blocked
+        #expect(files(dir, other).isEmpty)
+        gate.writable = true
+        #expect(cache.store(data: data, account: acct, screen: "sleep", savedAt: t0 + 9)) // the next operation retries the write
+        #expect(!cache.isBlocked)
+        #expect(cache.load(account: acct, screen: "sleep")?.savedAt == t0 + 9)
+
+        // A purge whose ledger write fails reports it and blocks; recovery keeps the purge.
+        gate.writable = false
+        #expect(!cache.remove(account: acct, screen: "sleep"))
+        #expect(cache.isBlocked && cache.load(account: acct, screen: "sleep") == nil)
+        gate.writable = true
+        #expect(cache.store(data: data, account: acct, screen: "sleep", savedAt: t0 + 20))
+        #expect(ScreenCache(baseURL: dir).load(account: acct, screen: "sleep")?.savedAt == t0 + 20)
+    }
 }

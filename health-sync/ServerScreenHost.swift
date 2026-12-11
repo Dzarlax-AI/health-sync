@@ -114,9 +114,10 @@ final class ServerScreenHost {
         }
         guard let account = machine.account else { return }
         let token = cache.generationToken(account: account, screen: key)
-        let sequence = cache.beginRequest(account: account, screen: key, params: params)
+        let sequence = cache.beginRequest(account: account, screen: key)
         let generation = machine.beginRequest()
         let result: ScreenFetchResult
+        var cancelled = false
         do {
             result = .response(try await fetch(params))
         } catch ServerError.configurationChanged {
@@ -125,34 +126,42 @@ final class ServerScreenHost {
         } catch ServerError.http(let code, _) {
             result = .httpError(code)
         } catch {
-            if Task.isCancelled { return }
+            cancelled = Task.isCancelled
             result = .networkError
         }
-        // Whatever the outcome, it belongs to the account the request was sent
-        // for. If the live account moved on meanwhile, purge the old account
-        // and show nothing of it.
+        // Whatever the outcome (cancellation included), it belongs to the account the request
+        // was sent for. If the live account moved on meanwhile, purge the old account and show nothing of it.
         let live = accountKey()
         if live != account {
             apply(.accountChanged(to: live))
             return
         }
+        if cancelled { return }
         // A purge by any host (this account lost access, this screen disabled)
         // while the request was out makes its answer older than the cache: discard it.
         guard cache.isCurrent(token) else {
             if retryIfStale, !Task.isCancelled { await refresh(retryIfStale: false) }
             return
         }
-        // An older request of this identity must not replace what a newer one already delivered.
-        if case .response(let payload) = result, payload.response.enabled,
-           !cache.acceptSuccess(sequence: sequence, account: account, screen: key, params: params) {
-            adoptStoredSnapshot()
-            return
+        // Only a validated success (renderable or empty, of this screen and account) takes part in the ordering:
+        // an older answer must not replace what a newer one already delivered for the same stored identity.
+        // Failed or unrenderable outcomes never touch the sequence.
+        if case .response(let payload) = result, payload.account == account, payload.response.enabled {
+            switch ScreenOutcome.classify(payload.response, expectedKey: key) {
+            case .failed: break
+            case .success, .empty:
+                let effective = ScreenIdentity.effectiveParams(echoed: payload.response.params, requested: params)
+                if !cache.acceptSuccess(sequence: sequence, account: account, screen: key, effectiveParams: effective) {
+                    adoptStoredSnapshot(params: effective)
+                    return
+                }
+            }
         }
         apply(.finished(generation: generation, account: account, result: result, now: now()))
     }
 
-    /// Shows the newest stored copy of this identity (written by a newer request) instead of an older answer.
-    private func adoptStoredSnapshot() {
+    /// Shows the newest stored copy (written by a newer request) instead of an older answer.
+    private func adoptStoredSnapshot(params: [String: String]) {
         guard let account = machine.account else { return }
         let token = machine.snapshotToken()
         guard let stored = cache.load(account: account, screen: key, params: params), let tokenAccount = token.account else { return }

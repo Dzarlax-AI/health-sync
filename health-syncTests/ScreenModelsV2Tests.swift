@@ -366,4 +366,38 @@ nonisolated struct ScreenModelsV2Tests {
         let echoed = try response(blocks: "[]", extra: #","params":{"days":"7","bad":3}"#)
         #expect(echoed.params == ["days": "7"])
     }
+
+    // MARK: Round 2: common and v1 fields, null
+
+    @Test func mistypedCommonAndV1OptionalsKeepTheBlock() throws {
+        let r = try response(blocks: #"""
+        [{"id":"l","type":"list","title":5,"as_of":3,"state":1,"action":9,"navigation":"x","list":{"rows":[{"title":"A"}]}},
+         {"id":"r","type":"ring","ring":{"value_text":"1","caption":"c","fraction":"0.5","tone":3,"accessibility_label":4}},
+         {"id":"b","type":"breakdown","breakdown":{"note":7,"segments":[{"stage":"deep","label":"D","value_text":"1h","value":60},
+            {"stage":"core","label":"C","value_text":"2h","value":"x"}]}},
+         {"id":"s","type":"chart_stacked","chart_stacked":{"unit":"hours","caption":1,"accessibility_label":2,
+            "series":[{"stage":"deep","label":"D"},{"stage":"rem","label":"R"}],
+            "points":[{"date":"2026-12-10","text":5,"values":{"deep":1,"rem":"bad"}}]}}]
+        """#)
+        #expect(r.renderableBlocks.map(\.id) == ["l", "r", "b", "s"])
+        guard case .list(let list) = r.blocks[0], case .ring(let ring) = r.blocks[1],
+              case .breakdown(let breakdown) = r.blocks[2], case .chartStacked(let chart) = r.blocks[3] else { Issue.record("dropped"); return }
+        #expect(list.common.title == nil && list.common.asOf == nil && list.common.state == .ready && list.common.action == nil)
+        #expect(ring.fraction == nil && ring.tone == .neutral && ring.accessibilityLabel == nil)
+        #expect(breakdown.segments.map(\.stage) == ["deep"] && breakdown.note == nil)
+        #expect(chart.points.count == 1 && chart.points[0].values == ["deep": 1] && chart.points[0].text == nil && chart.caption == nil)
+    }
+
+    @Test func explicitNullIsTheSameAsAbsent() throws {
+        #expect(try navigation(#"{"kind":"open_metric","label":"L","metric":"resting_heart_rate","monitor":null}"#)?.target
+                == .metric(key: "resting_heart_rate", monitor: nil))
+        let n = try navigation(#"{"kind":"open_metric","label":"L","metric":"resting_heart_rate","params":null,"monitor":{"key":"resting_hr","band":null,"title":null}}"#)
+        guard case .metric(_, let monitor) = try #require(n).target else { Issue.record("not a metric"); return }
+        #expect(monitor?.key == "resting_hr" && monitor?.band == nil && monitor?.title == nil)
+        // wrist_temp with band:null is valid (no band).
+        #expect(try navigation(#"{"kind":"open_metric","label":"L","metric":"wrist_temperature","monitor":{"key":"wrist_temp","band":null}}"#) != nil)
+        #expect(try navigation(#"{"kind":"open_screen","label":"L","screen":"sleep","params":null,"metric":null,"monitor":null}"#) != nil)
+        let r = try response(blocks: #"[{"id":"c","type":"callout","navigation":null,"action":null,"callout":{"title":"T","navigation":null}}]"#)
+        #expect(r.renderableBlocks.count == 1)
+    }
 }
