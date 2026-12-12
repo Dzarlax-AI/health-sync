@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Loads one server-driven screen (`GET /api/screens/{key}?catalog=2&…`) for a
+/// Loads one server-driven screen (`GET /api/screens/{key}?catalog=3&…`) for a
 /// `(key, params)` identity and keeps its snapshot. Pure state lives in
 /// `ScreenLoadMachine`; the host wires it to the network and `ScreenCache`.
 /// Anything but a renderable screen means the built-in screen stays on screen.

@@ -68,6 +68,14 @@ struct ScreenPreviewHost: View {
     }
 }
 
+#Preview("Collapsed energy details") {
+    ScreenPreviewHost(json: """
+    {"key":"energy","enabled":true,"catalog":3,"blocks":[
+      {"id":"energy.details","type":"list","title":"Daily energy snapshots",
+       "list":{"collapsed":true,"rows":[{"title":"Dec 11","value_text":"64"},{"title":"Dec 10","value_text":"58"}]}}]}
+    """)
+}
+
 #Preview("sleep full") { ScreenPreviewHost(json: ScreenPreviewJSON.full) }
 #Preview("sleep preliminary") { ScreenPreviewHost(json: ScreenPreviewJSON.preliminary) }
 #Preview("stages not measured") { ScreenPreviewHost(json: ScreenPreviewJSON.notMeasured) }

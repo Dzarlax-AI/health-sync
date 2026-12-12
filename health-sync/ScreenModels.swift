@@ -281,6 +281,7 @@ nonisolated struct ScreenListRow: Sendable, Equatable {
 nonisolated struct ScreenListBlock: Sendable, Equatable {
     let common: ScreenBlockCommon
     let rows: [ScreenListRow]
+    let collapsed: Bool
 }
 
 nonisolated struct ScreenInsightSlotBlock: Sendable, Equatable {
@@ -751,7 +752,12 @@ nonisolated enum ScreenWire {
     }
     private struct RawList: Decodable {
         let rows: [Lossy<RawRow>]?
-        init(from decoder: Decoder) throws { rows = try Fields(decoder).list("rows", RawRow.self) }
+        let collapsed: Bool
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            rows = f.list("rows", RawRow.self)
+            collapsed = f.bool("collapsed") ?? false
+        }
     }
     private struct RawSlot: Decodable {
         let slot: String?
@@ -1104,7 +1110,8 @@ nonisolated enum ScreenWire {
                     common: common, unit: ScreenUnit(raw: c.unit), series: series, points: points,
                     caption: ScreenWire.clean(c.caption), accessibilityLabel: ScreenWire.clean(c.accessibility_label)))
             case "list":
-                let rows = (list?.value?.rows ?? []).compactMap { $0.value }.compactMap { r -> ScreenListRow? in
+                guard let payload = list?.value else { return unsupported }
+                let rows = (payload.rows ?? []).compactMap { $0.value }.compactMap { r -> ScreenListRow? in
                     guard let t = ScreenWire.clean(r.title) else { return nil }
                     return ScreenListRow(title: t, valueText: ScreenWire.clean(r.value_text), subtitle: ScreenWire.clean(r.subtitle),
                                          icon: ScreenWire.icon(r.icon), asOf: ScreenWire.clean(r.as_of),
@@ -1112,7 +1119,7 @@ nonisolated enum ScreenWire {
                                          action: ScreenWire.action(r.action))
                 }
                 guard !rows.isEmpty else { return unsupported }
-                return .list(ScreenListBlock(common: common, rows: rows))
+                return .list(ScreenListBlock(common: common, rows: rows, collapsed: payload.collapsed))
             case "insight_slot":
                 guard let slot = insight_slot?.value?.slot, ["sleep", "recovery", "energy", "today"].contains(slot) else { return unsupported }
                 return .insightSlot(ScreenInsightSlotBlock(common: common, slot: slot))
