@@ -1,0 +1,12 @@
+{
+  "appId": "6762629294",
+  "version": "1.1",
+  "build": "5",
+  "source_commit": "5a4210e",
+  "status": "Waiting for Review",
+  "submittedAt": "2026-12-11T12:33+01:00",
+  "timestampPrecision": "minute",
+  "releaseMode": "manual",
+  "whatsNew": "whats-new-1.1.json (en-US and ru saved; sr-Latn not localized in App Store Connect)",
+  "reviewTenantRefresh": "synthetic review profile refreshed to anchor 2026-12-10 (120 days) before submission"
+}
