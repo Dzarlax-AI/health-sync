@@ -299,16 +299,42 @@ nonisolated struct ScreenModelsV2Tests {
         #expect(try response(blocks: "[]").params == nil)
     }
 
+    @Test func energyDetailsFixtureUsesDisclosure() throws {
+        let screen = try ScreenFixture.response("v3_energy_details")
+        #expect(screen.key == "energy" && screen.catalog == 3)
+        guard case .list(let list) = screen.blocks.first else {
+            Issue.record("Expected energy details list")
+            return
+        }
+        #expect(list.common.id == "energy.details")
+        #expect(list.collapsed)
+        #expect(list.rows.map(\.valueText) == ["64", "58"])
+        #expect(ScreenBlockPresentation.listDisclosureTitle(list) == "Daily energy snapshots")
+    }
+
+    @Test(arguments: ["false", #""true""#, "null", "1", nil] as [String?])
+    func listsWithoutBooleanTrueRemainPlain(_ value: String?) throws {
+        let flag = value.map { #""collapsed":\#($0),"# } ?? ""
+        let screen = try response(blocks: #"[{"id":"l","type":"list","title":"Details","list":{\#(flag)"rows":[{"title":"Snapshot"}]}}]"#)
+        guard case .list(let list) = screen.blocks.first else {
+            Issue.record("Expected list to retain its rows")
+            return
+        }
+        #expect(!list.collapsed)
+        #expect(list.rows.map(\.title) == ["Snapshot"])
+        #expect(ScreenBlockPresentation.listDisclosureTitle(list) == nil)
+    }
+
     // MARK: Request
 
-    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog2() {
+    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog3() {
         let items = ServerClient.screenQuery(params: ["section": "recovery", "days": "30", "lang": "xx", "catalog": "9"], lang: "ru")
         #expect(items.map(\.name) == ["lang", "catalog", "days", "section"])
-        #expect(items.map(\.value) == ["ru", "2", "30", "recovery"])
+        #expect(items.map(\.value) == ["ru", "3", "30", "recovery"])
         #expect(ServerClient.screenQuery(params: [:], lang: "en").map(\.name) == ["lang", "catalog"])
         var comps = URLComponents(string: "https://h.example/api/screens/section")!
         comps.queryItems = ServerClient.screenQuery(params: ["x": "a b&c"], lang: "ru")
-        #expect(comps.percentEncodedQuery == "lang=ru&catalog=2&x=a%20b%26c")
+        #expect(comps.percentEncodedQuery == "lang=ru&catalog=3&x=a%20b%26c")
     }
 
     // MARK: Lenient optional fields

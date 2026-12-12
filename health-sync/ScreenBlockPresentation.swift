@@ -17,6 +17,10 @@ enum ScreenBlockPresentation {
         renderedBlocks(response).map(\.id)
     }
 
+    nonisolated static func listDisclosureTitle(_ block: ScreenListBlock) -> String? {
+        block.collapsed ? block.common.title : nil
+    }
+
     /// Block type name, as on the wire.
     static func kind(_ block: ScreenBlock) -> String {
         switch block {

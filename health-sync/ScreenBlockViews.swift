@@ -373,17 +373,37 @@ struct ScreenListView: View {
     let block: ScreenListBlock
     let response: ScreenResponse
     var onAction: (ScreenAction) -> Void = { _ in }
+    @State private var isExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
-            ScreenBlockHeader(common: block.common, response: response)
-            ForEach(Array(block.rows.enumerated()), id: \.offset) { _, row in
-                rowView(row)
+            if let title = ScreenBlockPresentation.listDisclosureTitle(block) {
+                DisclosureGroup(isExpanded: $isExpanded) {
+                    rows
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: title)
+                            .foregroundStyle(Color.dsHorizonTextSecondary)
+                        ScreenCaptionLine(
+                            asOf: ScreenBlockPresentation.asOfText(block.common.asOf, screenDate: response.date),
+                            preliminary: ScreenBlockPresentation.preliminaryText(state: block.common.state, labels: response.labels))
+                    }
+                }
+                .tint(Color.dsHorizonTextSecondary)
+            } else {
+                ScreenBlockHeader(common: block.common, response: response)
+                rows
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
         .horizonSurface()
+    }
+
+    private var rows: some View {
+        ForEach(Array(block.rows.enumerated()), id: \.offset) { _, row in
+            rowView(row)
+        }
     }
 
     private func rowView(_ row: ScreenListRow) -> some View {
