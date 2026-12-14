@@ -73,7 +73,7 @@ struct BriefingResponse: Decodable, Sendable {
     var displayedEnergyBank: EnergyBank? {
         guard bankStatusRaw?.value != "stale", var bank = energyBank else { return nil }
         if let guidance = guidanceRaw?.value, !guidance.action.isEmpty,
-           bank.actionVerdict != "insufficient_data", bank.actionVerdict != guidance.action {
+           bank.actionVerdict != "insufficient_data" {
             bank.actionVerdict = guidance.action
             bank.verdictLabel = guidance.label
             bank.verdictReason = guidance.reason

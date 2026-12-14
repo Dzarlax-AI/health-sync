@@ -42,6 +42,13 @@ struct LatestValueDatingTests {
         #expect(zero.standaloneEnergy == DatedValue(value: 0, date: "2026-12-07"))
     }
 
+    @Test func unchangedActionStillUsesFinalExplanation() throws {
+        let b = try briefing(#""energy_bank":{"current":84,"capacity":90,"drain_so_far":6,"strain":0,"stress":0,"action_verdict":"moderate","verdict_reason":"uncapped"},"today_guidance":{"action":"moderate","label":"Moderate","reason":"Partial sleep"}"#)
+        #expect(b.displayedEnergyBank?.verdictLabel == "Moderate")
+        #expect(b.displayedEnergyBank?.verdictReason == "Partial sleep")
+        #expect(b.energyBank?.verdictReason == "uncapped")
+    }
+
     @Test func todayFieldWinsOverDate() throws {
         #expect(try briefing(#""today":"2026-12-08""#).effectiveToday == "2026-12-08")
     }
