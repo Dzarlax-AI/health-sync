@@ -456,6 +456,7 @@ struct AIBriefingPlan: Decodable, Sendable {
 /// confidence, destinations, and any action text; open string enums keep an
 /// older client compatible with a newer server vocabulary.
 struct TodayInsightsResponse: Decodable, Sendable {
+    let dayStory: DaySummary?
     let date: String
     let decisionID: String
     let snapshotVersion: String
@@ -479,6 +480,7 @@ struct TodayInsightsResponse: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case aiInsight = "ai_insight"
         case date, generation, primary, domains, evidence, changes
+        case dayStory = "day_story"
         case verdict, monitor, findings, lines, evening
         case decisionID = "decision_id"
         case snapshotVersion = "snapshot_version"
@@ -499,6 +501,7 @@ struct TodayInsightsResponse: Decodable, Sendable {
         evidence = try container.decodeIfPresent([TodayInsightEvidence].self, forKey: .evidence) ?? []
         changes = try container.decodeIfPresent([TodayInsightChange].self, forKey: .changes) ?? []
         hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore)
+        dayStory = try? container.decode(DaySummary.self, forKey: .dayStory)
         verdict = (try? container.decodeIfPresent(TodayVerdict.self, forKey: .verdict)) ?? nil
         monitor = Self.lossy(TodayMonitorTile.self, container, .monitor)
         findings = Self.lossy(TodayFinding.self, container, .findings)
@@ -1107,6 +1110,7 @@ struct MetricDateRange: Decodable, Sendable {
 // MARK: - Section detail (/api/section/{key})
 
 struct SectionResponse: Decodable, Sendable {
+    var workouts: WorkoutFeed? = nil
     let key: String
     let title: String
     let summary: String

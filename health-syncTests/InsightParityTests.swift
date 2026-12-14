@@ -12,6 +12,24 @@ struct InsightParityTests {
         #expect(DayStoryView.parts("Kako je prošlo? Odlično.").rest == "Odlično.")
     }
 
+    @Test func daySummaryRequiresCurrentVerdictAndMatchingReview() throws {
+        func decode(fresh: Bool = true, ai: Bool = false, state: String = "ready") throws -> TodayInsightsResponse {
+            let object: [String: Any] = [
+                "date": "2026-09-26", "decision_id": "test", "snapshot_version": "test",
+                "generation": ["state": "ready", "fresh_for_snapshot": fresh],
+                "primary": ["state": "context", "title": "Test", "observation": "Test", "meaning": "", "evidence_ids": [], "fallback": true],
+                "verdict": ["state": state, "title": "Daily guidance"],
+                "day_story": ["title": "Day", "text": "Today's update", "ai": ai,
+                              "workout": ["id": "abc", "date": "2026-09-25", "label": "Tennis"]]
+            ]
+            return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        #expect(try decode().liveSummary?.workout?.id == "abc")
+        #expect(try decode(ai: true).liveSummary == nil)
+        #expect(try decode(fresh: false).liveSummary == nil)
+        #expect(try decode(state: "preliminary").liveSummary == nil)
+    }
+
     @Test func freshSlotsRenderIndependently() throws {
         let value = try InsightFixtures.snapshot(staleSlot: "recovery")
         #expect(value.aiInsight?.stance == "qualify")

@@ -565,11 +565,11 @@ final class ServerClient {
         try await screenPayload(key: key).response
     }
 
-    /// Query of a screen request: lang, `catalog=4`, then the screen
+    /// Query of a screen request: lang, `catalog=5`, then the screen
     /// parameters sorted by name (`lang` and `catalog` are reserved). Values
     /// are percent-encoded when the URL is built.
     nonisolated static func screenQuery(params: [String: String], lang: String) -> [URLQueryItem] {
-        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: "4")]
+        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: "5")]
         for name in params.keys.sorted() where name != "lang" && name != "catalog" && !name.isEmpty {
             items.append(URLQueryItem(name: name, value: params[name]))
         }

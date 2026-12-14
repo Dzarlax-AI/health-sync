@@ -327,14 +327,31 @@ nonisolated struct ScreenModelsV2Tests {
 
     // MARK: Request
 
-    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog4() {
+    @Test func activitySessionsRespectCatalogAndFocus() throws {
+        func decoded(_ catalog: Int, _ section: String = "activity") throws -> ScreenResponse {
+            let json = """
+            {"key":"section","enabled":true,"catalog":\(catalog),"params":{"section":"\(section)"},"blocks":[],
+             "workouts":{"title":"Workouts","empty":"None","sessions":[
+                {"id":"a","date":"2026-01-01","time":"10:00","sport":"Tennis","duration":"40 min"},
+                {"id":"b","date":"2026-01-01","time":"08:00","sport":"Tennis","duration":"30 min"}]}}
+            """
+            return try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        }
+        let feed = try #require(decoded(5).workouts)
+        #expect(feed.focused("b").map(\.id) == ["b", "a"])
+        #expect(feed.focused("unknown") == feed.sessions)
+        #expect(try decoded(4).workouts == nil)
+        #expect(try decoded(5, "recovery").workouts == nil)
+    }
+
+    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog5() {
         let items = ServerClient.screenQuery(params: ["section": "recovery", "days": "30", "lang": "xx", "catalog": "9"], lang: "ru")
         #expect(items.map(\.name) == ["lang", "catalog", "days", "section"])
-        #expect(items.map(\.value) == ["ru", "4", "30", "recovery"])
+        #expect(items.map(\.value) == ["ru", "5", "30", "recovery"])
         #expect(ServerClient.screenQuery(params: [:], lang: "en").map(\.name) == ["lang", "catalog"])
         var comps = URLComponents(string: "https://h.example/api/screens/section")!
         comps.queryItems = ServerClient.screenQuery(params: ["x": "a b&c"], lang: "ru")
-        #expect(comps.percentEncodedQuery == "lang=ru&catalog=4&x=a%20b%26c")
+        #expect(comps.percentEncodedQuery == "lang=ru&catalog=5&x=a%20b%26c")
     }
 
     // MARK: Lenient optional fields

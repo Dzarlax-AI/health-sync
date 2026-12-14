@@ -176,7 +176,13 @@ struct TodayView: View {
     private var nativeGate: LegacyLoadGate { layout.nativeGate(previous: gate, model: screen) }
 
     private func insightSlot(_ slot: String) -> AnyView? {
-        guard slot == "today", let snapshot = todayInsights.response else { return nil }
+        guard let snapshot = todayInsights.response else { return nil }
+        if slot == "day_summary" {
+            guard screen.host.renderable?.savedAt == nil, screen.host.content?.date == snapshot.date,
+                  !todayInsights.isStale, let verdict = snapshot.verdict, let summary = snapshot.liveSummary else { return nil }
+            return AnyView(TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: summary))
+        }
+        guard slot == "today" else { return nil }
         if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
             guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
                   !todayInsights.isStale else { return nil }
@@ -229,7 +235,7 @@ struct TodayView: View {
                     showsNarrative: false,
                     latestNight: latestNight
                 )
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
                     .frame(width: width)
                 verdictSections(snapshot: snapshot, width: width)
                 if let alerts = briefing.alerts, !alerts.isEmpty {
@@ -284,7 +290,7 @@ struct TodayView: View {
                     .frame(width: width)
             }
             if let verdict = snapshot.verdict {
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
                     .frame(width: width)
             }
             if snapshot.usesVerdictLayout {
@@ -332,7 +338,7 @@ struct TodayView: View {
     /// to say), then the always-visible health monitor.
     @ViewBuilder
     private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
-        if !todayInsights.isStale, let story = snapshot.currentDayStory {
+        if !todayInsights.isStale, snapshot.liveSummary == nil, let story = snapshot.currentDayStory {
             DayStoryView(text: story).id(story)
         }
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
