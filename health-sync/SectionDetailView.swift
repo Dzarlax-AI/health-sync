@@ -127,12 +127,12 @@ struct SectionDetailView: View {
         VStack(spacing: .dsSpacingLg) {
             // Until today's score arrives the hero shows the latest one and
             // the header names its day.
-            let latest = recoveryBriefing?.recoveryPct == nil ? recoveryBriefing?.readinessLatest : nil
+            let latest = recoveryBriefing?.displayedRecovery
             let firstDate = sectionKey == "recovery" ? nil
                 : section.details.first.flatMap { LatestDating.shortDate($0.asOf, today: today) == nil ? nil : $0.asOf }
             DomainPageHeader(title: pageTitle, date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? recoveryBriefing?.date : nil))
             if sectionKey == "recovery" {
-                let value = recoveryBriefing?.recoveryPct ?? latest?.wholeNumber
+                let value = latest?.wholeNumber
                 DomainGauge(value: value.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: value.map { Double($0) / 100 }, appearance: appearance)
                     .accessibilityIdentifier("domain-hero-recovery")
             } else if let first = section.details.first {

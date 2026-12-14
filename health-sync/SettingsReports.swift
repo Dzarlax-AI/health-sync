@@ -266,7 +266,8 @@ struct ReportSettingsView: View {
     private func goalLabel(_ model: ReportSettingsModel) -> String {
         if model.goalLoadFailed { return "—" }
         if model.savedGoalHours == nil && !model.goalIsDirty { return String(localized: "Not set") }
-        return Measurement(value: model.goalHours, unit: UnitDuration.hours)
+        let hours = model.goalIsDirty ? model.goalHours : (model.savedGoalHours ?? model.goalHours)
+        return Measurement(value: hours, unit: UnitDuration.hours)
             .formatted(.measurement(width: .abbreviated, usage: .asProvided,
                                     numberFormatStyle: .number.precision(.fractionLength(0...1)))
                 .locale(DisplayFormat.locale))

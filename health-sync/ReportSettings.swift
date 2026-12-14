@@ -51,7 +51,7 @@ enum ReportSettingsError: Error, Equatable {
         switch self {
         case .unsupportedLanguage: String(localized: "Choose English, Russian or Serbian.")
         case .unknownTimeZone: String(localized: "Choose a time zone from the list.")
-        case .goalOutOfRange: String(localized: "The sleep goal must be between 3 and 14 hours.")
+        case .goalOutOfRange: String(localized: "The sleep goal must be between 5 and 11 hours.")
         case .invalidDate: String(localized: "The sleep goal date is invalid.")
         case .nothingToSave: String(localized: "There is nothing to save.")
         }
@@ -122,7 +122,7 @@ struct ReportSettingsUpdate: Equatable, Sendable {
 /// `PUT /api/sleep/goal`. Goals are versioned by an effective date in the
 /// profile's time zone; the server accepts 3 through 14 hours.
 struct SleepGoalRequest: Encodable, Equatable, Sendable {
-    static let hoursRange: ClosedRange<Double> = 3...14
+    static let hoursRange: ClosedRange<Double> = 5...11
     static let step = 0.5
 
     var effectiveDate: String
