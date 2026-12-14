@@ -179,8 +179,12 @@ struct TodayView: View {
         guard slot == "today", let snapshot = todayInsights.response else { return nil }
         if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
             guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
-                  !todayInsights.isStale, let story = snapshot.currentDayStory else { return nil }
-            return AnyView(DayStoryView(text: story).id(story))
+                  !todayInsights.isStale else { return nil }
+            if let story = snapshot.currentDayStory {
+                return AnyView(DayStoryView(text: story).id(story))
+            }
+            // The verdict already supplies the deterministic fallback when rendered.
+            if response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) { return nil }
         }
         return AnyView(InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
             .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall"))

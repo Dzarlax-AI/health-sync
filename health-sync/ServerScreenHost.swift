@@ -63,6 +63,8 @@ final class ServerScreenHost {
     var content: ScreenResponse? { renderable?.0 }
 
     /// Set while the screen shows a stored copy because the latest request failed (the banner state).
+    var refreshFailed: Bool { machine.refreshFailed }
+    var snapshotDate: Date? { machine.snapshot?.savedAt }
     var cachedSavedAt: Date? { machine.refreshFailed ? renderable?.savedAt : nil }
 
     /// True while the server screen is what the user sees. The legacy screen

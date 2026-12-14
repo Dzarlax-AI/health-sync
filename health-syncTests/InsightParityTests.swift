@@ -155,6 +155,24 @@ struct InsightParityTests {
         #expect(controller.response == nil)
     }
 
+    @Test func manualRefreshReplacesSleepingPollDeadline() async {
+        var requests = 0
+        var waits: [Int] = []
+        weak var current: TodayInsightsController?
+        let controller = TodayInsightsController(loader: {
+            requests += 1
+            return try response(state: "generating", retry: requests == 1 ? 60 : 900)
+        }, context: { "account" }, prepare: {}, sleep: { seconds in
+            waits.append(seconds)
+            if waits.count > 1 { throw CancellationError() }
+            await current?.refresh()
+        })
+        current = controller
+        await controller.run()
+        #expect(requests == 2)
+        #expect(waits == [60, 900])
+    }
+
     @Test func disabledPollsDoNotSpendGenerationBudget() async throws {
         var requests = 0
         var waits = 0

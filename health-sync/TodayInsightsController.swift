@@ -87,6 +87,7 @@ final class TodayInsightsController {
         await refresh()
         var attempts = 0
         while !Task.isCancelled {
+            let scheduledFor = appliedSeq
             let delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
             do { try await sleep(delay ?? 60) } catch { return }
             guard !Task.isCancelled else { return }
@@ -94,6 +95,10 @@ final class TodayInsightsController {
                 reset()
                 attempts = 0
                 await refresh()
+            } else if scheduledFor != appliedSeq {
+                // A manual refresh supplied a new retry window while we slept.
+                attempts = 0
+                continue
             } else if delay != nil || (response == nil && attempts < 10) {
                 if response.map(Self.spendsBudget) ?? true { attempts += 1 }
                 await refresh()

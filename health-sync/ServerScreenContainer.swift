@@ -32,6 +32,11 @@ final class ServerScreenContainerModel {
     /// switch) what the previous host showed.
     var renderable: (ScreenResponse, savedAt: Date?)? { host.renderable ?? previous?.renderable }
 
+    var bannerDate: Date? {
+        guard host.refreshFailed else { return nil }
+        return host.snapshotDate ?? previous?.snapshotDate
+    }
+
     /// True while server content is on screen; the legacy view skips its own loaders then.
     var isShowingServerScreen: Bool { renderable != nil }
 
@@ -154,7 +159,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                                  date: SleepScreenController.headerDate(response, savedAt: savedAt))
                     .domainHero(appearance)
             }
-            if let savedAt = model.host.cachedSavedAt {
+            if let savedAt = model.bannerDate {
                 SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                     Task { await model.refresh() }
                 }
