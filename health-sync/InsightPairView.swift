@@ -185,3 +185,43 @@ struct DomainInsightSection: View {
         }
     }
 }
+
+extension TodayInsightsResponse {
+    var currentDayStory: String? {
+        guard verdict?.state == "ready", generation.narrativeMode == "preview",
+              generation.freshForSnapshot, generation.state == "ready",
+              let ai = visibleAI(for: "overall"), ai.stale != true,
+              ai.sourceDate == nil || ai.sourceDate == date, !ai.text.isEmpty else { return nil }
+        return ai.text
+    }
+}
+
+struct DayStoryView: View {
+    let text: String
+
+    static func parts(_ text: String) -> (lead: String, rest: String) {
+        guard let boundary = text.range(of: #"[.!?…]\s+"#, options: .regularExpression) else {
+            return (text, "")
+        }
+        return (String(text[..<boundary.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines),
+                String(text[boundary.upperBound...]))
+    }
+
+    var body: some View {
+        let parts = Self.parts(text)
+        VStack(alignment: .leading, spacing: 10) {
+            Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+            Text(parts.lead).font(.dsBodySm).fixedSize(horizontal: false, vertical: true)
+            if !parts.rest.isEmpty {
+                DisclosureGroup {
+                    Text(parts.rest).font(.dsBodySm).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text("More details").font(.dsBodySm.weight(.semibold))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).horizonSurface(tinted: true, cornerRadius: 20)
+    }
+}

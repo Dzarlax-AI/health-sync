@@ -261,6 +261,9 @@ struct ServerScreenHostTests {
         box.next = { p in try self.payload(try ScreenFixture.data("v2_today_ring_row_hero"), account: self.acct, params: p) }
         await h.refresh()
         #expect(h.isShowingServerScreen && h.cachedSavedAt == nil && h.content?.key == "today")
+        box.next = { _ in throw URLError(.cancelled) }
+        await h.refresh()
+        #expect(h.isShowingServerScreen && h.cachedSavedAt == nil)
         box.next = { _ in throw URLError(.timedOut) }
         await h.refresh()
         #expect(h.isShowingServerScreen && h.cachedSavedAt == t0)

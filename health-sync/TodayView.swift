@@ -62,7 +62,9 @@ struct TodayView: View {
                 }
             }
             .background {
-                Color.clear.insightLifecycle(todayInsights).id(serverURL)
+                Color.clear.insightLifecycle(todayInsights)
+                    .id(serverURL)
+                    .id(syncEngine.lastSync)
             }
             .onDisappear { aiBriefing.cancelPolling() }
             .toolbar(.hidden, for: .navigationBar)
@@ -175,6 +177,15 @@ struct TodayView: View {
 
     private func insightSlot(_ slot: String) -> AnyView? {
         guard slot == "today", let snapshot = todayInsights.response else { return nil }
+        if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
+            guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
+                  !todayInsights.isStale else { return nil }
+            if let story = snapshot.currentDayStory {
+                return AnyView(DayStoryView(text: story).id(story))
+            }
+            // The verdict already supplies the deterministic fallback when rendered.
+            if response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) { return nil }
+        }
         return AnyView(InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
             .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall"))
     }
@@ -321,6 +332,9 @@ struct TodayView: View {
     /// to say), then the always-visible health monitor.
     @ViewBuilder
     private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
+        if !todayInsights.isStale, let story = snapshot.currentDayStory {
+            DayStoryView(text: story).id(story)
+        }
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
                            date: snapshot.date, selection: $selection)
             .frame(width: width)

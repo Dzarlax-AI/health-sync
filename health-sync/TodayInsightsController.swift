@@ -82,12 +82,12 @@ final class TodayInsightsController {
         }
     }
 
-    /// Runs only for a visible, active screen. Ready snapshots need no network
-    /// polling; a lightweight context check still notices day/account changes.
+    /// Runs only for a visible, active screen. Preview stories can change after sync.
     func run() async {
         await refresh()
         var attempts = 0
         while !Task.isCancelled {
+            let scheduledFor = appliedSeq
             let delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
             do { try await sleep(delay ?? 60) } catch { return }
             guard !Task.isCancelled else { return }
@@ -95,6 +95,10 @@ final class TodayInsightsController {
                 reset()
                 attempts = 0
                 await refresh()
+            } else if scheduledFor != appliedSeq {
+                // A manual refresh supplied a new retry window while we slept.
+                attempts = 0
+                continue
             } else if delay != nil || (response == nil && attempts < 10) {
                 if response.map(Self.spendsBudget) ?? true { attempts += 1 }
                 await refresh()
@@ -112,6 +116,11 @@ final class TodayInsightsController {
         let generation = value.generation
         let pending = generation.slots?.filter { ["cold", "generating", "failed"].contains($0.state) || !$0.freshForSnapshot } ?? []
         if generation.state == "disabled", pending.isEmpty { return 60 }
+        if generation.narrativeMode == "preview", generation.state == "ready",
+           generation.freshForSnapshot, pending.isEmpty { return max(120, generation.retryAfterSeconds ?? 0) }
+        if generation.narrativeMode == "preview", ["cold", "generating"].contains(generation.state), attempts < 3 {
+            return max(5, generation.retryAfterSeconds ?? 0, pending.compactMap(\.retryAfterSeconds).max() ?? 0)
+        }
         // Keep occasional refreshes after the active budget; retain visible prose.
         if attempts >= 10, !pending.isEmpty || ["cold", "generating", "failed"].contains(generation.state) {
             let retry = max(generation.retryAfterSeconds ?? 0, pending.compactMap(\.retryAfterSeconds).max() ?? 0)

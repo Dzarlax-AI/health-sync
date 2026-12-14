@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Loads one server-driven screen (`GET /api/screens/{key}?catalog=3&…`) for a
+/// Loads one server-driven screen (`GET /api/screens/{key}?catalog=4&…`) for a
 /// `(key, params)` identity and keeps its snapshot. Pure state lives in
 /// `ScreenLoadMachine`; the host wires it to the network and `ScreenCache`.
 /// Anything but a renderable screen means the built-in screen stays on screen.
@@ -63,7 +63,9 @@ final class ServerScreenHost {
     var content: ScreenResponse? { renderable?.0 }
 
     /// Set while the screen shows a stored copy because the latest request failed (the banner state).
-    var cachedSavedAt: Date? { renderable?.savedAt }
+    var refreshFailed: Bool { machine.refreshFailed }
+    var snapshotDate: Date? { machine.snapshot?.savedAt }
+    var cachedSavedAt: Date? { machine.refreshFailed ? renderable?.savedAt : nil }
 
     /// True while the server screen is what the user sees. The legacy screen
     /// skips its own loaders then (plan P6) and runs them otherwise.
@@ -130,7 +132,7 @@ final class ServerScreenHost {
         } catch ServerError.http(let code, _) {
             result = .httpError(code)
         } catch {
-            cancelled = Task.isCancelled
+            cancelled = Task.isCancelled || DashboardError.isCancellation(error)
             result = .networkError
         }
         // Whatever the outcome (cancellation included), it belongs to the account the request

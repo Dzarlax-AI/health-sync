@@ -113,8 +113,10 @@ struct SleepScreenControllerTests {
         c.start()
         #expect(box.fetches == 0)
         #expect(try #require(c.renderable).savedAt == t0)
+        #expect(c.host.cachedSavedAt == nil)
         await c.refresh()
         #expect(box.fetches == 1)
+        #expect(c.host.cachedSavedAt == t0)
         #expect(try #require(c.renderable).savedAt == t0)
     }
 

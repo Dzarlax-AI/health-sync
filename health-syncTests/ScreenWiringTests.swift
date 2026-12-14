@@ -104,6 +104,23 @@ struct ScreenWiringTests {
         #expect(native.calls == 1)
     }
 
+    @Test func failedRangeSwitchKeepsRetryForPreviousContent() async {
+        let fixture = Fixture()
+        defer { fixture.cleanUp() }
+        let model = DashboardScreenRequest.section("recovery").model(days: 30, makeHost: fixture.host)
+        await model.run()
+        let date = model.host.snapshotDate
+        #expect(date != nil)
+        model.selectRange(ScreenRange(param: "days", options: [7, 30], selected: 30), value: 7)
+        #expect(model.bannerDate == nil)
+        fixture.reply = .offline
+        await model.run()
+        #expect(model.bannerDate == date)
+        fixture.reply = .content
+        await model.refresh()
+        #expect(model.bannerDate == nil)
+    }
+
     @Test func snapshotShowsWhileNewHostRefreshes() async {
         let fixture = Fixture()
         defer { fixture.cleanUp() }
@@ -114,6 +131,7 @@ struct ScreenWiringTests {
         fixture.beforeReply = {
             native.observe(model)
             #expect(model.renderable?.savedAt != nil)
+            #expect(model.host.cachedSavedAt == nil)
             #expect(native.gate == .server)
         }
         await model.run()

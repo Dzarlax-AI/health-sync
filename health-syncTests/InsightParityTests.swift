@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
+    @Test func storyPreservesWholeSentencesAndNumbers() {
+        let parts = DayStoryView.parts("Вчера игра длилась 1.5 часа. Сегодня есть новые данные.")
+        #expect(parts.lead == "Вчера игра длилась 1.5 часа.")
+        #expect(parts.rest == "Сегодня есть новые данные.")
+        #expect(DayStoryView.parts("Tennis yesterday").rest.isEmpty)
+        #expect(DayStoryView.parts("Kako je prošlo? Odlično.").rest == "Odlično.")
+    }
+
     @Test func freshSlotsRenderIndependently() throws {
         let value = try InsightFixtures.snapshot(staleSlot: "recovery")
         #expect(value.aiInsight?.stance == "qualify")
@@ -71,6 +79,7 @@ struct InsightParityTests {
         #expect(TodayInsightsController.pollDelay(value, attempts: 0) == 900)
         #expect(TodayInsightsController.pollDelay(value, attempts: 10) == 900)
         #expect(TodayInsightsController.pollDelay(try response(state: "disabled"), attempts: 100) == 60)
+        #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(mode: "preview"), attempts: 15) == 120)
         #expect(TodayInsightsController.pollDelay(try response(state: "ready"), attempts: 0) == nil)
         #expect(TodayInsightsController.pollDelay(try response(state: "unknown", fresh: false), attempts: 0) == 60)
         #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(staleSlot: "sleep"), attempts: 0) == 60)
@@ -144,6 +153,24 @@ struct InsightParityTests {
         state.fail = true
         await controller.refresh()
         #expect(controller.response == nil)
+    }
+
+    @Test func manualRefreshReplacesSleepingPollDeadline() async {
+        var requests = 0
+        var waits: [Int] = []
+        weak var current: TodayInsightsController?
+        let controller = TodayInsightsController(loader: {
+            requests += 1
+            return try response(state: "generating", retry: requests == 1 ? 60 : 900)
+        }, context: { "account" }, prepare: {}, sleep: { seconds in
+            waits.append(seconds)
+            if waits.count > 1 { throw CancellationError() }
+            await current?.refresh()
+        })
+        current = controller
+        await controller.run()
+        #expect(requests == 2)
+        #expect(waits == [60, 900])
     }
 
     @Test func disabledPollsDoNotSpendGenerationBudget() async throws {
