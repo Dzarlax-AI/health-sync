@@ -12,12 +12,18 @@ struct ScreenContentView: View {
     var rangeControl: AnyView?
 
     var body: some View {
-        let blocks = ScreenBlockPresentation.renderedBlocks(response)
+        let combined = response.key == "today" && (response.catalog ?? 1) >= 5 &&
+            response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) ? insight("day_summary") : nil
+        let blocks = ScreenBlockPresentation.renderedBlocks(response).filter { combined == nil || $0.id != "today.insight" }
         let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
         VStack(alignment: .leading, spacing: .dsSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                 if index == controlIndex, let rangeControl { rangeControl }
-                ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
+                if block.id == "today.verdict", let combined {
+                    combined
+                } else {
+                    ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
+                }
             }
             if controlIndex >= blocks.count, let rangeControl { rangeControl }
         }

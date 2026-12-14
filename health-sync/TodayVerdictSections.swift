@@ -10,6 +10,7 @@ import SwiftUI
 struct TodayVerdictCard: View {
     let verdict: TodayVerdict
     var evening: TodayEvening?
+    var summary: DaySummary?
     var stale = false
 
     var body: some View {
@@ -23,7 +24,10 @@ struct TodayVerdictCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("today-verdict-update")
             }
-            if let assessed = verdict.assessedLabel {
+            if summary?.ai == true {
+                Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+            }
+            if summary == nil, let assessed = verdict.assessedLabel {
                 Text(assessed)
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
@@ -52,7 +56,7 @@ struct TodayVerdictCard: View {
         .padding(.dsSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .horizonSurface(cornerRadius: 26)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today-verdict")
     }
 
@@ -67,14 +71,17 @@ struct TodayVerdictCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("today-verdict-badge")
         }
-        if !verdict.title.isEmpty {
-            Text(verdict.title)
+        let title = summary?.title ?? verdict.title
+        if !title.isEmpty {
+            Text(title)
                 .font(.system(.title2, design: .rounded).weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }
-        if let reason = verdict.reason {
+        if let summary {
+            DaySummaryBody(story: summary, assessed: verdict.assessedLabel).id(summary.text)
+        } else if let reason = verdict.reason {
             Text(reason)
                 .font(.dsBodySm)
                 .foregroundStyle(Color.dsHorizonTextSecondary)

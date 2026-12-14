@@ -1,4 +1,8 @@
 import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var focusedWorkoutID: String? = nil
+}
 import Observation
 
 /// State of a `ServerScreenContainer`: the host of the current screen identity
@@ -145,9 +149,11 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
         .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
     }
 
+    @Environment(\.focusedWorkoutID) private var focusedWorkoutID
+
     @ViewBuilder
     private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
-        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero
+        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.workouts == nil
         let control = response.range.map { range in
             AnyView(ScreenRangeControl(range: range, selected: model.displayedRange(range), appearance: appearance) {
                 model.selectRange(range, value: $0)
@@ -163,6 +169,9 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                 SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                     Task { await model.refresh() }
                 }
+            }
+            if let feed = response.workouts {
+                WorkoutHistoryView(feed: feed, target: focusedWorkoutID)
             }
             if isEmpty {
                 if let control { control }

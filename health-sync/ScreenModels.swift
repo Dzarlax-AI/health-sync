@@ -474,6 +474,7 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     let blocks: [ScreenBlock]
     /// Number of JSON elements in `blocks` before validation.
     let wireBlockCount: Int
+    var workouts: WorkoutFeed? = nil
     /// A `hero` object was present on the wire (valid or not).
     let heroOnWire: Bool
     /// Catalog the server used (v2 responses only).
@@ -497,7 +498,7 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     var hasRenderableHero: Bool { hero?.isRenderable ?? false }
 
     private enum CodingKeys: String, CodingKey {
-        case key, enabled, lang, title, date, labels, hero, blocks, catalog, params, range
+        case key, enabled, lang, title, date, labels, hero, blocks, catalog, params, range, workouts
         case generatedAt = "generated_at"
         case refreshAfterSeconds = "refresh_after_seconds"
     }
@@ -536,6 +537,9 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
         catalog = try? c.decode(Int.self, forKey: .catalog)
         params = (try? c.decode([String: ScreenWire.LossyString].self, forKey: .params))
             .map { $0.compactMapValues(\.value).filter { !$0.key.isEmpty && !$0.value.isEmpty } }
+        if enabled, key == "section", params?["section"] == "activity", (catalog ?? 1) >= 5 {
+            workouts = try? c.decode(WorkoutFeed.self, forKey: .workouts)
+        }
         range = (try? c.decode(ScreenWire.RawRange.self, forKey: .range))?.validated()
         refreshAfterSeconds = try? c.decode(Int.self, forKey: .refreshAfterSeconds)
     }
@@ -591,7 +595,7 @@ nonisolated enum ScreenOutcome: Sendable, Equatable {
     /// screen and drops the snapshot).
     static func classify(_ response: ScreenResponse, expectedKey: String) -> ScreenOutcome {
         guard response.key == expectedKey else { return .failed }
-        if !response.renderableBlocks.isEmpty || response.hasRenderableHero { return .success(response) }
+        if !response.renderableBlocks.isEmpty || response.hasRenderableHero || response.workouts != nil { return .success(response) }
         if response.wireBlockCount == 0 && !response.heroOnWire { return .empty(response) }
         return .failed
     }

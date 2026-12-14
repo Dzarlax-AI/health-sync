@@ -8,6 +8,7 @@ import Charts
 /// single source of truth for explanations.
 struct SectionDetailView: View {
     let sectionKey: String
+    let workoutID: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The briefing: the recovery hero's score, and "today" for every dated value.
     @State private var recoveryBriefing: BriefingResponse?
@@ -40,7 +41,8 @@ struct SectionDetailView: View {
     @State private var showsServerScreen = false
     @State private var screen: ServerScreenContainerModel
 
-    init(sectionKey: String) {
+    init(sectionKey: String, workoutID: String? = nil) {
+        self.workoutID = workoutID
         self.sectionKey = sectionKey
         _screen = State(initialValue: DashboardScreenRequest.section(sectionKey).model(days: DashboardScreenRequest.sectionDays))
     }
@@ -58,6 +60,7 @@ struct SectionDetailView: View {
             } empty: {
                 emptyRange
             }
+            .environment(\.focusedWorkoutID, workoutID)
             .foregroundStyle(Color.dsHorizonText)
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
@@ -97,6 +100,9 @@ struct SectionDetailView: View {
                 if let loadError {
                     SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
                                       lastLoadedAt: lastLoadedAt) { Task { await load() } }
+                }
+                if sectionKey == "activity", let feed = s.workouts {
+                    WorkoutHistoryView(feed: feed, target: workoutID)
                 }
                 sectionHero(s)
                 let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
