@@ -162,25 +162,25 @@
         }
       }
     },
-    "No recent pulse measurements": {
+    "No recent resting heart rate or HRV data": {
       "comment": "Today v2 verdict status when the server sent no title",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No recent pulse measurements"
+            "value": "No recent resting heart rate or HRV data"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Давно нет новых измерений пульса"
+            "value": "Давно нет данных о пульсе в покое или ВСР"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nema skorijih merenja pulsa"
+            "value": "Nema novih podataka o pulsu u mirovanju ili HRV"
           }
         }
       }

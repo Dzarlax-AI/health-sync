@@ -159,7 +159,7 @@ struct TodayVerdictCard: View {
     static func fallbackTitle(_ state: String) -> LocalizedStringKey {
         switch state {
         case "waiting_sleep": return "Waiting for last night’s sleep data"
-        case "stale_watch": return "No recent pulse measurements"
+        case "stale_watch": return "No recent resting heart rate or HRV data"
         case "no_measurements": return "No measurements yet today"
         case "updating": return "Today’s assessment is updating"
         default: return "Today’s assessment is not ready yet"
