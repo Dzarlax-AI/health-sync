@@ -13800,24 +13800,24 @@
         }
       }
     },
-    "The sleep goal must be between 3 and 14 hours.": {
+    "The sleep goal must be between 5 and 11 hours.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The sleep goal must be between 3 and 14 hours."
+            "value": "The sleep goal must be between 5 and 11 hours."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цель сна должна быть от 3 до 14 часов."
+            "value": "Цель сна должна быть от 5 до 11 часов."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cilj sna mora biti između 3 i 14 sati."
+            "value": "Cilj sna mora biti između 5 i 11 sati."
           }
         }
       }

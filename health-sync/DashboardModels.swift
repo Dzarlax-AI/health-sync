@@ -47,8 +47,18 @@ struct BriefingResponse: Decodable, Sendable {
 
     /// Optional (server PR #371); each decodes leniently, so an older server
     /// or a malformed value leaves it nil and the briefing still loads.
+    struct Serving: Decodable, Sendable { let status: String }
+    var servingRaw: Lenient<Serving>? = nil
+    var bankStatusRaw: Lenient<String>? = nil
     var todayRaw: Lenient<String>? = nil
     var readinessLatestRaw: Lenient<DatedValue>? = nil
+    struct Guidance: Decodable, Sendable {
+        let action: String
+        let label: String
+        let reason: String
+    }
+    var guidanceRaw: Lenient<Guidance>? = nil
+    var reserveRaw: Lenient<Int>? = nil
     var energyLatestRaw: Lenient<DatedValue>? = nil
 
     /// The server's calendar day for "today" (`today`), when it sends one.
@@ -60,10 +70,44 @@ struct BriefingResponse: Decodable, Sendable {
     /// The latest energy value and its day, whether or not it is today's.
     var energyLatest: DatedValue? { energyLatestRaw?.value }
 
+    var displayedEnergyBank: EnergyBank? {
+        guard bankStatusRaw?.value != "stale", var bank = energyBank else { return nil }
+        if let guidance = guidanceRaw?.value, !guidance.action.isEmpty,
+           bank.actionVerdict != "insufficient_data", bank.actionVerdict != guidance.action {
+            bank.actionVerdict = guidance.action
+            bank.verdictLabel = guidance.label
+            bank.verdictReason = guidance.reason
+        }
+        return bank
+    }
+    var standaloneEnergy: DatedValue? {
+        guard displayedEnergyBank == nil else { return nil }
+        if bankStatusRaw?.value != "stale", let reserve = reserveRaw?.value {
+            return DatedValue(value: Double(reserve), date: date)
+        }
+        return energyLatest
+    }
+    var displayedEnergyDate: String? {
+        guard let bank = displayedEnergyBank else { return standaloneEnergy?.date }
+        return LatestDating.day(bank.valueDate) ?? date
+    }
+    var displayedRecovery: DatedValue? {
+        let status = servingRaw?.value?.status
+        if status == "missing" || status == "stale" { return readinessLatest }
+        if let score = readinessToday ?? recoveryPct {
+            return DatedValue(value: Double(score), date: date)
+        }
+        return readinessLatest
+    }
+
     enum CodingKeys: String, CodingKey {
         case date, greeting, overall, headline, sections, highlights
+        case servingRaw = "readiness_serving"
+        case bankStatusRaw = "energy_bank_status"
         case todayRaw = "today"
         case readinessLatestRaw = "readiness_latest"
+        case guidanceRaw = "today_guidance"
+        case reserveRaw = "energy_bank_current"
         case energyLatestRaw = "energy_latest"
         case readinessExplanationKey = "readiness_explanation_key"
         case readinessScore      = "readiness_score"
@@ -149,7 +193,7 @@ struct SleepQuality: Decodable, Sendable {
 
 extension BriefingResponse {
     /// "Why?" keys; nil hides the entry point (older servers).
-    var energyExplanationKey: String? { ExplanationKey.normalized(energyBank?.explanationKey) }
+    var energyExplanationKey: String? { ExplanationKey.normalized(displayedEnergyBank?.explanationKey) }
     var sleepScoreExplanationKey: String? { ExplanationKey.normalized(sleepQuality?.explanationKey) }
 
     /// The server explains `sleep_score` only for the briefing's own date, so
@@ -169,12 +213,12 @@ struct EnergyBank: Decodable, Sendable {
     /// `push_hard` / `moderate` / `active_recovery` / `rest` today,
     /// open enum so the server can introduce new values without
     /// breaking decode.
-    let actionVerdict: String
+    var actionVerdict: String
     /// Localized rendering of `actionVerdict` from the server's i18n
     /// (`health_dashboard` PR #84). Falls back to `actionVerdict`
     /// when an older server omits the field.
-    let verdictLabel: String?
-    let verdictReason: String
+    var verdictLabel: String?
+    var verdictReason: String
     let components: [EnergyBankComponent]?
     /// Multi-channel stress signals from the server's v2.2 methodology.
     /// `flag_details` carries server-localized chip text (`label` +
@@ -188,11 +232,13 @@ struct EnergyBank: Decodable, Sendable {
     let explanationKey: String?
     /// Morning level as the server recorded it; absent when the server
     /// could not record it (e.g. the bank went below zero) or is older.
+    var valueDate: String? = nil
     let morningLevel: Int?
 
     enum CodingKeys: String, CodingKey {
         case capacity, current, strain, stress, components
         case explanationKey = "explanation_key"
+        case valueDate = "value_date"
         case morningLevel  = "morning_level"
         case drainSoFar    = "drain_so_far"
         case actionVerdict = "action_verdict"
