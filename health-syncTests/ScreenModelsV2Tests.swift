@@ -327,14 +327,14 @@ nonisolated struct ScreenModelsV2Tests {
 
     // MARK: Request
 
-    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog3() {
+    @Test func screenQueryIsSortedAndAlwaysAsksForCatalog4() {
         let items = ServerClient.screenQuery(params: ["section": "recovery", "days": "30", "lang": "xx", "catalog": "9"], lang: "ru")
         #expect(items.map(\.name) == ["lang", "catalog", "days", "section"])
-        #expect(items.map(\.value) == ["ru", "3", "30", "recovery"])
+        #expect(items.map(\.value) == ["ru", "4", "30", "recovery"])
         #expect(ServerClient.screenQuery(params: [:], lang: "en").map(\.name) == ["lang", "catalog"])
         var comps = URLComponents(string: "https://h.example/api/screens/section")!
         comps.queryItems = ServerClient.screenQuery(params: ["x": "a b&c"], lang: "ru")
-        #expect(comps.percentEncodedQuery == "lang=ru&catalog=3&x=a%20b%26c")
+        #expect(comps.percentEncodedQuery == "lang=ru&catalog=4&x=a%20b%26c")
     }
 
     // MARK: Lenient optional fields

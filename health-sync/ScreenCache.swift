@@ -11,7 +11,7 @@ nonisolated enum ScreenLoadState: Sendable, Equatable {
     case loading
     /// Server response, shown as is.
     case fresh(ScreenResponse)
-    /// Last good snapshot shown because the latest request failed.
+    /// Stored content shown during refresh or after a failure.
     case cached(ScreenResponse, savedAt: Date)
     /// Failed with no snapshot: the current error state.
     case error
@@ -56,6 +56,10 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     let screen: String
     private(set) var account: String?
     private(set) var state: ScreenLoadState
+    // Reading a stored screen is normal on launch. Only a failed request
+    // for the current generation warrants a retry banner.
+    private var failedGeneration: Int?
+    var refreshFailed: Bool { failedGeneration == generation }
     private(set) var generation = 0
     /// Bumped by everything that invalidates stored content (account change, disable, access denied).
     /// A new request does not bump it, so a disk read that overlaps `beginRequest` still lands.
@@ -70,6 +74,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
 
     static func == (l: Self, r: Self) -> Bool {
         l.screen == r.screen && l.account == r.account && l.state == r.state && l.generation == r.generation && l.epoch == r.epoch
+            && l.refreshFailed == r.refreshFailed
             && l.snapshot?.response == r.snapshot?.response && l.snapshot?.savedAt == r.snapshot?.savedAt
     }
 
@@ -159,6 +164,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
     }
 
     private mutating func fallback() -> [ScreenEffect] {
+        failedGeneration = generation
         if let snapshot {
             state = .cached(snapshot.response, savedAt: snapshot.savedAt)
         } else {

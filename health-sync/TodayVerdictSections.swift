@@ -158,9 +158,9 @@ struct TodayVerdictCard: View {
     /// Literal keys so each one is localized.
     static func fallbackTitle(_ state: String) -> LocalizedStringKey {
         switch state {
-        case "waiting_sleep": return "Waiting for sleep data from your watch"
-        case "stale_watch": return "Your watch has not sent data lately"
-        case "no_measurements": return "No measurements from your watch yet"
+        case "waiting_sleep": return "Waiting for last night’s sleep data"
+        case "stale_watch": return "No recent pulse measurements"
+        case "no_measurements": return "No measurements yet today"
         case "updating": return "Today’s assessment is updating"
         default: return "Today’s assessment is not ready yet"
         }
@@ -330,7 +330,7 @@ struct TodayMonitorBlock: View {
                 .foregroundStyle(Color.dsHorizonText)
                 .accessibilityAddTraits(.isHeader)
             if tiles.isEmpty {
-                Text("The monitor fills in once your watch sends today’s measurements.")
+                Text("Today’s measurements will appear here as they arrive.")
                     .font(.dsBodySm)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .padding(.dsSpacing)

@@ -114,6 +114,7 @@ struct ScreenWiringTests {
         fixture.beforeReply = {
             native.observe(model)
             #expect(model.renderable?.savedAt != nil)
+            #expect(model.host.cachedSavedAt == nil)
             #expect(native.gate == .server)
         }
         await model.run()

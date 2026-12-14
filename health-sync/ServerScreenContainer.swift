@@ -154,7 +154,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                                  date: SleepScreenController.headerDate(response, savedAt: savedAt))
                     .domainHero(appearance)
             }
-            if let savedAt {
+            if let savedAt = model.host.cachedSavedAt {
                 SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                     Task { await model.refresh() }
                 }

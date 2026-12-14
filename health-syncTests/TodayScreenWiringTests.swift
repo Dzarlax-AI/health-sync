@@ -72,6 +72,26 @@ struct TodayScreenWiringTests {
         #expect(native.insightRefreshes == 4)
     }
 
+    @Test func cachedTodayWarnsOnlyAfterFailedRefresh() async {
+        let fixture = ScreenWiringTests.Fixture()
+        defer { fixture.cleanUp() }
+        await TodayScreenLayout.makeModel(makeHost: fixture.host).run()
+        let model = TodayScreenLayout.makeModel(makeHost: fixture.host)
+        fixture.beforeReply = {
+            #expect(model.renderable?.savedAt != nil)
+            #expect(model.host.cachedSavedAt == nil)
+        }
+        fixture.reply = .offline
+        await model.run()
+        #expect(model.host.cachedSavedAt != nil)
+        fixture.reply = .content
+        await model.refresh()
+        fixture.beforeReply = nil
+        #expect(model.renderable != nil)
+        #expect(model.renderable?.savedAt == nil)
+        #expect(model.host.cachedSavedAt == nil)
+    }
+
     @Test func verdictTimeoutRespectsLayoutAndRefreshOwnership() async {
         let fixture = ScreenWiringTests.Fixture()
         defer { fixture.cleanUp() }

@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
+    @Test func storyPreservesWholeSentencesAndNumbers() {
+        let parts = DayStoryView.parts("Вчера игра длилась 1.5 часа. Сегодня есть новые данные.")
+        #expect(parts.lead == "Вчера игра длилась 1.5 часа.")
+        #expect(parts.rest == "Сегодня есть новые данные.")
+        #expect(DayStoryView.parts("Tennis yesterday").rest.isEmpty)
+        #expect(DayStoryView.parts("Kako je prošlo? Odlično.").rest == "Odlično.")
+    }
+
     @Test func freshSlotsRenderIndependently() throws {
         let value = try InsightFixtures.snapshot(staleSlot: "recovery")
         #expect(value.aiInsight?.stance == "qualify")
@@ -71,6 +79,7 @@ struct InsightParityTests {
         #expect(TodayInsightsController.pollDelay(value, attempts: 0) == 900)
         #expect(TodayInsightsController.pollDelay(value, attempts: 10) == 900)
         #expect(TodayInsightsController.pollDelay(try response(state: "disabled"), attempts: 100) == 60)
+        #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(mode: "preview"), attempts: 15) == 120)
         #expect(TodayInsightsController.pollDelay(try response(state: "ready"), attempts: 0) == nil)
         #expect(TodayInsightsController.pollDelay(try response(state: "unknown", fresh: false), attempts: 0) == 60)
         #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(staleSlot: "sleep"), attempts: 0) == 60)

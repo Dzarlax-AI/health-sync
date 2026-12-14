@@ -215,7 +215,7 @@ struct SleepView: View {
         DomainPageHeader(title: response.title ?? String(localized: "Sleep"),
                          date: SleepScreenController.headerDate(response, savedAt: savedAt))
             .domainHero(.sleep)
-        if let savedAt {
+        if let savedAt = screen.host.cachedSavedAt {
             SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
                 Task { await screen.refresh() }
             }
