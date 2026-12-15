@@ -184,9 +184,15 @@ def remote_apply(anchor, days):
                           internal, "/api/admin/users/review/api-key", env["API_KEY"])["api_key"]}), flush=True)
 
 
+def iso_date(value):
+    if datetime.strptime(value, "%Y-%m-%d").date().isoformat() != value:
+        raise argparse.ArgumentTypeError("anchor must be YYYY-MM-DD")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--anchor", default=datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat())
+    parser.add_argument("--anchor", type=iso_date, default=datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat())
     parser.add_argument("--days", type=int, default=120)
     parser.add_argument("--apply", action="store_true", help="write on the production host via `ssh ovh`")
     parser.add_argument("--remote-apply", action="store_true", help=argparse.SUPPRESS)
