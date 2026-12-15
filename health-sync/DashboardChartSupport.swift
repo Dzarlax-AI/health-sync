@@ -38,13 +38,14 @@ enum DashboardChartAxis {
 
 /// Dashboard series are calendar days decoded at GMT midnight; `DisplayFormat`
 /// formats them in GMT, so the device zone never shows the day before.
-func dashboardDateAxis(ticks: [Date], style: DisplayFormat.DayStyle = .short) -> some AxisContent {
+func dashboardDateAxis(ticks: [Date], style: DisplayFormat.DayStyle = .short,
+                       locale: Locale = DisplayFormat.locale) -> some AxisContent {
     AxisMarks(values: ticks) { value in
         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
             .foregroundStyle(Color.dsHorizonBorder)
         AxisValueLabel(anchor: DashboardChartAxis.anchor(index: value.index, count: value.count)) {
             if let date = value.as(Date.self) {
-                Text(verbatim: DisplayFormat.day(date, style: style))
+                Text(verbatim: DisplayFormat.day(date, style: style, locale: locale))
             }
         }
         .foregroundStyle(Color.dsHorizonTextSecondary)

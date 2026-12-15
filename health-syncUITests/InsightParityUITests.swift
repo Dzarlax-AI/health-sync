@@ -91,7 +91,12 @@ final class InsightParityUITests: XCTestCase {
         for state in ["disabled", "generating"] {
             let app = launch(extra: ["--insights-missing-values", "--insights-\(state)"])
             XCTAssertTrue(element("today-ring-energy", app).waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "—")).count >= 3)
+            // No briefing values: energy and recovery show a dash, never 0; sleep
+            // falls back to the latest night with its date (#59).
+            XCTAssertEqual(element("today-ring-energy", app).value as? String, "—")
+            XCTAssertEqual(element("today-ring-recovery", app).value as? String, "—")
+            XCTAssertEqual(element("today-ring-sleep", app).label, "Sleep · Sep 25")
+            XCTAssertEqual(element("today-ring-sleep", app).value as? String, "8h 20m")
             XCTAssertFalse(element("ai-insight-overall", app).exists)
             XCTAssertEqual(app.staticTexts["AI insight is updating"].exists, state == "generating")
             capture("Missing metrics AI \(state)", app)
@@ -160,7 +165,7 @@ final class InsightParityUITests: XCTestCase {
             let app = launch(extra: dark ? ["--ui-test-force-dark-mode"] : [])
             app.tabBars.buttons["Trends"].tap()
             for (key, title) in [("recovery", "Recovery"), ("activity", "Activity"), ("cardio", "Cardio")] {
-                let row = app.staticTexts[title].firstMatch
+                let row = app.buttons["trends-section-\(key)"]
                 scrollToElement(row, in: app, scrollView: app.scrollViews["trends-scroll"])
                 XCTAssertTrue(row.isHittable)
                 row.tap()

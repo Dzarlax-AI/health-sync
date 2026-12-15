@@ -13,8 +13,10 @@ final class HorizonAppearanceUITests: XCTestCase {
             launchTestApplication(app)
             XCTAssertTrue(app.scrollViews["today-scroll"].waitForExistence(timeout: 5))
             let sleepGauge = app.buttons["today-ring-sleep"]
-            XCTAssertTrue(sleepGauge.label.contains("Эффективность сна"))
-            XCTAssertEqual(app.staticTexts["today-ring-caption-sleep"].label, "Сон")
+            // Without a sleep score the ring shows the latest night, dated (#59).
+            XCTAssertTrue(sleepGauge.label.hasPrefix("Сон за ночь"), sleepGauge.label)
+            XCTAssertEqual(sleepGauge.value as? String, "8 ч 20 мин")
+            XCTAssertEqual(app.staticTexts["today-ring-caption-sleep"].label, "Сон за ночь · 25 сент.")
             capture("Horizon Today \(dark ? "dark" : "light")", app)
             app.tabBars.buttons["Сон"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["domain-hero-sleep"].firstMatch.waitForExistence(timeout: 5))

@@ -4,6 +4,38 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
+    @Test func storyPreservesWholeSentencesAndNumbers() {
+        let parts = DayStoryView.parts("Вчера игра длилась 1.5 часа. Сегодня есть новые данные.")
+        #expect(parts.lead == "Вчера игра длилась 1.5 часа.")
+        #expect(parts.rest == "Сегодня есть новые данные.")
+        #expect(DayStoryView.parts("Tennis yesterday").rest.isEmpty)
+        #expect(DayStoryView.parts("Kako je prošlo? Odlično.").rest == "Odlično.")
+    }
+
+    @Test func daySummaryRequiresCurrentVerdictAndMatchingReview() throws {
+        func decode(fresh: Bool = true, ai: Bool = false, state: String = "ready", reviewed: String? = nil) throws -> TodayInsightsResponse {
+            var object: [String: Any] = [
+                "date": "2026-09-26", "decision_id": "test", "snapshot_version": "test",
+                "generation": ["state": "ready", "fresh_for_snapshot": fresh, "narrative_mode": "preview",
+                               "slots": [["key": "overall", "state": "ready", "fresh_for_snapshot": fresh]]],
+                "primary": ["state": "context", "title": "Test", "observation": "Test", "meaning": "", "evidence_ids": [], "fallback": true],
+                "verdict": ["state": state, "title": "Daily guidance"],
+                "day_story": ["title": "Day", "text": "Today's update", "ai": ai,
+                              "workout": ["id": "abc", "date": "2026-09-25", "label": "Tennis"]]
+            ]
+            if let reviewed {
+                object["ai_insight"] = ["text": reviewed, "stance": "", "fact_ids": ["synthetic"]]
+            }
+            return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        #expect(try decode().liveSummary?.workout?.id == "abc")
+        #expect(try decode(ai: true).liveSummary == nil)
+        #expect(try decode(ai: true, reviewed: "Today's update").liveSummary?.ai == true)
+        #expect(try decode(ai: true, reviewed: "Previous update").liveSummary == nil)
+        #expect(try decode(fresh: false).liveSummary == nil)
+        #expect(try decode(state: "preliminary").liveSummary == nil)
+    }
+
     @Test func freshSlotsRenderIndependently() throws {
         let value = try InsightFixtures.snapshot(staleSlot: "recovery")
         #expect(value.aiInsight?.stance == "qualify")
@@ -71,6 +103,7 @@ struct InsightParityTests {
         #expect(TodayInsightsController.pollDelay(value, attempts: 0) == 900)
         #expect(TodayInsightsController.pollDelay(value, attempts: 10) == 900)
         #expect(TodayInsightsController.pollDelay(try response(state: "disabled"), attempts: 100) == 60)
+        #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(mode: "preview"), attempts: 15) == 120)
         #expect(TodayInsightsController.pollDelay(try response(state: "ready"), attempts: 0) == nil)
         #expect(TodayInsightsController.pollDelay(try response(state: "unknown", fresh: false), attempts: 0) == 60)
         #expect(TodayInsightsController.pollDelay(try InsightFixtures.snapshot(staleSlot: "sleep"), attempts: 0) == 60)
@@ -102,7 +135,10 @@ struct InsightParityTests {
         }
     }
 
-    @Test func cancellationRejectsLateResponse() async throws {
+    /// A received answer for the same account and day is kept even when the
+    /// view's task was cancelled meanwhile (leaving and returning must never
+    /// empty the screen); the account/day checks above still reject it.
+    @Test func cancellationKeepsReceivedResponseForSameContext() async throws {
         let gate = SnapshotGate()
         let controller = TodayInsightsController(loader: { await gate.load() }, context: { "account" }, prepare: {})
         let task = Task { await controller.refresh() }
@@ -110,7 +146,7 @@ struct InsightParityTests {
         task.cancel()
         gate.finish(try InsightFixtures.snapshot())
         await task.value
-        #expect(controller.response == nil)
+        #expect(controller.response != nil)
     }
 
     @Test func transientErrorKeepsMarkedFactsButUnauthorizedClearsThem() async throws {
@@ -141,6 +177,24 @@ struct InsightParityTests {
         state.fail = true
         await controller.refresh()
         #expect(controller.response == nil)
+    }
+
+    @Test func manualRefreshReplacesSleepingPollDeadline() async {
+        var requests = 0
+        var waits: [Int] = []
+        weak var current: TodayInsightsController?
+        let controller = TodayInsightsController(loader: {
+            requests += 1
+            return try response(state: "generating", retry: requests == 1 ? 60 : 900)
+        }, context: { "account" }, prepare: {}, sleep: { seconds in
+            waits.append(seconds)
+            if waits.count > 1 { throw CancellationError() }
+            await current?.refresh()
+        })
+        current = controller
+        await controller.run()
+        #expect(requests == 2)
+        #expect(waits == [60, 900])
     }
 
     @Test func disabledPollsDoNotSpendGenerationBudget() async throws {

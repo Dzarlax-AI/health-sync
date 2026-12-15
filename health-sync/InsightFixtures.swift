@@ -193,7 +193,7 @@ enum InsightFixtures {
         var verdict: [String: Any] = [
             "state": waiting ? "waiting_sleep" : "ready", "mode": signal ? "active_recovery" : "moderate",
             "day_part": evening ? "evening" : "morning",
-            "title": waiting ? t("Waiting for sleep data from your watch", "Жду данные сна с часов", "Čekam podatke o snu sa sata")
+            "title": waiting ? t("Waiting for last night’s sleep data", "Ждём данные о сне за ночь", "Čekamo podatke o snu za prošlu noć")
                 : evening ? t("🌙 Keep the evening calm", "🌙 Оставь вечер спокойным", "🌙 Ostavi veče mirnim")
                 : t("A light day today", "Сегодня — лёгкий день", "Danas je lak dan"),
             "assessed_at": "2026-09-26T06:10:00Z",

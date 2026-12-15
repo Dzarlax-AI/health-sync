@@ -32,6 +32,23 @@ struct LatestValueDatingTests {
         #expect(b.effectiveToday == "2026-12-07")
     }
 
+    @Test func partialSleepCapsEnergyWithoutChangingTheMeasurement() throws {
+        let b = try briefing(#""energy_bank":{"current":84,"capacity":90,"drain_so_far":6,"strain":0,"stress":0,"action_verdict":"push_hard","verdict_reason":"uncapped"},"today_guidance":{"action":"moderate","label":"Moderate","reason":"Partial sleep"}"#)
+        #expect(b.displayedEnergyBank?.current == 84)
+        #expect(b.displayedEnergyBank?.verdictReason == "Partial sleep")
+        #expect(b.displayedEnergyBank?.actionVerdict == "moderate")
+        #expect(b.energyBank?.actionVerdict == "push_hard")
+        let zero = try briefing(#""energy_bank_current":0,"energy_latest":{"date":"2026-12-06","value":44}"#)
+        #expect(zero.standaloneEnergy == DatedValue(value: 0, date: "2026-12-07"))
+    }
+
+    @Test func unchangedActionStillUsesFinalExplanation() throws {
+        let b = try briefing(#""energy_bank":{"current":84,"capacity":90,"drain_so_far":6,"strain":0,"stress":0,"action_verdict":"moderate","verdict_reason":"uncapped"},"today_guidance":{"action":"moderate","label":"Moderate","reason":"Partial sleep"}"#)
+        #expect(b.displayedEnergyBank?.verdictLabel == "Moderate")
+        #expect(b.displayedEnergyBank?.verdictReason == "Partial sleep")
+        #expect(b.energyBank?.verdictReason == "uncapped")
+    }
+
     @Test func todayFieldWinsOverDate() throws {
         #expect(try briefing(#""today":"2026-12-08""#).effectiveToday == "2026-12-08")
     }
@@ -56,6 +73,16 @@ struct LatestValueDatingTests {
         let b = try briefing(#""readiness_latest":{"value":"x","date":"2026-12-06"},"energy_latest":{"value":40,"date":"2026-12-06T08:00:00Z"}"#)
         #expect(b.readinessLatest == nil)
         #expect(b.energyLatest == DatedValue(value: 40, date: "2026-12-06"))
+    }
+
+    @Test func delayedMorningUsesMeasurementDates() throws {
+        let b = try briefing(#""energy_bank":{"value_date":"2026-12-05","current":44,"capacity":80,"drain_so_far":0,"strain":0,"stress":0,"action_verdict":"insufficient_data","verdict_reason":""},"readiness_serving":{"status":"stale"},"recovery_pct":90,"readiness_latest":{"date":"2026-12-06","value":0}"#)
+        #expect(b.displayedEnergyDate == "2026-12-05")
+        #expect(b.displayedEnergyBank?.current == 44)
+        #expect(b.displayedRecovery == DatedValue(value: 0, date: "2026-12-06"))
+        let updated = try briefing(#""readiness_serving":{"status":"fresh"},"readiness_today":65,"recovery_pct":90,"energy_bank_status":"stale","energy_latest":{"date":"2026-12-05","value":44}"#)
+        #expect(updated.displayedRecovery == DatedValue(value: 65, date: "2026-12-07"))
+        #expect(updated.displayedEnergyDate == "2026-12-05")
     }
 
     // MARK: Card and section details

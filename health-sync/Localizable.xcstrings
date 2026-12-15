@@ -116,94 +116,94 @@
         }
       }
     },
-    "The monitor fills in once your watch sends today’s measurements.": {
+    "Today’s measurements will appear here as they arrive.": {
       "comment": "Today v2 monitor without tiles",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The monitor fills in once your watch sends today’s measurements."
+            "value": "Today’s measurements will appear here as they arrive."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Монитор заполнится, когда часы пришлют сегодняшние измерения."
+            "value": "Здесь появятся сегодняшние измерения, когда они поступят."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Monitor će se popuniti kada sat pošalje današnja merenja."
+            "value": "Ovde će se pojaviti današnja merenja čim stignu."
           }
         }
       }
     },
-    "Waiting for sleep data from your watch": {
+    "Waiting for last night’s sleep data": {
       "comment": "Today v2 verdict status when the server sent no title",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Waiting for sleep data from your watch"
+            "value": "Waiting for last night’s sleep data"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Жду данные сна с часов"
+            "value": "Ждём данные о сне за ночь"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Čekam podatke o snu sa sata"
+            "value": "Čekamo podatke o snu za prošlu noć"
           }
         }
       }
     },
-    "Your watch has not sent data lately": {
+    "No recent resting heart rate or HRV data": {
       "comment": "Today v2 verdict status when the server sent no title",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your watch has not sent data lately"
+            "value": "No recent resting heart rate or HRV data"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Часы давно не присылали данные"
+            "value": "Давно нет данных о пульсе в покое или ВСР"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sat odavno nije slao podatke"
+            "value": "Nema novih podataka o pulsu u mirovanju ili HRV"
           }
         }
       }
     },
-    "No measurements from your watch yet": {
+    "No measurements yet today": {
       "comment": "Today v2 verdict status when the server sent no title",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No measurements from your watch yet"
+            "value": "No measurements yet today"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пока нет измерений с часов"
+            "value": "Сегодня измерений пока нет"
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Još nema merenja sa sata"
+            "value": "Danas još nema merenja"
           }
         }
       }
@@ -2066,6 +2066,29 @@
         }
       }
     },
+    "%lldd": {
+      "comment": "Period option, days",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldd"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldд"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldd"
+          }
+        }
+      }
+    },
     "7d": {
       "localizations": {
         "en": {
@@ -3623,6 +3646,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sati"
+          }
+        }
+      }
+    },
+    "Minutes": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Минуты"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minutes"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minuti"
           }
         }
       }
@@ -13755,24 +13800,24 @@
         }
       }
     },
-    "The sleep goal must be between 3 and 14 hours.": {
+    "The sleep goal must be between 5 and 11 hours.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The sleep goal must be between 3 and 14 hours."
+            "value": "The sleep goal must be between 5 and 11 hours."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цель сна должна быть от 3 до 14 часов."
+            "value": "Цель сна должна быть от 5 до 11 часов."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cilj sna mora biti između 3 i 14 sati."
+            "value": "Cilj sna mora biti između 5 i 11 sati."
           }
         }
       }

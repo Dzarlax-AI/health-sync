@@ -116,9 +116,9 @@ struct TodayHeroBlock: View {
                 VStack(spacing: 2) {
                     // One rule with the sleep ring: until today's bank exists
                     // the ring shows the latest energy the server has, dated.
-                    let bank = briefing.energyBank
-                    let latest = bank == nil ? briefing.energyLatest : nil
-                    let older = latest.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
+                    let bank = briefing.displayedEnergyBank
+                    let latest = briefing.standaloneEnergy
+                    let older = LatestDating.shortDate(briefing.displayedEnergyDate, today: briefing.effectiveToday)
                     let energyTitle: LocalizedStringKey = older.map { "Energy of \($0)" } ?? "Energy now"
                     NavigationLink { EnergyView() } label: {
                         if let latest {
@@ -127,7 +127,7 @@ struct TodayHeroBlock: View {
                         } else {
                             gauge(value: bank?.current.formatted() ?? "—", score: bank?.current,
                                   label: bank == nil ? "Current energy" : "of 100",
-                                  title: "Energy now", fraction: bank.map { Double($0.current) / 100 }, appearance: .energy)
+                                  title: energyTitle, fraction: bank.map { Double($0.current) / 100 }, appearance: .energy)
                         }
                     }.accessibilityIdentifier("today-ring-energy")
                     if older != nil {
@@ -136,28 +136,20 @@ struct TodayHeroBlock: View {
                     } else {
                         caption(title: "Energy now", appearance: .energy, key: briefing.energyExplanationKey)
                     }
-                    if let morning = bank?.morningLevel {
+                    if older == nil, let morning = bank?.morningLevel {
                         Text("Morning: \(morning)")
                             .font(.caption2).foregroundStyle(Color.dsHorizonTextSecondary)
                             .accessibilityIdentifier("today-energy-morning")
                     }
                 }
                 VStack(spacing: 2) {
-                    // recovery_pct is the 0-100 recovery score (points, not a
-                    // percentage); its explanation is the readiness key. Until
-                    // today's score arrives the ring shows the latest one, dated.
-                    let pct = briefing.recoveryPct
-                    let latest = pct == nil ? briefing.readinessLatest : nil
+                    let latest = briefing.displayedRecovery
                     let older = latest.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
                     let recoveryTitle: LocalizedStringKey = older.map { "Recovery of \($0)" } ?? "Recovery this morning"
                     NavigationLink { SectionDetailView(sectionKey: "recovery") } label: {
-                        if let latest {
-                            gauge(value: "\(latest.wholeNumber)", score: latest.wholeNumber, label: "of 100",
-                                  title: recoveryTitle, fraction: latest.value / 100, appearance: .recovery)
-                        } else {
-                            gauge(value: pct.map { "\($0)" } ?? "—", score: pct, label: "of 100", title: "Recovery this morning",
-                                  fraction: pct.map { Double($0) / 100 }, appearance: .recovery)
-                        }
+                        gauge(value: latest.map { "\($0.wholeNumber)" } ?? "—", score: latest?.wholeNumber,
+                              label: "of 100", title: recoveryTitle,
+                              fraction: latest.map { $0.value / 100 }, appearance: .recovery)
                     }.accessibilityIdentifier("today-ring-recovery")
                     if older != nil {
                         caption(title: recoveryTitle, appearance: .recovery, key: nil)
@@ -261,7 +253,7 @@ struct TodayHeroBlock: View {
 
     private var shouldShowHeroDetails: Bool {
         if let headline = briefing.headline, !headline.detail.isEmpty { return true }
-        if briefing.energyBank != nil { return true }
+        if briefing.displayedEnergyBank != nil { return true }
         return !history.isEmpty
     }
 
@@ -664,7 +656,7 @@ private struct TodayHeroDetails: View {
                     .multilineTextAlignment(.leading)
             }
 
-            if let energyBank = briefing.energyBank {
+            if let energyBank = briefing.displayedEnergyBank {
                 TodayEnergyBankDetailView(
                     energyBank: energyBank,
                     expandedStressFlag: $expandedStressFlag

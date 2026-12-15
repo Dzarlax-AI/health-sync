@@ -1,0 +1,20 @@
+{
+  "key": "energy",
+  "enabled": true,
+  "catalog": 3,
+  "title": "Energy",
+  "blocks": [
+    {
+      "id": "energy.details",
+      "type": "list",
+      "title": "Daily energy snapshots",
+      "list": {
+        "collapsed": true,
+        "rows": [
+          {"title": "Dec 11", "value_text": "64"},
+          {"title": "Dec 10", "value_text": "58"}
+        ]
+      }
+    }
+  ]
+}
