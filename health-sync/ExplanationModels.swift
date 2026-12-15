@@ -234,18 +234,73 @@ struct ExplanationResponse: Decodable, Sendable, Equatable {
     }
 }
 
-/// `GET /api/sleep/comparison`. Only the explanation entry point is read; the
-/// numbers the server computes are shown inside the explanation itself.
+/// `GET /api/sleep/comparison` (server type `SleepDurationComparison`, sent
+/// as `{"comparison": {...} | null}`). The explanation entry point and the
+/// duration-versus-usual numbers are read; every field is optional so an older
+/// or partial server never breaks the screen.
 struct SleepComparisonResponse: Decodable, Sendable, Equatable {
     let explanationKey: String?
+    let wakeDate: String?
+    let status: String?
+    let durationMinutes: Int?
+    let referenceMinutes: Int?
+    let deltaMinutes: Int?
+    let capture: String?
+    let finalization: String?
+    /// The device the canonical night was taken from.
+    let source: String?
 
-    enum CodingKeys: String, CodingKey { case explanationKey = "explanation_key" }
+    enum CodingKeys: String, CodingKey {
+        case comparison
+        case explanationKey = "explanation_key"
+        case wakeDate = "wake_date"
+        case status
+        case durationMinutes = "duration_minutes"
+        case referenceMinutes = "reference_minutes"
+        case deltaMinutes = "delta_minutes"
+        case capture, finalization, source
+    }
 
-    init(explanationKey: String? = nil) { self.explanationKey = explanationKey }
+    init(explanationKey: String? = nil, wakeDate: String? = nil, status: String? = nil,
+         durationMinutes: Int? = nil, referenceMinutes: Int? = nil, deltaMinutes: Int? = nil,
+         capture: String? = nil, finalization: String? = nil, source: String? = nil) {
+        self.explanationKey = explanationKey
+        self.wakeDate = wakeDate
+        self.status = status
+        self.durationMinutes = durationMinutes
+        self.referenceMinutes = referenceMinutes
+        self.deltaMinutes = deltaMinutes
+        self.capture = capture
+        self.finalization = finalization
+        self.source = source
+    }
 
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let key = try? c.decodeIfPresent(String.self, forKey: .explanationKey)
-        self.init(explanationKey: key?.isEmpty == false ? key : nil)
+        let root = try decoder.container(keyedBy: CodingKeys.self)
+        // The endpoint wraps the fact in "comparison" (null when there is none);
+        // a bare object, as older fixtures send it, is read as well.
+        let c: KeyedDecodingContainer<CodingKeys>
+        if root.contains(.comparison) {
+            guard let inner = try? root.nestedContainer(keyedBy: CodingKeys.self, forKey: .comparison) else {
+                self.init()
+                return
+            }
+            c = inner
+        } else {
+            c = root
+        }
+        func text(_ key: CodingKeys) -> String? {
+            let value = try? c.decodeIfPresent(String.self, forKey: key)
+            return value?.isEmpty == false ? value : nil
+        }
+        func minutes(_ key: CodingKeys) -> Int? {
+            if let int = try? c.decodeIfPresent(Int.self, forKey: key) { return int }
+            if let double = try? c.decodeIfPresent(Double.self, forKey: key), double.isFinite { return Int(exactly: double.rounded()) }
+            return nil
+        }
+        self.init(explanationKey: text(.explanationKey), wakeDate: text(.wakeDate), status: text(.status),
+                  durationMinutes: minutes(.durationMinutes), referenceMinutes: minutes(.referenceMinutes),
+                  deltaMinutes: minutes(.deltaMinutes), capture: text(.capture), finalization: text(.finalization),
+                  source: text(.source))
     }
 }

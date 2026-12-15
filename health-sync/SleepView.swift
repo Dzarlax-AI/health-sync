@@ -86,6 +86,69 @@ enum SleepPresentation {
         return min(1, max(0, efficiency / 100))
     }
 
+    /// What the Sleep hero gauge shows.
+    struct Hero: Equatable {
+        let value: String
+        let caption: String
+        /// Ring fill; nil without a server norm (no invented reference).
+        let fraction: Double?
+        let accessibilityLabel: String
+    }
+
+    /// The server comparison, only when it is about the shown night and carries both numbers.
+    /// Minutes outside one day are not a night's duration or gap; such a
+    /// response is treated as unavailable rather than trusted. A comparison
+    /// taken from another device than the shown night is not used either, so
+    /// the hero never mixes one device's duration with another's cards (the
+    /// server screen's `heroDeviceDiffers` rule).
+    static func usableComparison(_ comparison: SleepComparisonResponse?, night: String,
+                                 nightSource: String? = nil) -> (duration: Int, reference: Int, delta: Int)? {
+        let day = 0...(24 * 60)
+        guard let c = comparison, c.wakeDate == night, c.status == "available",
+              let duration = c.durationMinutes, day.contains(duration),
+              let reference = c.referenceMinutes, reference > 0, day.contains(reference) else { return nil }
+        if let theirs = c.source?.trimmingCharacters(in: .whitespaces), !theirs.isEmpty,
+           let ours = nightSource?.trimmingCharacters(in: .whitespaces), theirs != ours { return nil }
+        let delta = c.deltaMinutes ?? (duration - reference)
+        guard (-(24 * 60)...(24 * 60)).contains(delta) else { return nil }
+        return (duration, reference, delta)
+    }
+
+    /// "42 min less than usual" / "about as usual" / "35 min more than usual".
+    /// The gap is the server's `delta_minutes` as sent: the app adds no
+    /// tolerance band of its own, so only a zero gap reads "about as usual".
+    static func deltaCaption(_ delta: Int) -> String {
+        if delta == 0 { return String(localized: "about as usual") }
+        let amount = minutesText(abs(delta))
+        return delta < 0 ? String(localized: "\(amount) less than usual") : String(localized: "\(amount) more than usual")
+    }
+
+    /// Ring fill for duration against the server's norm, 0...1.
+    static func durationFraction(duration: Int, reference: Int) -> Double? {
+        guard reference > 0 else { return nil }
+        return min(1, max(0, Double(duration) / Double(reference)))
+    }
+
+    /// Hero for the shown night. Without a usable comparison it is the night's
+    /// own duration labelled "Sleep time" and no ring, never "no data".
+    static func hero(night: SleepNight, comparison: SleepComparisonResponse?) -> Hero {
+        if let cmp = usableComparison(comparison, night: night.date, nightSource: night.source) {
+            let value = minutesText(cmp.duration)
+            let caption = deltaCaption(cmp.delta)
+            return Hero(value: value, caption: caption,
+                        fraction: durationFraction(duration: cmp.duration, reference: cmp.reference),
+                        accessibilityLabel: String(localized: "Sleep \(value), \(caption)"))
+        }
+        let value = hours(night.asleepHours)
+        return Hero(value: value, caption: String(localized: "Sleep time"), fraction: nil,
+                    accessibilityLabel: String(localized: "Sleep time \(value)"))
+    }
+
+    /// Whole minutes as "Xh Ym" / "Ym".
+    static func minutesText(_ minutes: Int) -> String {
+        hours(Double(minutes) / 60)
+    }
+
     /// Hours as "Xh Ym" / "Ym", localized via the "%lldh %lldm" / "%lldm"
     /// catalog keys; "—" when the server sent no value.
     static func hours(_ hours: Double?) -> String {
@@ -119,6 +182,8 @@ struct SleepView: View {
     @State private var lastNight: SleepNight?
     /// The server's "today" (briefing); a night of any other day is dated in the header.
     @State private var serverToday: String?
+    /// Duration-versus-usual for the shown night; nil until loaded or when unavailable.
+    @State private var comparison: SleepComparisonResponse?
     @State private var days: Int = 30
     @State private var isLoading = false
     @State private var loadError: DashboardError?
@@ -149,8 +214,11 @@ struct SleepView: View {
                                 VStack(spacing: .dsSpacingLg) {
                                     DomainPageHeader(title: String(localized: "Sleep"),
                                                      date: LatestDating.isToday(last.date, today: serverToday) ? nil : last.date)
-                                    DomainGauge(value: SleepPresentation.efficiencyText(last.efficiency),
-                                                label: "Sleep efficiency", fraction: SleepPresentation.efficiencyFraction(last.efficiency), appearance: .sleep)
+                                    let hero = SleepPresentation.hero(night: last, comparison: comparison)
+                                    DomainGauge(value: hero.value, label: Text(verbatim: hero.caption),
+                                                fraction: hero.fraction, appearance: .sleep)
+                                        .accessibilityLabel(hero.accessibilityLabel)
+                                        .accessibilityValue("")
                                         .accessibilityIdentifier("domain-hero-sleep")
                                 }.domainHero(.sleep)
                                 sleepHero(last)
@@ -237,7 +305,9 @@ struct SleepView: View {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(spacing: .dsSpacingSm))
             layout {
-                DomainValueCard(title: "Sleep time", value: SleepPresentation.hours(n.asleepHours), icon: "moon.stars.fill", appearance: .sleep)
+                if n.efficiency != nil {
+                    DomainValueCard(title: "Sleep efficiency", value: SleepPresentation.efficiencyText(n.efficiency), icon: "gauge.medium", appearance: .sleep)
+                }
                 DomainValueCard(title: "Awake", value: SleepPresentation.hours(n.awakeHours), icon: "wake", appearance: .sleep)
             }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
         }
@@ -487,9 +557,21 @@ struct SleepView: View {
             let latest = await latestTask
             let today = await todayTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            let night = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
+            // Every load (appearing, pull-to-refresh, retry) refetches the
+            // comparison for the night it will show, and publishes it together
+            // with that night: a revised night is never shown against the old
+            // comparison. A failed fetch falls back to the night's own duration;
+            // a superseded or cancelled load writes nothing.
+            var fetched: SleepComparisonResponse?
+            if let date = night?.date {
+                fetched = try? await ServerClient.shared.sleepComparison(date: date)
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+            }
             if let today { serverToday = today }
             nights = series
-            lastNight = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
+            lastNight = night
+            comparison = fetched
             isLoading = false
             lastLoadedAt = Date()
         } catch {

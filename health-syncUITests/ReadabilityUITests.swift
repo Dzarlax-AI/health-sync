@@ -104,7 +104,9 @@ final class ReadabilityUITests: XCTestCase {
         app.tabBars.buttons[sleep].tap()
         let gauge = element("domain-hero-sleep", app)
         XCTAssertTrue(gauge.waitForExistence(timeout: 5))
-        XCTAssertEqual(gauge.value as? String, "95%")
+        // Without an account there is no server comparison: the hero is the
+        // night's own duration, labelled "Sleep time".
+        XCTAssertTrue(gauge.label.contains(locale == "ru" ? "Время сна" : locale == "sr" ? "Trajanje sna" : "Sleep time"))
         XCTAssertLessThan(gauge.frame.height, 230, "Text summary must not retain a large fixed ring")
         XCTAssertGreaterThan(gauge.frame.height, 40, "Value must scale with Dynamic Type")
         capture("Sleep Accessibility XXXL \(locale)", app)
