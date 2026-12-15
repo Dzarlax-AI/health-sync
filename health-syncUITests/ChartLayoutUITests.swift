@@ -18,7 +18,9 @@ final class ChartLayoutUITests: XCTestCase {
         XCTAssertTrue(app.buttons["90d"].waitForExistence(timeout: 5))
         app.buttons["90d"].tap()
         capture("Readiness 90 days", app)
-        let recovery = app.staticTexts["Recovery"].firstMatch
+        // The score above also reads "Recovery" to VoiceOver (since #56):
+        // open the section row by its identifier, not by its text.
+        let recovery = app.buttons["trends-section-recovery"]
         reveal(recovery, in: app)
         recovery.tap()
         XCTAssertTrue(app.buttons["90d"].waitForExistence(timeout: 5))
