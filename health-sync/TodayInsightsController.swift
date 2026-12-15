@@ -127,7 +127,10 @@ final class TodayInsightsController {
             return max(300, retry)
         }
         guard ["cold", "generating", "failed"].contains(generation.state)
-                || !generation.freshForSnapshot || !pending.isEmpty else { return nil }
+                || !generation.freshForSnapshot || !pending.isEmpty else {
+            guard let interval = value.screen?.refreshInterval else { return nil }
+            return max(Int(interval), generation.retryAfterSeconds ?? 0)
+        }
         // Honor the longest retry window. Never shorten a provider backoff.
         let retry = max(generation.retryAfterSeconds ?? 0, pending.compactMap(\.retryAfterSeconds).max() ?? 0)
         return max(60, retry)

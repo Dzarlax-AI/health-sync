@@ -116,6 +116,26 @@ enum InsightFixtures {
         if arguments.contains("--insights-v2") {
             object.merge(todayV2(ru: ru, sr: sr, arguments: arguments)) { _, new in new }
         }
+        if arguments.contains("--today-evening-bundle") {
+            let text = "🌇 Самый активный час пришёлся на утро\n\nУтром восстановление было ниже обычного. К вечеру осталось больше половины утренней энергии."
+            object["briefing"] = ["date": "2026-09-26", "energy_bank_current": 60] as [String: Any]
+            object["ai_insight"] = ["text": text, "stance": "neutral", "fact_ids": ["synthetic"]] as [String: Any]
+            object["day_story"] = ["title": "Итоги дня", "text": text, "ai": true] as [String: Any]
+            object["verdict"] = ["state": "ready", "mode": "moderate", "day_part": "evening", "title": "Итоги дня"]
+            object["evening"] = ["text": "Ориентир для сна — 01:15."]
+            let rings: [[String: Any]] = [
+                ["id": "energy", "title": "Энергия сейчас", "value_text": "60", "fraction": 0.6, "caption": "Утром 94"],
+                ["id": "readiness", "title": "Восстановление", "value_text": "66", "fraction": 0.66],
+                ["id": "sleep", "title": "Сон", "value_text": "85", "fraction": 0.85]
+            ]
+            let blocks: [[String: Any]] = [
+                ["id": "today.verdict", "type": "callout", "callout": ["title": "Итоги дня"]],
+                ["id": "today.insight", "type": "insight_slot", "insight_slot": ["slot": "today"]]
+            ]
+            object["screen"] = ["key": "today", "enabled": true, "catalog": 5, "lang": "ru",
+                                "date": "2026-09-26", "blocks": blocks,
+                                "hero": ["id": "today.hero", "type": "ring_row", "ring_row": ["items": rings]]] as [String: Any]
+        }
         return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))
     }
 

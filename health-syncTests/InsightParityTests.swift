@@ -4,6 +4,17 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
+    @Test func singleHeadingKeepsReviewedTextAndWarnings() {
+        let text = "🌇 Вечер\n\nБольше всего движения было утром."
+        let story = DaySummary(title: "Итоги дня", text: text, ai: true, context: nil, workout: nil)
+        #expect(story.presentation.title == "🌇 Вечер")
+        #expect(story.presentation.body == "Больше всего движения было утром.")
+        #expect(story.text == text)
+        let warning = DaySummary(title: "Осторожно", text: text, ai: true, context: "Причина", workout: nil)
+        #expect(warning.presentation.title == "Осторожно")
+        #expect(warning.presentation.body == text)
+    }
+
     @Test func partialEvidenceIsOptionalAndBackwardCompatible() throws {
         struct Legacy: Decodable { let text: String }
         for (suffix, expected) in [("", false), ( #","partial_evidence":false"#, false), ( #","partial_evidence":true"#, true)] {

@@ -6,6 +6,26 @@ final class SyncStatusUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
+    func testBundledEvening() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-mode", "--insights-fixture", "--today-evening-bundle", "--sync-ui-fixture", "accepted",
+                               "--ui-test-force-dark-mode", "-AppleLanguages", "(ru)", "-AppleLocale", "ru",
+                               "-notifyOnSync", "NO"]
+        launchTestApplication(app)
+        let headline = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Самый активный час"))
+        XCTAssertTrue(headline.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(headline.count, 1)
+        XCTAssertTrue(app.staticTexts["60"].exists)
+        XCTAssertFalse(app.staticTexts["Итоги дня"].exists)
+        XCTAssertFalse(app.buttons["Подробнее"].exists)
+        XCTAssertFalse(app.staticTexts["today-verdict-action"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "01:15")).firstMatch.exists)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
     func testRetryPillExplainsItselfInACompactSheet() throws {
         for dark in [false, true] {
             for large in [false, true] {
