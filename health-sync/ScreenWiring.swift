@@ -52,8 +52,13 @@ enum TodayScreenLayout {
         showingServer ? screen : (briefing ?? insights)
     }
 
-    func refresh(_ model: ServerScreenContainerModel, gate: @MainActor () -> LegacyLoadGate,
+    func refresh(_ model: ServerScreenContainerModel, bundled: Bool = false, gate: @MainActor () -> LegacyLoadGate,
                  insights: @MainActor () async -> Void, native: @MainActor () async -> Void) async {
+        if bundled {
+            await insights()
+            if !Task.isCancelled, gate().isNative { await native() }
+            return
+        }
         let previous = gate()
         async let insightRefresh: Void = insights()
         await serverModel(model)?.refresh()

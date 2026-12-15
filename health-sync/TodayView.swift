@@ -83,14 +83,7 @@ struct TodayView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
-                if bundledBriefing != nil {
-                    await todayInsights.refresh()
-                    if nativeGate.isNative { await load() }
-                } else {
-                    await layout.refresh(screen, gate: { nativeGate }, insights: { await todayInsights.refresh() }) {
-                        await load()
-                    }
-                }
+                await refreshToday()
                 await inbox
             }
             .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
@@ -100,7 +93,7 @@ struct TodayView: View {
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
                     onPromptAnswered: {
-                        await load()
+                        await refreshToday()
                         await inboxController.refresh()
                     },
                     onUnreadCountChanged: { count in
@@ -112,7 +105,7 @@ struct TodayView: View {
                 InboxDetailView(
                     itemID: itemID,
                     onPromptAnswered: {
-                        await load()
+                        await refreshToday()
                         await inboxController.refresh(clearResolved: true)
                     },
                     onUnreadCountChanged: { count in
@@ -383,7 +376,7 @@ struct TodayView: View {
             TodayPendingCheckinCard(
                 controller: inboxController,
                 onAnswered: {
-                    await load()
+                    await refreshToday()
                     await inboxController.refresh()
                 }
             )
@@ -396,6 +389,13 @@ struct TodayView: View {
         showInbox = false
         deepLinkedInboxItemID = destination.itemID
         Task { await inboxController.refresh(clearResolved: true) }
+    }
+
+    // Pull-to-refresh and every check-in entry point need a new capture
+    // before the native fallback can consume the updated briefing.
+    private func refreshToday() async {
+        await layout.refresh(screen, bundled: bundledBriefing != nil, gate: { nativeGate },
+                             insights: { await todayInsights.refresh() }, native: { await load() })
     }
 
     private func load() async {
