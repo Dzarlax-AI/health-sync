@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Refresh only the existing synthetic review tenant; default is an offline dry run."""
+"""Refresh only the existing synthetic review tenant; default is an offline dry run.
+
+--apply runs the refresh on the production host over SSH as `ssh ovh`, so it
+needs an `ovh` Host alias in ~/.ssh/config that logs in as root with a key
+(no password prompt: BatchMode is on). Check it first with
+`ssh -o BatchMode=yes ovh true`.
+"""
 
 import argparse
 from collections import defaultdict
@@ -178,18 +184,23 @@ def remote_apply(anchor, days):
                           internal, "/api/admin/users/review/api-key", env["API_KEY"])["api_key"]}), flush=True)
 
 
+def iso_date(value):
+    if datetime.strptime(value, "%Y-%m-%d").date().isoformat() != value:
+        raise argparse.ArgumentTypeError("anchor must be YYYY-MM-DD")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--anchor", default=datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat())
+    parser.add_argument("--anchor", type=iso_date, default=datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat())
     parser.add_argument("--days", type=int, default=120)
-    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--apply", action="store_true", help="write on the production host via `ssh ovh`")
     parser.add_argument("--remote-apply", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.remote_apply:
         remote_apply(args.anchor, args.days)
     elif args.apply:
-        subprocess.run(["ssh", "-i", str(Path.home() / ".ssh/codex_vps"), "-o", "BatchMode=yes",
-                        "root@65.109.0.90", "python3", "-", "--remote-apply", "--anchor", args.anchor,
+        subprocess.run(["ssh", "-o", "BatchMode=yes", "ovh", "python3", "-", "--remote-apply", "--anchor", args.anchor,
                         "--days", str(args.days)], input=Path(__file__).read_bytes(), check=True)
     else:
         payload = make_payload(args.anchor, args.days)
