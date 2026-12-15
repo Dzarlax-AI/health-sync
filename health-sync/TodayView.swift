@@ -180,14 +180,14 @@ struct TodayView: View {
         if slot == "day_summary" {
             guard screen.host.renderable?.savedAt == nil, screen.host.content?.date == snapshot.date,
                   !todayInsights.isStale, let verdict = snapshot.verdict, let summary = snapshot.liveSummary else { return nil }
-            return AnyView(TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: summary))
+            return AnyView(TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: summary, partialEvidence: snapshot.aiInsight?.partialEvidence == true))
         }
         guard slot == "today" else { return nil }
         if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
             guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
                   !todayInsights.isStale else { return nil }
             if let story = snapshot.currentDayStory {
-                return AnyView(DayStoryView(text: story).id(story))
+                return AnyView(DayStoryView(partialEvidence: snapshot.aiInsight?.partialEvidence == true, text: story).id(story))
             }
             // The verdict already supplies the deterministic fallback when rendered.
             if response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) { return nil }
@@ -235,7 +235,7 @@ struct TodayView: View {
                     showsNarrative: false,
                     latestNight: latestNight
                 )
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, partialEvidence: snapshot.aiInsight?.partialEvidence == true, stale: todayInsights.isStale)
                     .frame(width: width)
                 verdictSections(snapshot: snapshot, width: width)
                 if let alerts = briefing.alerts, !alerts.isEmpty {
@@ -290,7 +290,7 @@ struct TodayView: View {
                     .frame(width: width)
             }
             if let verdict = snapshot.verdict {
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, partialEvidence: snapshot.aiInsight?.partialEvidence == true, stale: todayInsights.isStale)
                     .frame(width: width)
             }
             if snapshot.usesVerdictLayout {
@@ -339,7 +339,7 @@ struct TodayView: View {
     @ViewBuilder
     private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
         if !todayInsights.isStale, snapshot.liveSummary == nil, let story = snapshot.currentDayStory {
-            DayStoryView(text: story).id(story)
+            DayStoryView(partialEvidence: snapshot.aiInsight?.partialEvidence == true, text: story).id(story)
         }
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
                            date: snapshot.date, selection: $selection)

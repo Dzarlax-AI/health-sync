@@ -11,6 +11,7 @@ struct TodayVerdictCard: View {
     let verdict: TodayVerdict
     var evening: TodayEvening?
     var summary: DaySummary?
+    var partialEvidence = false
     var stale = false
 
     var body: some View {
@@ -25,7 +26,7 @@ struct TodayVerdictCard: View {
                     .accessibilityIdentifier("today-verdict-update")
             }
             if summary?.ai == true {
-                Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+                InsightHeading(partialEvidence: partialEvidence)
             }
             if summary == nil, let assessed = verdict.assessedLabel {
                 Text(assessed)
