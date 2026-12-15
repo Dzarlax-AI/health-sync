@@ -59,7 +59,7 @@ final class ReadabilityUITests: XCTestCase {
     @MainActor
     func testTrendsDatesAndComparisonAcrossRangesAndLanguages() throws {
         let cases: [(String, String, String, String, [String])] = [
-            ("en", "Trends", "Today’s readiness", "higher than the start of this range", []),
+            ("en", "Trends", "Today’s recovery", "higher than the start of this range", []),
             ("ru", "Тренды", "Последнее значение", "ниже, чем в начале периода", ["--trends-yesterday", "--trends-falling"]),
             ("sr", "Trendovi", "Poslednja vrednost", "Bez promene u odnosu na početak perioda", ["--trends-historical", "--trends-flat"])
         ]
@@ -71,7 +71,7 @@ final class ReadabilityUITests: XCTestCase {
             XCTAssertEqual(summary.label, title)
             let date = element("readiness-summary-date", app)
             // Today's value carries no date; an older one does.
-            let datedValue = title != "Today’s readiness"
+            let datedValue = title != "Today’s recovery"
             if datedValue {
                 XCTAssertFalse(date.label.isEmpty)
                 if extra.contains("--trends-historical") { XCTAssertTrue(date.label.contains("2024")) }
@@ -104,7 +104,9 @@ final class ReadabilityUITests: XCTestCase {
         app.tabBars.buttons[sleep].tap()
         let gauge = element("domain-hero-sleep", app)
         XCTAssertTrue(gauge.waitForExistence(timeout: 5))
-        XCTAssertEqual(gauge.value as? String, "95%")
+        // Without an account there is no server comparison: the hero is the
+        // night's own duration, labelled "Sleep time".
+        XCTAssertTrue(gauge.label.contains(locale == "ru" ? "Время сна" : locale == "sr" ? "Trajanje sna" : "Sleep time"))
         XCTAssertLessThan(gauge.frame.height, 230, "Text summary must not retain a large fixed ring")
         XCTAssertGreaterThan(gauge.frame.height, 40, "Value must scale with Dynamic Type")
         capture("Sleep Accessibility XXXL \(locale)", app)
@@ -115,7 +117,8 @@ final class ReadabilityUITests: XCTestCase {
         reveal("today-ring-recovery", app).tap()
         let recovery = element("domain-hero-recovery", app)
         XCTAssertTrue(recovery.waitForExistence(timeout: 5))
-        XCTAssertEqual(recovery.value as? String, "84%")
+        // The hero shows the 0-100 recovery score (`readiness_today`), not a percent (#56).
+        XCTAssertEqual(recovery.value as? String, "72")
         XCTAssertLessThan(recovery.frame.height, 230)
         XCTAssertTrue(recovery.label.contains(locale == "ru" ? "Восстановление" : locale == "sr" ? "Oporavak" : "Recovery"))
         capture("Recovery Accessibility XXXL \(locale)", app)

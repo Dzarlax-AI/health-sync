@@ -6,13 +6,10 @@ struct TodayView: View {
 
     @AppStorage("serverURL") private var serverURL = ""
     private let syncEngine = SyncEngine.shared
-    @State private var briefing: BriefingResponse?
-    @State private var history: [ReadinessPoint] = []
-    @State private var latestNight: SleepNight?
-    @State private var isLoading = false
-    @State private var loadError: DashboardError?
-    @State private var lastLoadedAt: Date?
-    @State private var loadGeneration = UUID()
+    @State private var screen = TodayScreenLayout.makeModel()
+    @State private var gate = LegacyLoadGate.waiting
+    @State private var core = TodayCoreController()
+    @State private var isVisible = false
     @State private var aiBriefing = TodayAIBriefingController()
     @State private var todayInsights = TodayInsightsController()
     @State private var inboxController = TodayInboxController()
@@ -36,13 +33,24 @@ struct TodayView: View {
 
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
-                            if let loadError, briefing != nil {
+                            if !showingServer, let loadError, briefing != nil {
                                 SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
                                 }
                                 .frame(width: contentWidth)
                             }
-                            content(width: contentWidth)
+                            pageHeader(width: contentWidth)
+                            if let screen = layout.serverModel(screen) {
+                                ServerScreenContainer(key: screen.key, model: screen, appearance: .recovery,
+                                                      fallbackTitle: nil, insight: insightSlot) {
+                                    content(width: contentWidth)
+                                } empty: {
+                                    emptyState(width: contentWidth)
+                                }
+                                .environment(\.previousNativeGate, gate)
+                            } else {
+                                content(width: contentWidth)
+                            }
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacingXl)
@@ -53,14 +61,19 @@ struct TodayView: View {
                     .accessibilityIdentifier("today-scroll")
                 }
             }
-            .insightLifecycle(todayInsights)
+            .background {
+                Color.clear.insightLifecycle(todayInsights)
+                    .id(serverURL)
+                    .id(syncEngine.lastSync)
+            }
             .onDisappear { aiBriefing.cancelPolling() }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                async let core: Void = load()
-                async let insights: Void = todayInsights.refresh()
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
-                _ = await (core, insights, inbox)
+                await layout.refresh(screen, gate: { nativeGate }, insights: { await todayInsights.refresh() }) {
+                    await load()
+                }
+                await inbox
             }
             .sheet(isPresented: $showSyncDetail) {
                 SyncStatusDetailSheet(openSettings: { selection = .settings })
@@ -92,12 +105,21 @@ struct TodayView: View {
         .onChange(of: pushRouter.pendingDestination) { _, _ in
             consumePushDestination()
         }
-        .task(id: todayInsights.response?.date) {
-            if let date = todayInsights.response?.date, let briefing, briefing.date != date,
-               scenePhase == .active { await load() }
+        .onChange(of: nativeGate, initial: true) { _, decision in gate = decision }
+        .task(id: nativeGate.isNative) {
+            guard nativeGate.isNative, !Task.isCancelled else { return }
+            await core.loadOnAppear()
         }
-        .task(id: todayInsights.unavailable) {
-            if todayInsights.unavailable, todayInsights.response == nil { await loadLegacyAI() }
+        .onChange(of: todayInsights.response?.date) { _, date in
+            if nativeGate.isNative, let date, let briefing, briefing.date != date, scenePhase == .active {
+                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0) } }
+            }
+        }
+        .task(id: nativeGate.isNative && todayInsights.unavailable && todayInsights.response == nil) {
+            if nativeGate.isNative, todayInsights.unavailable, todayInsights.response == nil { await loadLegacyAI() }
+        }
+        .onChange(of: nativeGate.isNative) { _, native in
+            if !native { aiBriefing.cancelPolling() }
         }
         .onChange(of: todayInsights.response?.snapshotVersion) {
             if todayInsights.response != nil { aiBriefing.reset() }
@@ -112,65 +134,94 @@ struct TodayView: View {
         .task {
             consumePushDestination()
             syncEngine.refreshConfiguration()
-            async let core: Void = load()
-            async let inbox: Void = inboxController.refresh()
-            _ = await (core, inbox)
+            await inboxController.refresh()
         }
         .onChange(of: serverURL) {
             // A new endpoint must not inherit the previous account's cached
             // dashboard while the first response for this endpoint loads.
-            briefing = nil
-            history = []
-            latestNight = nil
+            core.reset()
             aiBriefing.reset()
             todayInsights.reset()
             inboxController.reset()
-            loadError = nil
-            lastLoadedAt = nil
             syncEngine.refreshConfiguration()
-            Task {
-                async let core: Void = load()
-                async let inbox: Void = inboxController.refresh()
-                _ = await (core, inbox)
-            }
+            screen = TodayScreenLayout.makeModel()
+            gate = .waiting
+            Task { await inboxController.refresh() }
         }
+        .onChange(of: core.interrupted) {
+            // A load cancelled before anything was shown (the view's task was
+            // cancelled or replaced): load again instead of leaving Today empty.
+            if core.interrupted, isVisible, !core.isLoading { Task { await load() } }
+        }
+        .onAppear { isVisible = true }
         .onDisappear {
+            isVisible = false
             aiBriefing.cancelPolling()
-            todayInsights.invalidateRequest()
+        }
+    }
+
+    private var briefing: BriefingResponse? { core.briefing }
+    private var history: [ReadinessPoint] { core.history }
+    private var latestNight: SleepNight? { core.latestNight }
+    private var isLoading: Bool { core.isLoading }
+    private var loadError: DashboardError? { core.loadError }
+    private var lastLoadedAt: Date? { core.lastLoadedAt }
+
+    private var layout: TodayScreenLayout {
+        TodayScreenLayout(usesVerdict: todayInsights.response?.usesVerdictLayout, unavailable: todayInsights.unavailable)
+    }
+
+    private var showingServer: Bool { layout == .verdict && screen.isShowingServerScreen }
+
+    private var nativeGate: LegacyLoadGate { layout.nativeGate(previous: gate, model: screen) }
+
+    private func insightSlot(_ slot: String) -> AnyView? {
+        guard let snapshot = todayInsights.response else { return nil }
+        if slot == "day_summary" {
+            guard screen.host.renderable?.savedAt == nil, screen.host.content?.date == snapshot.date,
+                  !todayInsights.isStale, let verdict = snapshot.verdict, let summary = snapshot.liveSummary else { return nil }
+            return AnyView(TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: summary))
+        }
+        guard slot == "today" else { return nil }
+        if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
+            guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
+                  !todayInsights.isStale else { return nil }
+            if let story = snapshot.currentDayStory {
+                return AnyView(DayStoryView(text: story).id(story))
+            }
+            // The verdict already supplies the deterministic fallback when rendered.
+            if response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) { return nil }
+        }
+        return AnyView(InsightPairView(snapshot: snapshot, stale: todayInsights.isStale)
+            .id("\(todayInsights.contentIdentity)-\(snapshot.date)-overall"))
+    }
+
+    private var showStandaloneInbox: Bool {
+        briefing == nil && inboxController.supported && visibleSyncStatus != .notConfigured && SyncUIFixtures.state == nil
+    }
+
+    @ViewBuilder
+    private func pageHeader(width: CGFloat) -> some View {
+        if briefing != nil || showStandaloneInbox || todayInsights.response != nil ||
+            (!isLoading && visibleSyncStatus != .notConfigured && SyncUIFixtures.state != nil) {
+            let date = TodayScreenLayout.headerDate(showingServer: showingServer, screen: screen.renderable?.0.date,
+                                                    briefing: briefing?.date, insights: todayInsights.response?.date)
+            TodayPageHeader(
+                date: date ?? "",
+                sync: SyncStatusSummary(state: visibleSyncState),
+                openSyncStatus: openSyncStatus,
+                showInbox: showStandaloneInbox || (briefing != nil && inboxController.supported),
+                inboxUnreadCount: inboxController.unreadCount,
+                openInbox: { showInbox = true }
+            )
+            .frame(width: width, alignment: .leading)
         }
     }
 
     @ViewBuilder
     private func content(width: CGFloat) -> some View {
-        let showStandaloneInbox = briefing == nil &&
-            inboxController.supported &&
-            visibleSyncStatus != .notConfigured &&
-            SyncUIFixtures.state == nil
-
-        if showStandaloneInbox {
-            TodayPageHeader(
-                date: todayInsights.response?.date ?? "",
-                sync: SyncStatusSummary(state: visibleSyncState),
-                openSyncStatus: openSyncStatus,
-                showInbox: true,
-                inboxUnreadCount: inboxController.unreadCount,
-                openInbox: { showInbox = true }
-            )
-            .frame(width: width, alignment: .leading)
-            pendingCheckinSection(width: width)
-        }
-
+        if showStandaloneInbox || briefing != nil { pendingCheckinSection(width: width) }
         if let briefing {
-            TodayPageHeader(
-                date: briefing.date,
-                sync: SyncStatusSummary(state: visibleSyncState),
-                openSyncStatus: openSyncStatus,
-                showInbox: inboxController.supported,
-                inboxUnreadCount: inboxController.unreadCount,
-                openInbox: { showInbox = true }
-            )
-                .frame(width: width, alignment: .leading)
-            pendingCheckinSection(width: width)
             if let snapshot = verdictSnapshot, let verdict = snapshot.verdict {
                 TodayHeroBlock(
                     briefing: briefing,
@@ -184,7 +235,7 @@ struct TodayView: View {
                     showsNarrative: false,
                     latestNight: latestNight
                 )
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
                     .frame(width: width)
                 verdictSections(snapshot: snapshot, width: width)
                 if let alerts = briefing.alerts, !alerts.isEmpty {
@@ -230,14 +281,6 @@ struct TodayView: View {
             // The briefing (rings, readiness) is missing while the insights
             // loaded: keep the header and put the briefing's state where the
             // rings would be, so a failure is never silent.
-            if !showStandaloneInbox {
-                TodayPageHeader(
-                    date: snapshot.date,
-                    sync: SyncStatusSummary(state: visibleSyncState),
-                    openSyncStatus: openSyncStatus
-                )
-                .frame(width: width, alignment: .leading)
-            }
             if let loadError {
                 DashboardErrorBlock(error: loadError, minHeight: 160) { Task { await load() } }
                     .frame(width: width)
@@ -247,7 +290,7 @@ struct TodayView: View {
                     .frame(width: width)
             }
             if let verdict = snapshot.verdict {
-                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, stale: todayInsights.isStale)
+                TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: todayInsights.isStale ? nil : snapshot.liveSummary, stale: todayInsights.isStale)
                     .frame(width: width)
             }
             if snapshot.usesVerdictLayout {
@@ -265,23 +308,22 @@ struct TodayView: View {
             DashboardNotConfiguredBlock(connectIdentifier: "today-connect-server")
                 .frame(width: width)
         } else if SyncUIFixtures.state != nil {
-            // Dashboard requests are deliberately disabled in UI tests so a
-            // fixture never reads real credentials or reaches the network.
-            // Still render the status entry point: these tests exercise the
-            // sync state, not the dashboard data source.
-            TodayPageHeader(
-                date: "",
-                sync: SyncStatusSummary(state: visibleSyncState),
-                openSyncStatus: openSyncStatus
-            )
-            .frame(width: width, alignment: .leading)
+            EmptyView() // The native header provides the fixture status entry point.
         } else if let loadError {
             DashboardErrorBlock(error: loadError) { Task { await load() } }
                 .frame(width: width)
+        } else if core.hasAnswer {
+            emptyState(width: width)
         } else {
-            DashboardEmptyBlock(message: "No data yet. Pull to refresh.")
+            // No answer yet (or the last load was cancelled): never claim
+            // there is no data before the server has said so.
+            TodayLoadingState()
                 .frame(width: width)
         }
+    }
+
+    private func emptyState(width: CGFloat) -> some View {
+        DashboardEmptyBlock(message: "No data yet. Pull to refresh.").frame(width: width)
     }
 
     /// The insights snapshot when it carries a verdict (Today v2). Without
@@ -296,6 +338,9 @@ struct TodayView: View {
     /// to say), then the always-visible health monitor.
     @ViewBuilder
     private func verdictSections(snapshot: TodayInsightsResponse, width: CGFloat) -> some View {
+        if !todayInsights.isStale, snapshot.liveSummary == nil, let story = snapshot.currentDayStory {
+            DayStoryView(text: story).id(story)
+        }
         TodayFindingsBlock(findings: snapshot.findings, lines: snapshot.lines,
                            date: snapshot.date, selection: $selection)
             .frame(width: width)
@@ -326,40 +371,13 @@ struct TodayView: View {
     }
 
     private func load() async {
-        let requestGeneration = UUID()
-        loadGeneration = requestGeneration
-        isLoading = true
-        // Only the newest generation owns the spinner, including on early return.
-        defer { if requestGeneration == loadGeneration { isLoading = false } }
-        loadError = nil
-        async let briefingTask = ServerClient.shared.healthBriefing()
-        async let historyTask = ServerClient.shared.readinessHistory(days: 30)
-        async let nightTask = ServerClient.shared.latestSleepNight()
-
-        do {
-            let briefing = try await briefingTask
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.briefing = briefing
-            let loadedHistory = (try? await historyTask) ?? []
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-            self.history = loadedHistory
-            // A failed lookup keeps the night already on screen; only a
-            // successful answer (a night or none) replaces it.
-            if let night = try? await nightTask {
-                guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
-                self.latestNight = night
-            }
-            self.lastLoadedAt = Date()
-        } catch {
-            guard !Task.isCancelled, requestGeneration == loadGeneration,
-                  let mapped = DashboardError.make(error) else { return }
-            self.loadError = mapped
-        }
+        guard nativeGate.isNative else { return }
+        await core.load()
     }
 
     private func loadLegacyAI() async {
         if let ai = try? await ServerClient.shared.aiBriefing(),
-           !Task.isCancelled, todayInsights.response == nil {
+           !Task.isCancelled, nativeGate.isNative, todayInsights.response == nil {
             aiBriefing.apply(ai)
             aiBriefing.schedulePollingIfNeeded(for: briefing?.dailyDecision?.id)
         }

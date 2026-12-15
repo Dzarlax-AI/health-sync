@@ -9,7 +9,15 @@ final class TodayInsightsController {
     private(set) var isStale = false
     private(set) var unavailable = false
     private(set) var contentIdentity = UUID()
-    private var requestID = UUID()
+    /// Newest request started; requests are numbered in start order.
+    private var requestSeq = 0
+    /// Newest request whose answer was applied, or the reset floor: anything
+    /// at or below it is late and dropped.
+    private var appliedSeq = 0
+    /// Requests at or below this were left behind by navigation: their
+    /// errors are not shown, but a successful answer for the same context is
+    /// still kept, so leaving and returning never empties the screen.
+    private var invalidatedSeq = 0
     private var appliedContext: String?
     private var lastAttemptContext: String?
     private let loader: @MainActor () async throws -> TodayInsightsResponse
@@ -28,7 +36,7 @@ final class TodayInsightsController {
     }
 
     func reset() {
-        requestID = UUID()
+        appliedSeq = requestSeq
         contentIdentity = UUID()
         response = nil
         appliedContext = nil
@@ -37,13 +45,13 @@ final class TodayInsightsController {
         unavailable = false
     }
 
-    func invalidateRequest() { requestID = UUID() }
+    func invalidateRequest() { invalidatedSeq = requestSeq }
 
     func refresh() async {
-        let id = UUID()
-        requestID = id
+        requestSeq += 1
+        let id = requestSeq
         await prepare()
-        guard id == requestID, !Task.isCancelled else { return }
+        guard id == requestSeq, id > appliedSeq, !Task.isCancelled else { return }
         lastAttemptContext = try? context()
         do {
             let requestedContext = try context()
@@ -53,14 +61,18 @@ final class TodayInsightsController {
                 isStale = false
             }
             let value = try await loader()
-            guard id == requestID, !Task.isCancelled else { return }
+            // A received answer is kept even if its task was cancelled or a
+            // newer request is still running; only a newer applied answer or
+            // a reset makes it late.
+            guard id > appliedSeq else { return }
             guard try context() == requestedContext else { reset(); return }
             response = value
+            appliedSeq = id
             appliedContext = requestedContext
             isStale = false
             unavailable = false
         } catch {
-            guard id == requestID, !Task.isCancelled else { return }
+            guard id == requestSeq, id > appliedSeq, id > invalidatedSeq, !Task.isCancelled else { return }
             if (try? context()) != appliedContext || Self.invalidatesContent(error) {
                 response = nil
                 appliedContext = nil
@@ -70,12 +82,12 @@ final class TodayInsightsController {
         }
     }
 
-    /// Runs only for a visible, active screen. Ready snapshots need no network
-    /// polling; a lightweight context check still notices day/account changes.
+    /// Runs only for a visible, active screen. Preview stories can change after sync.
     func run() async {
         await refresh()
         var attempts = 0
         while !Task.isCancelled {
+            let scheduledFor = appliedSeq
             let delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
             do { try await sleep(delay ?? 60) } catch { return }
             guard !Task.isCancelled else { return }
@@ -83,6 +95,10 @@ final class TodayInsightsController {
                 reset()
                 attempts = 0
                 await refresh()
+            } else if scheduledFor != appliedSeq {
+                // A manual refresh supplied a new retry window while we slept.
+                attempts = 0
+                continue
             } else if delay != nil || (response == nil && attempts < 10) {
                 if response.map(Self.spendsBudget) ?? true { attempts += 1 }
                 await refresh()
@@ -100,6 +116,11 @@ final class TodayInsightsController {
         let generation = value.generation
         let pending = generation.slots?.filter { ["cold", "generating", "failed"].contains($0.state) || !$0.freshForSnapshot } ?? []
         if generation.state == "disabled", pending.isEmpty { return 60 }
+        if generation.narrativeMode == "preview", generation.state == "ready",
+           generation.freshForSnapshot, pending.isEmpty { return max(120, generation.retryAfterSeconds ?? 0) }
+        if generation.narrativeMode == "preview", ["cold", "generating"].contains(generation.state), attempts < 3 {
+            return max(5, generation.retryAfterSeconds ?? 0, pending.compactMap(\.retryAfterSeconds).max() ?? 0)
+        }
         // Keep occasional refreshes after the active budget; retain visible prose.
         if attempts >= 10, !pending.isEmpty || ["cold", "generating", "failed"].contains(generation.state) {
             let retry = max(generation.retryAfterSeconds ?? 0, pending.compactMap(\.retryAfterSeconds).max() ?? 0)

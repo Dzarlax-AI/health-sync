@@ -51,7 +51,7 @@ final class LayoutAccessibilityUITests: XCTestCase {
         XCTAssertTrue((sleep.value as? String ?? "").contains("Глубокий"), "Series names follow the UI language")
         capture("Sleep chart XXXL ru", app)
         app.tabBars.buttons["Тренды"].tap()
-        let recovery = app.staticTexts["Восстановление"].firstMatch
+        let recovery = app.buttons["trends-section-recovery"]
         scrollToElement(recovery, in: app)
         recovery.tap()
         // The chart fixtures lie in late September; 90 days reaches them.

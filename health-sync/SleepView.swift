@@ -95,19 +95,30 @@ enum SleepPresentation {
         let accessibilityLabel: String
     }
 
-    /// Below this gap the night counts as "about as usual".
-    static let usualToleranceMinutes = 10
-
     /// The server comparison, only when it is about the shown night and carries both numbers.
-    static func usableComparison(_ comparison: SleepComparisonResponse?, night: String) -> (duration: Int, reference: Int, delta: Int)? {
+    /// Minutes outside one day are not a night's duration or gap; such a
+    /// response is treated as unavailable rather than trusted. A comparison
+    /// taken from another device than the shown night is not used either, so
+    /// the hero never mixes one device's duration with another's cards (the
+    /// server screen's `heroDeviceDiffers` rule).
+    static func usableComparison(_ comparison: SleepComparisonResponse?, night: String,
+                                 nightSource: String? = nil) -> (duration: Int, reference: Int, delta: Int)? {
+        let day = 0...(24 * 60)
         guard let c = comparison, c.wakeDate == night, c.status == "available",
-              let duration = c.durationMinutes, let reference = c.referenceMinutes, reference > 0 else { return nil }
-        return (duration, reference, c.deltaMinutes ?? (duration - reference))
+              let duration = c.durationMinutes, day.contains(duration),
+              let reference = c.referenceMinutes, reference > 0, day.contains(reference) else { return nil }
+        if let theirs = c.source?.trimmingCharacters(in: .whitespaces), !theirs.isEmpty,
+           let ours = nightSource?.trimmingCharacters(in: .whitespaces), theirs != ours { return nil }
+        let delta = c.deltaMinutes ?? (duration - reference)
+        guard (-(24 * 60)...(24 * 60)).contains(delta) else { return nil }
+        return (duration, reference, delta)
     }
 
     /// "42 min less than usual" / "about as usual" / "35 min more than usual".
+    /// The gap is the server's `delta_minutes` as sent: the app adds no
+    /// tolerance band of its own, so only a zero gap reads "about as usual".
     static func deltaCaption(_ delta: Int) -> String {
-        if abs(delta) < usualToleranceMinutes { return String(localized: "about as usual") }
+        if delta == 0 { return String(localized: "about as usual") }
         let amount = minutesText(abs(delta))
         return delta < 0 ? String(localized: "\(amount) less than usual") : String(localized: "\(amount) more than usual")
     }
@@ -121,7 +132,7 @@ enum SleepPresentation {
     /// Hero for the shown night. Without a usable comparison it is the night's
     /// own duration labelled "Sleep time" and no ring, never "no data".
     static func hero(night: SleepNight, comparison: SleepComparisonResponse?) -> Hero {
-        if let cmp = usableComparison(comparison, night: night.date) {
+        if let cmp = usableComparison(comparison, night: night.date, nightSource: night.source) {
             let value = minutesText(cmp.duration)
             let caption = deltaCaption(cmp.delta)
             return Hero(value: value, caption: caption,
@@ -177,6 +188,9 @@ struct SleepView: View {
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
+    @State private var screen = SleepScreenController()
+    @State private var builtInLoads = SleepBuiltInLoads()
+    @State private var screenExplanation: ScreenExplanationTarget?
 
     var body: some View {
         NavigationStack {
@@ -188,6 +202,9 @@ struct SleepView: View {
 
                     ScrollView {
                         VStack(spacing: .dsSpacingLg) {
+                            if let (response, savedAt) = screen.renderable {
+                                serverScreen(response, savedAt: savedAt)
+                            } else {
                             if let loadError, hasData {
                                 SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
                                     Task { await load() }
@@ -224,6 +241,7 @@ struct SleepView: View {
                                     DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
                                 }
                             }
+                            }
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacingXl)
@@ -236,18 +254,47 @@ struct SleepView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                async let charts: Void = load()
+                async let content: Void = screen.refresh(builtIn: builtInLoads, load: load)
                 async let insights: Void = todayInsights.refresh()
-                _ = await (charts, insights)
+                _ = await (content, insights)
             }
             .task { await MetricNameStore.shared.ensureLoaded() }
-            .task { await load() }
-            .task(id: lastNight?.date) {
-                guard let date = lastNight?.date else { comparison = nil; return }
-                comparison = try? await ServerClient.shared.sleepComparison(date: date)
+            .task {
+                screen.start()
+                await screen.refresh(builtIn: builtInLoads, load: load)
             }
+            .onChange(of: screen.isShowingServerScreen) { _, showing in
+                // The server screen went away (disabled, 404, access lost and
+                // purged): the built-in content takes over and needs its data.
+                if SleepScreenController.needsBuiltInLoad(showingServerScreen: showing, hasData: hasData,
+                                                          needsRefresh: builtInLoads.needsRefresh) {
+                    Task { await builtInLoads.run(load) }
+                }
+            }
+            .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
         }
         .insightLifecycle(todayInsights)
+    }
+
+    // MARK: - Server-driven screen
+
+    @ViewBuilder
+    private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
+        DomainPageHeader(title: response.title ?? String(localized: "Sleep"),
+                         date: SleepScreenController.headerDate(response, savedAt: savedAt))
+            .domainHero(.sleep)
+        if let savedAt = screen.host.cachedSavedAt {
+            SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
+                Task { await screen.refresh() }
+            }
+        }
+        if response.renderableBlocks.isEmpty && !response.hasRenderableHero {
+            DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+            DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
+        }
+        ScreenContentView(response: response, insight: { slot in
+            slot == "sleep" ? AnyView(DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)) : nil
+        }, onAction: { screenExplanation = ScreenExplanationTarget($0) })
     }
 
     // MARK: - Last night
@@ -481,6 +528,7 @@ struct SleepView: View {
     private var hasData: Bool { lastNight != nil || !nights.isEmpty }
 
     private func load() async {
+        LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             nights = InsightFixtures.sleepNights(days: days)
             lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
@@ -509,9 +557,21 @@ struct SleepView: View {
             let latest = await latestTask
             let today = await todayTask
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            let night = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
+            // Every load (appearing, pull-to-refresh, retry) refetches the
+            // comparison for the night it will show, and publishes it together
+            // with that night: a revised night is never shown against the old
+            // comparison. A failed fetch falls back to the night's own duration;
+            // a superseded or cancelled load writes nothing.
+            var fetched: SleepComparisonResponse?
+            if let date = night?.date {
+                fetched = try? await ServerClient.shared.sleepComparison(date: date)
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+            }
             if let today { serverToday = today }
             nights = series
-            lastNight = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
+            lastNight = night
+            comparison = fetched
             isLoading = false
             lastLoadedAt = Date()
         } catch {
@@ -520,6 +580,59 @@ struct SleepView: View {
             loadError = mapped
         }
     }
+}
+
+extension SleepScreenController {
+    /// Refresh for appearing and pull-to-refresh (plan P6): the built-in
+    /// loaders (night range, briefing, latest night) run only while the
+    /// server screen is not shown. With no server screen yet they run beside
+    /// the screen request so the built-in content is not held up; when a
+    /// shown server screen goes away on refresh, they run after it. A refresh
+    /// that skips them marks the built-in data as needing a refresh.
+    func refresh(builtIn: SleepBuiltInLoads, load: @escaping @MainActor () async -> Void) async {
+        if isShowingServerScreen {
+            await refresh()
+            if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(load) }
+        } else {
+            async let content: Void = builtIn.run(load)
+            await refresh()
+            await content
+        }
+    }
+
+    /// The server screen stopped showing while the built-in content has
+    /// nothing to show or was skipped by a refresh since it last loaded.
+    /// A load already running is joined by `SleepBuiltInLoads.run`.
+    static func needsBuiltInLoad(showingServerScreen: Bool, hasData: Bool, needsRefresh: Bool) -> Bool {
+        !showingServerScreen && (!hasData || needsRefresh)
+    }
+}
+
+/// The Sleep tab's built-in loads started for the server screen's outcome
+/// (appearing, pull-to-refresh, the server screen going away). They share
+/// one load at a time, so two of these paths never send the same requests
+/// twice, and the load runs in its own task, so leaving the tab does not
+/// abort it.
+@MainActor
+final class SleepBuiltInLoads {
+    /// Nothing loaded yet, or a refresh skipped the built-in load because the
+    /// server screen was shown.
+    private(set) var needsRefresh = true
+    private var inFlight: Task<Void, Never>?
+
+    func run(_ load: @escaping @MainActor () async -> Void) async {
+        if let inFlight {
+            await inFlight.value
+            return
+        }
+        let task = Task { await load() }
+        inFlight = task
+        needsRefresh = false
+        await task.value
+        if inFlight == task { inFlight = nil }
+    }
+
+    func skipped() { needsRefresh = true }
 }
 
 private struct SleepRangePicker: View {

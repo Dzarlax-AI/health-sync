@@ -140,16 +140,20 @@ struct InsightPairView: View {
 
 /// Mount independently of charts so optional insight requests never hold up
 /// the rest of the page, and stop all polling when the screen is hidden.
+///
+/// `.task` already starts on appear and is cancelled on disappear, so the id
+/// is the scene phase alone. Keying it on an `onAppear` flag as well started
+/// every appearance twice: the first run (with the flag still false at body
+/// time) was cancelled a frame later, aborting its `/api/settings` or
+/// `/api/today-insights` request.
 private struct InsightLifecycle: ViewModifier {
     let controller: TodayInsightsController
     @Environment(\.scenePhase) private var phase
-    @State private var visible = false
     func body(content: Content) -> some View {
         content
-            .onAppear { visible = true }
-            .onDisappear { visible = false; controller.invalidateRequest() }
-            .task(id: visible && phase == .active) {
-                guard visible && phase == .active else { return }
+            .onDisappear { controller.invalidateRequest() }
+            .task(id: phase == .active) {
+                guard phase == .active else { return }
                 await controller.run()
             }
     }
@@ -179,5 +183,45 @@ struct DomainInsightSection: View {
                     .id("\(controller.contentIdentity)-\(snapshot.date)-\(slot)")
             }
         }
+    }
+}
+
+extension TodayInsightsResponse {
+    var currentDayStory: String? {
+        guard verdict?.state == "ready", generation.narrativeMode == "preview",
+              generation.freshForSnapshot, generation.state == "ready",
+              let ai = visibleAI(for: "overall"), ai.stale != true,
+              ai.sourceDate == nil || ai.sourceDate == date, !ai.text.isEmpty else { return nil }
+        return ai.text
+    }
+}
+
+struct DayStoryView: View {
+    let text: String
+
+    static func parts(_ text: String) -> (lead: String, rest: String) {
+        guard let boundary = text.range(of: #"[.!?…]\s+"#, options: .regularExpression) else {
+            return (text, "")
+        }
+        return (String(text[..<boundary.upperBound]).trimmingCharacters(in: .whitespacesAndNewlines),
+                String(text[boundary.upperBound...]))
+    }
+
+    var body: some View {
+        let parts = Self.parts(text)
+        VStack(alignment: .leading, spacing: 10) {
+            Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+            Text(parts.lead).font(.dsBodySm).fixedSize(horizontal: false, vertical: true)
+            if !parts.rest.isEmpty {
+                DisclosureGroup {
+                    Text(parts.rest).font(.dsBodySm).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text("More details").font(.dsBodySm.weight(.semibold))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).horizonSurface(tinted: true, cornerRadius: 20)
     }
 }

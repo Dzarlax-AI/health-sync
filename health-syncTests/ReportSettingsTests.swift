@@ -96,13 +96,13 @@ struct ReportSettingsTests {
     @Test
     func goalRangeMatchesServer() throws {
         let zone = TimeZone(identifier: "UTC")!
-        for bad in [2.9, 14.5, .nan, .infinity] {
+        for bad in [2.9, 4.99, 11.01, 14.5, .nan, .infinity] {
             #expect(throws: ReportSettingsError.goalOutOfRange) {
                 try SleepGoalRequest.make(hours: bad, timeZone: zone)
             }
         }
-        #expect(try SleepGoalRequest.make(hours: 3, timeZone: zone).goalHours == 3)
-        #expect(try SleepGoalRequest.make(hours: 14, timeZone: zone).goalHours == 14)
+        #expect(try SleepGoalRequest.make(hours: 5, timeZone: zone).goalHours == 5)
+        #expect(try SleepGoalRequest.make(hours: 11, timeZone: zone).goalHours == 11)
         #expect(!SleepGoalRequest.isValidDate("2026-02-30"))
         #expect(!SleepGoalRequest.isValidDate("26-02-03"))
     }
