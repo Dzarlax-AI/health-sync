@@ -120,11 +120,11 @@ struct TodayView: View {
         .onChange(of: nativeGate, initial: true) { _, decision in gate = decision }
         .task(id: nativeGate.isNative) {
             guard nativeGate.isNative, !Task.isCancelled else { return }
-            await core.loadOnAppear(capture: bundledBriefing)
+            await core.loadOnAppear(capture: todayInsights.freshBriefing)
         }
         .onChange(of: todayInsights.response?.date) { _, date in
             if nativeGate.isNative, let date, let previous = core.briefing, previous.date != date, scenePhase == .active {
-                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0, capture: bundledBriefing) } }
+                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0, capture: todayInsights.freshBriefing) } }
             }
         }
         .task(id: nativeGate.isNative && todayInsights.unavailable && todayInsights.response == nil) {
@@ -174,7 +174,9 @@ struct TodayView: View {
 
     private var bundledBriefing: BriefingResponse? { todayInsights.response?.briefing }
     private var bundledScreen: ScreenResponse? { verdictSnapshot?.screen }
-    private var briefing: BriefingResponse? { bundledBriefing ?? core.briefing }
+    private var briefing: BriefingResponse? {
+        todayInsights.freshBriefing ?? core.briefing ?? bundledBriefing
+    }
     private var history: [ReadinessPoint] { core.history }
     private var latestNight: SleepNight? { core.latestNight }
     private var isLoading: Bool { core.isLoading }
@@ -400,7 +402,7 @@ struct TodayView: View {
 
     private func load() async {
         guard nativeGate.isNative else { return }
-        await core.load(capture: bundledBriefing)
+        await core.load(capture: todayInsights.freshBriefing)
     }
 
     private func loadLegacyAI() async {

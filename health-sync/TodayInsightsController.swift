@@ -7,6 +7,8 @@ import Foundation
 final class TodayInsightsController {
     private(set) var response: TodayInsightsResponse?
     private(set) var isStale = false
+    // Retained data can be displayed, but must never advance the core freshness clock.
+    var freshBriefing: BriefingResponse? { isStale ? nil : response?.briefing }
     private(set) var unavailable = false
     private(set) var contentIdentity = UUID()
     /// Newest request started; requests are numbered in start order.

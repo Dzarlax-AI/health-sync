@@ -188,6 +188,20 @@ struct InsightParityTests {
         #expect(controller.unavailable)
     }
 
+    @Test func retainedBriefingDoesNotCountAsSuccessfulRefresh() async throws {
+        let state = InsightTestState()
+        let controller = TodayInsightsController(loader: {
+            if state.fail { throw URLError(.notConnectedToInternet) }
+            return try response(state: "ready", bundled: true)
+        }, context: { state.identity }, prepare: {})
+        await controller.refresh()
+        #expect(controller.freshBriefing != nil)
+        state.fail = true
+        await controller.refresh()
+        #expect(controller.response?.briefing != nil)
+        #expect(controller.freshBriefing == nil)
+    }
+
     @Test func changedContextClearsPreviousFactsEvenWhenRefreshFails() async throws {
         let state = InsightTestState()
         let controller = TodayInsightsController(loader: {
@@ -345,10 +359,11 @@ struct InsightParityTests {
         #expect(controller.briefing?.energyBank != nil)
     }
 
-    private func response(state: String, retry: Int = 0, fresh: Bool = true) throws -> TodayInsightsResponse {
-        let object: [String: Any] = ["date": "2026-09-26", "decision_id": "test", "snapshot_version": "test",
+    private func response(state: String, retry: Int = 0, fresh: Bool = true, bundled: Bool = false) throws -> TodayInsightsResponse {
+        var object: [String: Any] = ["date": "2026-09-26", "decision_id": "test", "snapshot_version": "test",
             "generation": ["state": state, "fresh_for_snapshot": fresh, "retry_after_seconds": retry],
             "primary": ["state": "context", "title": "Test", "observation": "Test", "meaning": "", "evidence_ids": [], "fallback": true]]
+        if bundled { object["briefing"] = ["date": "2026-09-26"] }
         return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))
     }
 }
