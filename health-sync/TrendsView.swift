@@ -157,7 +157,7 @@ struct TrendsView: View {
             Text("\(latestReadinessScore)")
                 .font(.system(size: scoreSize, weight: .bold, design: .rounded))
                 .foregroundStyle(Color.dsHorizonAccent)
-                .accessibilityLabel("Readiness")
+                .accessibilityLabel("Recovery")
                 .accessibilityValue("\(latestReadinessScore)")
             VStack(alignment: .leading, spacing: 2) {
                 Text(ReadinessPresentation.title(date: history.last?.date ?? "", today: serverToday))
@@ -296,6 +296,7 @@ struct TrendsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("trends-section-\(entry.key)")
     }
 
     /// Maps the server's abstract icon token (`heart` / `activity` /
