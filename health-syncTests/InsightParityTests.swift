@@ -4,8 +4,8 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
-    @Test func singleHeadingKeepsReviewedTextAndWarnings() {
-        let text = "🌇 Вечер\n\nБольше всего движения было утром."
+    @Test(arguments: ["\n", "\n\n", "\r\n\r\n  "]) func singleHeadingKeepsReviewedTextAndWarnings(separator: String) {
+        let text = "🌇 Вечер\(separator)Больше всего движения было утром."
         let story = DaySummary(title: "Итоги дня", text: text, ai: true, context: nil, workout: nil)
         #expect(story.presentation.title == "🌇 Вечер")
         #expect(story.presentation.body == "Больше всего движения было утром.")

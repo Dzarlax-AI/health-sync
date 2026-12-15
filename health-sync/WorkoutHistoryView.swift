@@ -33,7 +33,7 @@ nonisolated struct DaySummary: Decodable, Sendable {
     // Split only the already verified copy. Keep warning headlines intact.
     var presentation: (title: String, body: String) {
         guard ai, context?.isEmpty != false,
-              let split = text.range(of: #"^\p{Extended_Pictographic}[^\r\n]*\r?\n\s*\r?\n(?=\S)"#, options: .regularExpression)
+              let split = text.range(of: #"^\p{Extended_Pictographic}[^\r\n]*\r?\n\s*(?=\S)"#, options: .regularExpression)
         else { return (title, text) }
         return (String(text[split]).trimmingCharacters(in: .whitespacesAndNewlines),
                 String(text[split.upperBound...]))
