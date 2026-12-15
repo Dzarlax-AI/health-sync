@@ -248,7 +248,7 @@ private struct PartialInsightButton: View {
         Button { presented = true } label: {
             Image(systemName: "exclamationmark.circle")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.dsWarnText)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
