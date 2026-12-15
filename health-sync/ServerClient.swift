@@ -344,12 +344,12 @@ final class ServerClient {
     /// Fetches the server-owned three-domain Today snapshot. This endpoint is
     /// independent from legacy AI blocks, so factual content remains available
     /// when narrative generation is cold, disabled, or unavailable.
-    func todayInsights() async throws -> TodayInsightsResponse {
+    func todayInsights(includeToday: Bool = false) async throws -> TodayInsightsResponse {
         if InsightFixtures.enabled { return try InsightFixtures.snapshot() }
         let lang = await serverLang()
-        return try await get(TodayInsightsResponse.self,
-                             path: "/api/today-insights",
-                             query: [URLQueryItem(name: "lang", value: lang)])
+        var query = [URLQueryItem(name: "lang", value: lang)]
+        if includeToday { query.append(URLQueryItem(name: "include_today", value: "catalog5")) }
+        return try await get(TodayInsightsResponse.self, path: "/api/today-insights", query: query)
     }
 
     func readinessHistory(days: Int = 30) async throws -> [ReadinessPoint] {

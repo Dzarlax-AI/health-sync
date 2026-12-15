@@ -4,6 +4,20 @@ import Testing
 
 @MainActor
 struct ScreenWiringTests {
+    @Test func bundledRefreshLoadsUpdatedCaptureBeforeNativeFallback() async {
+        let model = TodayScreenLayout.makeModel()
+        var events: [String] = []
+        await TodayScreenLayout.verdict.refresh(model, bundled: true, gate: { .initial },
+                                                insights: { events.append("capture") },
+                                                native: { events.append("native") })
+        #expect(events == ["capture", "native"])
+        events.removeAll()
+        await TodayScreenLayout.verdict.refresh(model, bundled: true, gate: { .server },
+                                                insights: { events.append("capture") },
+                                                native: { events.append("native") })
+        #expect(events == ["capture"])
+    }
+
     @MainActor
     final class Fixture {
         enum Reply { case content, empty, disabled, offline }

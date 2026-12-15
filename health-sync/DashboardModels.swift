@@ -456,6 +456,8 @@ struct AIBriefingPlan: Decodable, Sendable {
 /// confidence, destinations, and any action text; open string enums keep an
 /// older client compatible with a newer server vocabulary.
 struct TodayInsightsResponse: Decodable, Sendable {
+    let briefing: BriefingResponse?
+    let screen: ScreenResponse?
     let dayStory: DaySummary?
     let date: String
     let decisionID: String
@@ -479,7 +481,7 @@ struct TodayInsightsResponse: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case aiInsight = "ai_insight"
-        case date, generation, primary, domains, evidence, changes
+        case date, briefing, screen, generation, primary, domains, evidence, changes
         case dayStory = "day_story"
         case verdict, monitor, findings, lines, evening
         case decisionID = "decision_id"
@@ -501,6 +503,15 @@ struct TodayInsightsResponse: Decodable, Sendable {
         evidence = try container.decodeIfPresent([TodayInsightEvidence].self, forKey: .evidence) ?? []
         changes = try container.decodeIfPresent([TodayInsightChange].self, forKey: .changes) ?? []
         hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore)
+        let capture = try? container.decode(BriefingResponse.self, forKey: .briefing)
+        briefing = capture?.date == date ? capture : nil
+        let view = try? container.decode(ScreenResponse.self, forKey: .screen)
+        if let view, briefing != nil, view.enabled, view.key == "today", view.date == date,
+           view.catalog == 5, view.hasRenderableHero, view.renderableBlocks.contains(where: { $0.id == "today.verdict" }) {
+            screen = view
+        } else {
+            screen = nil
+        }
         dayStory = try? container.decode(DaySummary.self, forKey: .dayStory)
         verdict = (try? container.decodeIfPresent(TodayVerdict.self, forKey: .verdict)) ?? nil
         monitor = Self.lossy(TodayMonitorTile.self, container, .monitor)

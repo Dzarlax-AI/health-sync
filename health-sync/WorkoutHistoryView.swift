@@ -29,6 +29,15 @@ nonisolated struct DaySummary: Decodable, Sendable {
     let ai: Bool
     let context: String?
     let workout: Workout?
+
+    // Split only the already verified copy. Keep warning headlines intact.
+    var presentation: (title: String, body: String) {
+        guard ai, context?.isEmpty != false,
+              let split = text.range(of: #"^\p{Extended_Pictographic}[^\r\n]*\r?\n\s*(?=\S)"#, options: .regularExpression)
+        else { return (title, text) }
+        return (String(text[split]).trimmingCharacters(in: .whitespacesAndNewlines),
+                String(text[split.upperBound...]))
+    }
 }
 
 extension TodayInsightsResponse {
@@ -45,19 +54,21 @@ struct DaySummaryBody: View {
     let assessed: String?
 
     var body: some View {
-        let first = DayStoryView.parts(story.text)
+        let first = DayStoryView.parts(story.presentation.body)
         let second = DayStoryView.parts(first.rest)
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             Text([first.lead, second.lead].filter { !$0.isEmpty }.joined(separator: " "))
                 .fixedSize(horizontal: false, vertical: true)
             if let context = story.context, !context.isEmpty { Text(context) }
-            if !second.rest.isEmpty || assessed != nil {
+            if !second.rest.isEmpty {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: .dsSpacingSm) {
-                        if !second.rest.isEmpty { Text(second.rest) }
+                        Text(second.rest)
                         if let assessed { Text(assessed).font(.dsCaption) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } label: { Text("More details").fontWeight(.semibold) }
+            } else if let assessed {
+                Text(assessed).font(.dsCaption)
             }
             if let workout = story.workout, !workout.id.isEmpty {
                 NavigationLink {

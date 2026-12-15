@@ -59,7 +59,7 @@ final class TodayCoreController {
     /// every return to Today and aborted it whenever the user left mid-load.
     /// Here the fetch runs in its own task, so leaving Today does not cancel
     /// it; a load already running is joined, and a recent answer is kept.
-    func loadOnAppear(maxAge: TimeInterval = TodayCoreController.appearMaxAge) async {
+    func loadOnAppear(maxAge: TimeInterval = TodayCoreController.appearMaxAge, capture: BriefingResponse? = nil) async {
         if let appearLoad {
             LoadTrace.event("today.loadOnAppear join")
             await appearLoad.value
@@ -71,7 +71,7 @@ final class TodayCoreController {
             LoadTrace.event("today.loadOnAppear fresh, skip")
             return
         }
-        let task = Task { await self.load() }
+        let task = Task { await self.load(capture: capture) }
         appearLoad = task
         await task.value
         if appearLoad == task { appearLoad = nil }
@@ -96,7 +96,12 @@ final class TodayCoreController {
         interrupted = false
     }
 
-    func load() async {
+    private func resolveBriefing(_ capture: BriefingResponse?) async throws -> BriefingResponse {
+        if let capture { return capture }
+        return try await fetchBriefing()
+    }
+
+    func load(capture: BriefingResponse? = nil) async {
         started += 1
         let sequence = started
         LoadTrace.event("today.load start #\(sequence)")
@@ -108,7 +113,7 @@ final class TodayCoreController {
             inFlight -= 1
             if inFlight == 0 { isLoading = false }
         }
-        async let briefingTask = fetchBriefing()
+        async let briefingTask = resolveBriefing(capture)
         async let historyTask = fetchHistory()
         async let nightTask = fetchNight()
 

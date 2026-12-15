@@ -72,7 +72,7 @@ struct TodayVerdictCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("today-verdict-badge")
         }
-        let title = summary?.title ?? verdict.title
+        let title = summary?.presentation.title ?? verdict.title
         if !title.isEmpty {
             Text(title)
                 .font(.system(.title2, design: .rounded).weight(.semibold))

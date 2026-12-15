@@ -11,7 +11,10 @@ struct TodayView: View {
     @State private var core = TodayCoreController()
     @State private var isVisible = false
     @State private var aiBriefing = TodayAIBriefingController()
-    @State private var todayInsights = TodayInsightsController()
+    @State private var todayInsights = TodayInsightsController(loader: {
+        try await ServerClient.shared.todayInsights(includeToday: true)
+    })
+    @State private var screenExplanation: ScreenExplanationTarget?
     @State private var inboxController = TodayInboxController()
     @State private var showInbox = false
     @State private var showSyncDetail = false
@@ -40,7 +43,17 @@ struct TodayView: View {
                                 .frame(width: contentWidth)
                             }
                             pageHeader(width: contentWidth)
-                            if let screen = layout.serverModel(screen) {
+                            if let bundledScreen {
+                                if todayInsights.isStale {
+                                    SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: nil) {
+                                        Task { await todayInsights.refresh() }
+                                    }
+                                }
+                                ScreenContentView(response: bundledScreen, insight: insightSlot,
+                                                  onAction: { screenExplanation = ScreenExplanationTarget($0) })
+                            } else if bundledBriefing != nil {
+                                content(width: contentWidth)
+                            } else if let screen = layout.serverModel(screen) {
                                 ServerScreenContainer(key: screen.key, model: screen, appearance: .recovery,
                                                       fallbackTitle: nil, insight: insightSlot) {
                                     content(width: contentWidth)
@@ -70,18 +83,17 @@ struct TodayView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
-                await layout.refresh(screen, gate: { nativeGate }, insights: { await todayInsights.refresh() }) {
-                    await load()
-                }
+                await refreshToday()
                 await inbox
             }
+            .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
             .sheet(isPresented: $showSyncDetail) {
                 SyncStatusDetailSheet(openSettings: { selection = .settings })
             }
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
                     onPromptAnswered: {
-                        await load()
+                        await refreshToday()
                         await inboxController.refresh()
                     },
                     onUnreadCountChanged: { count in
@@ -93,7 +105,7 @@ struct TodayView: View {
                 InboxDetailView(
                     itemID: itemID,
                     onPromptAnswered: {
-                        await load()
+                        await refreshToday()
                         await inboxController.refresh(clearResolved: true)
                     },
                     onUnreadCountChanged: { count in
@@ -108,11 +120,11 @@ struct TodayView: View {
         .onChange(of: nativeGate, initial: true) { _, decision in gate = decision }
         .task(id: nativeGate.isNative) {
             guard nativeGate.isNative, !Task.isCancelled else { return }
-            await core.loadOnAppear()
+            await core.loadOnAppear(capture: todayInsights.freshBriefing)
         }
         .onChange(of: todayInsights.response?.date) { _, date in
-            if nativeGate.isNative, let date, let briefing, briefing.date != date, scenePhase == .active {
-                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0) } }
+            if nativeGate.isNative, let date, let previous = core.briefing, previous.date != date, scenePhase == .active {
+                Task { if nativeGate.isNative { await core.loadOnAppear(maxAge: 0, capture: todayInsights.freshBriefing) } }
             }
         }
         .task(id: nativeGate.isNative && todayInsights.unavailable && todayInsights.response == nil) {
@@ -160,7 +172,11 @@ struct TodayView: View {
         }
     }
 
-    private var briefing: BriefingResponse? { core.briefing }
+    private var bundledBriefing: BriefingResponse? { todayInsights.response?.briefing }
+    private var bundledScreen: ScreenResponse? { verdictSnapshot?.screen }
+    private var briefing: BriefingResponse? {
+        todayInsights.freshBriefing ?? core.briefing ?? bundledBriefing
+    }
     private var history: [ReadinessPoint] { core.history }
     private var latestNight: SleepNight? { core.latestNight }
     private var isLoading: Bool { core.isLoading }
@@ -171,20 +187,27 @@ struct TodayView: View {
         TodayScreenLayout(usesVerdict: todayInsights.response?.usesVerdictLayout, unavailable: todayInsights.unavailable)
     }
 
-    private var showingServer: Bool { layout == .verdict && screen.isShowingServerScreen }
+    private var showingServer: Bool {
+        bundledBriefing != nil ? bundledScreen != nil : layout == .verdict && screen.isShowingServerScreen
+    }
 
-    private var nativeGate: LegacyLoadGate { layout.nativeGate(previous: gate, model: screen) }
+    private var nativeGate: LegacyLoadGate {
+        if bundledBriefing != nil { return bundledScreen == nil ? .initial : .server }
+        return layout.nativeGate(previous: gate, model: screen)
+    }
 
     private func insightSlot(_ slot: String) -> AnyView? {
         guard let snapshot = todayInsights.response else { return nil }
+        let response = bundledScreen ?? screen.host.content
+        let live = bundledScreen != nil || (screen.host.cachedSavedAt == nil && screen.host.renderable?.savedAt == nil)
         if slot == "day_summary" {
-            guard screen.host.renderable?.savedAt == nil, screen.host.content?.date == snapshot.date,
+            guard live, response?.date == snapshot.date,
                   !todayInsights.isStale, let verdict = snapshot.verdict, let summary = snapshot.liveSummary else { return nil }
             return AnyView(TodayVerdictCard(verdict: verdict, evening: snapshot.evening, summary: summary, partialEvidence: snapshot.aiInsight?.partialEvidence == true))
         }
         guard slot == "today" else { return nil }
-        if let response = screen.host.content, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
-            guard response.date == snapshot.date, screen.host.cachedSavedAt == nil,
+        if let response, (response.catalog ?? 1) >= 4, snapshot.verdict != nil {
+            guard response.date == snapshot.date, live,
                   !todayInsights.isStale else { return nil }
             if let story = snapshot.currentDayStory {
                 return AnyView(DayStoryView(partialEvidence: snapshot.aiInsight?.partialEvidence == true, text: story).id(story))
@@ -204,7 +227,7 @@ struct TodayView: View {
     private func pageHeader(width: CGFloat) -> some View {
         if briefing != nil || showStandaloneInbox || todayInsights.response != nil ||
             (!isLoading && visibleSyncStatus != .notConfigured && SyncUIFixtures.state != nil) {
-            let date = TodayScreenLayout.headerDate(showingServer: showingServer, screen: screen.renderable?.0.date,
+            let date = TodayScreenLayout.headerDate(showingServer: showingServer, screen: bundledScreen?.date ?? screen.renderable?.0.date,
                                                     briefing: briefing?.date, insights: todayInsights.response?.date)
             TodayPageHeader(
                 date: date ?? "",
@@ -355,7 +378,7 @@ struct TodayView: View {
             TodayPendingCheckinCard(
                 controller: inboxController,
                 onAnswered: {
-                    await load()
+                    await refreshToday()
                     await inboxController.refresh()
                 }
             )
@@ -370,9 +393,16 @@ struct TodayView: View {
         Task { await inboxController.refresh(clearResolved: true) }
     }
 
+    // Pull-to-refresh and every check-in entry point need a new capture
+    // before the native fallback can consume the updated briefing.
+    private func refreshToday() async {
+        await layout.refresh(screen, bundled: bundledBriefing != nil, gate: { nativeGate },
+                             insights: { await todayInsights.refresh() }, native: { await load() })
+    }
+
     private func load() async {
         guard nativeGate.isNative else { return }
-        await core.load()
+        await core.load(capture: todayInsights.freshBriefing)
     }
 
     private func loadLegacyAI() async {
