@@ -4,6 +4,17 @@ import Testing
 
 @MainActor
 struct InsightParityTests {
+    @Test func partialEvidenceIsOptionalAndBackwardCompatible() throws {
+        struct Legacy: Decodable { let text: String }
+        for (suffix, expected) in [("", false), ( #","partial_evidence":false"#, false), ( #","partial_evidence":true"#, true)] {
+            let data = Data((#"{"text":"A","stance":"neutral""# + suffix + "}").utf8)
+            let insight = try JSONDecoder().decode(TodayAIInsight.self, from: data)
+            #expect((insight.partialEvidence == true) == expected)
+            let previous = try JSONDecoder().decode(Legacy.self, from: data)
+            #expect(previous.text == insight.text)
+        }
+    }
+
     @Test func storyPreservesWholeSentencesAndNumbers() {
         let parts = DayStoryView.parts("Вчера игра длилась 1.5 часа. Сегодня есть новые данные.")
         #expect(parts.lead == "Вчера игра длилась 1.5 часа.")

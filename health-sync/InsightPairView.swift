@@ -41,19 +41,22 @@ struct InsightPairView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let ai = snapshot.visibleAI(for: slot), !ai.text.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Button { disclosure.toggleAI() } label: {
-                            HStack(spacing: 8) {
-                                Label("AI Insight", systemImage: "sparkles").font(.dsBodySm.weight(.semibold))
-                                Spacer(minLength: 0)
-                                Image(systemName: aiExpanded ? "chevron.up" : "chevron.down")
-                                    .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                        HStack(spacing: 4) {
+                            Button { disclosure.toggleAI() } label: {
+                                HStack(spacing: 8) {
+                                    Label("AI Insight", systemImage: "sparkles").font(.dsBodySm.weight(.semibold))
+                                    Spacer(minLength: 0)
+                                    Image(systemName: aiExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("ai-insight-\(slot)")
+                            .accessibilityValue(aiExpanded ? Text("Expanded") : Text("Collapsed"))
+                            if ai.partialEvidence == true { PartialInsightButton() }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("ai-insight-\(slot)")
-                        .accessibilityValue(aiExpanded ? Text("Expanded") : Text("Collapsed"))
                         if ai.stale == true || stale {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Previous AI insight")
@@ -197,6 +200,7 @@ extension TodayInsightsResponse {
 }
 
 struct DayStoryView: View {
+    var partialEvidence = false
     let text: String
 
     static func parts(_ text: String) -> (lead: String, rest: String) {
@@ -210,7 +214,7 @@ struct DayStoryView: View {
     var body: some View {
         let parts = Self.parts(text)
         VStack(alignment: .leading, spacing: 10) {
-            Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+            InsightHeading(partialEvidence: partialEvidence)
             Text(parts.lead).font(.dsBodySm).fixedSize(horizontal: false, vertical: true)
             if !parts.rest.isEmpty {
                 DisclosureGroup {
@@ -223,5 +227,41 @@ struct DayStoryView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16).horizonSurface(tinted: true, cornerRadius: 20)
+    }
+}
+
+struct InsightHeading: View {
+    let partialEvidence: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Label("AI Insight", systemImage: "sparkles").font(.dsCaption.weight(.semibold))
+            if partialEvidence { PartialInsightButton() }
+        }
+    }
+}
+
+private struct PartialInsightButton: View {
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented = true } label: {
+            Image(systemName: "exclamationmark.circle")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.orange)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Incomplete insight data")
+        .accessibilityIdentifier("partial-insight-info")
+        .popover(isPresented: $presented) {
+            Text("Some data is missing. AI may have missed details. Check the metrics for this day.")
+                .font(.body)
+                .padding()
+                .frame(idealWidth: 280)
+                .fixedSize(horizontal: false, vertical: true)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }

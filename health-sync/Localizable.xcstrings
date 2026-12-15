@@ -1,6 +1,50 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Incomplete insight data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incomplete insight data"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неполные данные для инсайта"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepotpuni podaci za uvid"
+          }
+        }
+      }
+    },
+    "Some data is missing. AI may have missed details. Check the metrics for this day.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some data is missing. AI may have missed details. Check the metrics for this day."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Часть данных отсутствует. ИИ мог упустить детали. Сверь вывод с показателями за день."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nedostaje deo podataka. AI je možda propustio neke detalje. Proveri pokazatelje za taj dan."
+          }
+        }
+      }
+    },
     "Energy now": {
       "comment": "Today ring caption: Energy right now",
       "localizations": {

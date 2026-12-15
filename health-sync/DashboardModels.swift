@@ -1208,6 +1208,7 @@ struct UserSettings: Decodable, Sendable {
 // MARK: - Independent AI opinions and daily energy history
 
 struct TodayAIInsight: Decodable, Sendable {
+    let partialEvidence: Bool?
     let stale: Bool?
     let sourceDate: String?
     let generatedAt: String?
@@ -1218,6 +1219,7 @@ struct TodayAIInsight: Decodable, Sendable {
     let evidenceIDs: [String]?
     enum CodingKeys: String, CodingKey {
         case stale
+        case partialEvidence = "partial_evidence"
         case sourceDate = "source_date"
         case generatedAt = "generated_at"
         case text, stance
