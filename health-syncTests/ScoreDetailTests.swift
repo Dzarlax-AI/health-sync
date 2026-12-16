@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import health_sync
+
+@MainActor struct ScoreDetailTests {
+    @Test func timelineGapsAndMissingData() {
+        let day = ScoreDetail.Day(date: "2026-01-01", label: "Day", points: [
+            .init(time: "08:15", value: 67), .init(time: "09:45", value: 0),
+            .init(time: "11:16", value: 42), .init(time: "11:16", value: 74),
+            .init(time: "11:30", value: 150), .init(time: "25:99", value: 20)
+        ])
+        #expect(day.marks.map(\.minute) == [495, 585, 676])
+        #expect(day.marks.map(\.segment) == [0, 0, 1])
+    }
+
+    @Test func catalogScope() {
+        #expect(ServerClient.screenCatalog(for: "energy") == 9)
+        #expect(ServerClient.screenCatalog(for: "section", params: ["section": "recovery"]) == 8)
+        #expect(ServerClient.screenCatalog(for: "section", params: ["section": "activity"]) == 9)
+        #expect(ServerClient.screenCatalog(for: "section", params: ["section": "cardio"]) == 9)
+        #expect(ServerClient.screenCatalog(for: "sleep") == 9)
+        #expect(ServerClient.screenCatalog(for: "section", params: ["section": "other"]) == 5)
+    }
+
+    @Test func acceptsOnlyMatchingExplanations() throws {
+        let json = """
+        {"catalog":8,"enabled":true,"lang":"en","date":"2026-01-01","key":"energy",
+         "hero":{"id":"energy.hero","type":"ring","as_of":"2026-01-01","ring":{"value_text":"61","caption":"Now","fraction":0.61}},
+         "blocks":[{"id":"energy.verdict","type":"callout","callout":{"title":"Message","body":"Guidance"}}],
+         "timeline":[{"date":"2026-01-01","label":"Today","points":[{"time":"08:09","value":61}]}],
+         "explanation":{"key":"energy","lang":"en","date":"2026-01-01","value":{"text":"61"},
+          "blocks":[{"type":"contributions","id":"energy.balance","items":[{"value":0,"text":"0"}]},
+                    {"type":"contributions","id":"energy.drain","items":[{"text":"Pending"}]}]}}
+        """
+        func decode(_ data: String) throws -> ScreenResponse {
+            try JSONDecoder().decode(ScreenResponse.self, from: Data(data.utf8))
+        }
+        let response = try decode(json)
+        let upgraded = try decode(json.replacingOccurrences(of: "catalog\":8", with: "catalog\":9"))
+        #expect(upgraded.explanation == response.explanation)
+        #expect(upgraded.timeline == response.timeline)
+        #expect(ScreenBlockPresentation.energyVerdict(response)?.body == "Guidance")
+        #expect(ScreenBlockPresentation.renderedIDs(response) == ["energy.hero"])
+        let rich = try decode(json.replacingOccurrences(of: #""title":"Message""#, with: #""title":"Message","lines":["Keep"]"#))
+        #expect(ScreenBlockPresentation.renderedIDs(rich) == ["energy.hero", "energy.verdict"])
+        #expect(response.explanation?.scoreFactors.first?.id == "energy.drain")
+        #expect(response.explanation?.scoreFactors.first?.items.first?.value == nil)
+        #expect(response.timeline?.first?.marks.first?.minute == 489)
+        for (old, new) in [("catalog\":8", "catalog\":5"), ("value_text\":\"61", "value_text\":\"62"),
+                           ("as_of\":\"2026", "as_of\":\"2025"), ("enabled\":true", "enabled\":false")] {
+            let fallback = try decode(json.replacingOccurrences(of: old, with: new))
+            #expect(fallback.explanation == nil)
+            #expect(fallback.timeline == nil)
+            #expect(fallback.hasRenderableHero)
+            #expect(ScreenBlockPresentation.renderedIDs(fallback) == ["energy.hero", "energy.verdict"])
+        }
+        let older = try decode(json.replacingOccurrences(of: "energy.drain", with: "unknown"))
+        #expect(older.explanation?.scoreFactors.first?.id == "energy.balance")
+    }
+
+    @Test func pendingActivityUsesExplanationText() {
+        let detail = ExplanationResponse(key: "energy", blocks: [
+            ExplanationBlock(kind: .text, text: "Pending", id: "energy.drain")
+        ])
+        #expect(detail.scoreFactors.first?.text == "Pending")
+    }
+
+    @Test func previousFollowsBaselineEvenIfSuppliedFirst() throws {
+        let json = """
+        {"key":"readiness","blocks":[{"id":"readiness.previous","type":"text","text":"No changes","tab_label":"Yesterday"},
+           {"id":"readiness.baseline","type":"changes","subtitle":"Usual","items":[{"value":-1,"text":"-1"}]}]}
+        """
+        let explanation = try JSONDecoder().decode(ExplanationResponse.self, from: Data(json.utf8))
+        #expect(explanation.scoreFactors.first?.subtitle == "Usual")
+        #expect(explanation.scoreFactors.last?.tabLabel == "Yesterday")
+    }
+
+    @Test func panelsRequireCorrectScreenLanguageAndNight() throws {
+        let json = """
+        {"catalog":9,"enabled":true,"lang":"en","date":"2026-01-01","key":"sleep",
+         "hero":{"id":"sleep.hero","type":"ring","as_of":"2026-01-01","ring":{"value_text":"7 h","caption":"Sleep"}},
+         "blocks":[],"panels":[false,null,
+           {"key":"sleep_duration","title":"Duration","date":"2026-01-01","lang":"en","value":{"text":"7 h"},
+            "blocks":[{"type":"summary","text":"Usual"}]},
+           {"key":"sleep_need","title":"Need","date":"2025-12-31","lang":"en","value":{"text":"8 h"},
+            "blocks":[{"type":"summary","text":"Goal"}]},
+           {"key":"sleep_score","title":"Score","date":"2026-01-01","lang":"sr","value":{"text":"77"},
+            "blocks":[{"type":"summary","text":"Score"}]}]}
+        """
+        func decode(_ input: String) throws -> ScreenResponse {
+            try JSONDecoder().decode(ScreenResponse.self, from: Data(input.utf8))
+        }
+        let response = try decode(json)
+        #expect(response.panels.map(\.key) == ["sleep_duration"])
+        #expect(response.sleepDurationRing?.valueText == "7 h")
+        for (old, new) in [("catalog\":9", "catalog\":8"), ("enabled\":true", "enabled\":false"),
+                           ("sleep_duration", "stress"), ("as_of\":\"2026", "as_of\":\"2025")] {
+            let fallback = try decode(json.replacingOccurrences(of: old, with: new))
+            #expect(fallback.panels.isEmpty)
+            #expect(fallback.hasRenderableHero)
+        }
+    }
+
+    @Test func independentCardioDateAndNoCrossSectionPanels() throws {
+        let json = """
+        {"catalog":9,"enabled":true,"lang":"en","key":"section","date":"2026-01-01","params":{"section":"cardio"},
+        "blocks":[],"panels":[{"key":"cardio","title":"Cardio","date":"2025-12-18","lang":"en",
+         "blocks":[{"type":"summary","text":"Last reading"}]}]}
+        """
+        let screen = try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        #expect(screen.panels.first?.date == "2025-12-18")
+        let activity = json.replacingOccurrences(of: "section\":\"cardio", with: "section\":\"activity")
+        #expect(try JSONDecoder().decode(ScreenResponse.self, from: Data(activity.utf8)).panels.isEmpty)
+    }
+
+    @Test func workoutSelectionAndMissingFocus() throws {
+        let json = """
+        {"title":"Workouts","empty":"None","sessions":[
+         {"id":"recent","sport":"Run","duration":"25 min","date":"2026-01-02","time":"10:00"},
+         {"id":"earlier","sport":"Walk","duration":"40 min","date":"2026-01-01","time":"11:00"}]}
+        """
+        let feed = try JSONDecoder().decode(WorkoutFeed.self, from: Data(json.utf8))
+        #expect(feed.initialSelection(nil) == "recent")
+        #expect(feed.initialSelection("unknown") == "recent")
+        #expect(feed.initialSelection("earlier") == "earlier")
+        #expect(feed.focused("earlier").map(\.id) == ["earlier", "recent"])
+        #expect(WorkoutFeed(title: "", empty: "None", sessions: []).initialSelection(nil) == nil)
+    }
+}

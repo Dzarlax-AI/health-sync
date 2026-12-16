@@ -342,6 +342,15 @@ struct ExplanationV2Tests {
         #expect(store.context == "server-b|ru")
     }
 
+    @Test @MainActor func metricExplanationFollowsCatalog() throws {
+        let store = MetricNameStore(metrics: [try metric(#","plain":"Time in deep sleep""#)])
+        #expect(store.entries["sleep_deep"]?.plain == "Time in deep sleep")
+        store.update([try metric(#","plain":"   ""#)])
+        #expect(store.entries["sleep_deep"]?.plain == nil)
+        store.update([try metric("")])
+        #expect(store.entries["sleep_deep"]?.plain == nil)
+    }
+
     @Test @MainActor func blankNamesAreIgnored() throws {
         let store = MetricNameStore(metrics: [try metric(#","display_name":"  ","short_name":"""#)])
         #expect(store.name(for: "sleep_deep") == nil)

@@ -153,7 +153,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
 
     @ViewBuilder
     private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
-        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.workouts == nil
+        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.workouts == nil && response.panels.isEmpty
         let control = response.range.map { range in
             AnyView(ScreenRangeControl(range: range, selected: model.displayedRange(range), appearance: appearance) {
                 model.selectRange(range, value: $0)
@@ -170,7 +170,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                     Task { await model.refresh() }
                 }
             }
-            if let feed = response.workouts {
+            if let feed = response.workouts, response.panels.isEmpty || focusedWorkoutID != nil {
                 WorkoutHistoryView(feed: feed, target: focusedWorkoutID)
             }
             if isEmpty {

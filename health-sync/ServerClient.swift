@@ -535,7 +535,16 @@ final class ServerClient {
     }
 
     /// The fingerprint of the configured account, or nil when unconfigured.
-    func accountFingerprint() -> String? { try? config().fingerprint }
+    func accountFingerprint() -> String? {
+        if Self.trendsScreenFixture != nil { return "fixture-trends-account" }
+        return try? config().fingerprint
+    }
+
+    /// Test-only: JSON of the trends screen from env `TEST_TRENDS_SCREEN`. Nil outside test mode.
+    private nonisolated static var trendsScreenFixture: String? {
+        guard SyncRuntime.isTestMode else { return nil }
+        return ProcessInfo.processInfo.environment["TEST_TRENDS_SCREEN"]
+    }
 
     /// Local cache key of the configured account: SHA-256 hex of the
     /// fingerprint. Needs no network, so a cold offline start finds its snapshot.
@@ -546,6 +555,7 @@ final class ServerClient {
     /// One server-driven screen, decoded leniently (unknown blocks become
     /// `.unsupported`), with the exact bytes it was decoded from.
     func screenPayload(key: String) async throws -> ScreenPayload {
+        if key == "energy" || key == "sleep" { return try await screenPayload(key: key, params: [:]) }
         // Capture the account before the language await: if the account switches
         // meanwhile, the request is aborted instead of going out as the new one.
         let snapshot = try config()
@@ -565,28 +575,63 @@ final class ServerClient {
         try await screenPayload(key: key).response
     }
 
-    /// Query of a screen request: lang, `catalog=5`, then the screen
+    /// Query of a screen request: lang, negotiated catalog, then the screen
     /// parameters sorted by name (`lang` and `catalog` are reserved). Values
     /// are percent-encoded when the URL is built.
-    nonisolated static func screenQuery(params: [String: String], lang: String) -> [URLQueryItem] {
-        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: "5")]
+    nonisolated static func screenQuery(params: [String: String], lang: String, catalog: Int = 5) -> [URLQueryItem] {
+        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: String(catalog))]
         for name in params.keys.sorted() where name != "lang" && name != "catalog" && !name.isEmpty {
             items.append(URLQueryItem(name: name, value: params[name]))
         }
         return items
     }
 
+    nonisolated static func screenCatalog(for key: String, params: [String: String] = [:]) -> Int {
+        if key == "trends" { return 10 }
+        if key == "energy" || key == "sleep" { return 9 }
+        if key == "section", let section = params["section"] {
+            if section == "activity" || section == "cardio" { return 9 }
+            if section == "recovery" { return 8 }
+        }
+        return key == "metric" ? 7 : 5
+    }
+
+    func metricScreen(metric: String, days: Int) async throws -> ScreenResponse? {
+        let params = ["metric": metric, "days": String(days)]
+        let response: ScreenResponse
+        if SyncRuntime.isTestMode {
+            guard MetricCatalogFixtures.enabled,
+                  let fixture = ProcessInfo.processInfo.environment["TEST_METRIC_SCREEN"] else { return nil }
+            response = try decoder.decode(ScreenResponse.self, from: Data(fixture.utf8))
+        } else {
+            let payload = try await screenPayload(key: "metric", params: params)
+            guard payload.account == screenAccountKey() else { throw ServerError.configurationChanged }
+            response = payload.response
+        }
+        return response.matchesMetric(metric, days: days) ? response : nil
+    }
+
     /// One catalog v2 screen with parameters. Same account capture and lenient
     /// decoding as `screenPayload(key:)`; the payload remembers the requested
     /// parameters, which name the stored copy when the response echoes none.
     func screenPayload(key: String, params: [String: String]) async throws -> ScreenPayload {
+        if key == "trends", let fixture = Self.trendsScreenFixture {
+            let data = Data(fixture.utf8)
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: screenAccountKey() ?? "fixture", requestParams: params)
+        }
         let snapshot = try config()
         let lang = await serverLang()
         let data = try await getData(path: "/api/screens/\(key)",
-                                     query: Self.screenQuery(params: params, lang: lang),
+                                     query: Self.screenQuery(params: params, lang: lang, catalog: Self.screenCatalog(for: key, params: params)),
                                      configuration: snapshot)
         do {
-            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+            let response = try decoder.decode(ScreenResponse.self, from: data)
+            if key == "metric", response.enabled, response.lang != lang ||
+                (cachedLangFingerprint == snapshot.fingerprint && cachedLang != lang) {
+                throw ServerError.configurationChanged
+            }
+            return ScreenPayload(response: response, data: data,
                                  account: ScreenCache.accountKey(forFingerprint: snapshot.fingerprint),
                                  requestParams: params)
         } catch {

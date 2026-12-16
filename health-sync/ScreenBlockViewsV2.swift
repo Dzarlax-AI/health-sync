@@ -209,6 +209,13 @@ struct ScreenValueChartView: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let coverage = block.coverageText, !coverage.isEmpty {
+                Text(verbatim: coverage)
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("chart-coverage")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(block.compact ? .dsSpacingSm : .dsSpacing)
@@ -268,10 +275,15 @@ struct ScreenValueChartView: View {
         let scaled = Group {
             if let domain { styled.chartYScale(domain: domain) } else { styled }
         }
+        let xScaled = Group {
+            if !isBar, let xDomain = ScreenBlockPresentation.paddedDateDomain(dates) {
+                scaled.chartXScale(domain: xDomain)
+            } else { scaled }
+        }
         if block.compact {
-            scaled.chartXAxis(.hidden).chartYAxis(.hidden)
+            xScaled.chartXAxis(.hidden).chartYAxis(.hidden)
         } else {
-            scaled
+            xScaled
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine().foregroundStyle(Color.dsHorizonBorder)
@@ -535,5 +547,112 @@ struct ScreenTileView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.tileAccessibilityText(tile)))
         .accessibilityIdentifier("screen-tile-\(tile.id)")
+    }
+}
+
+
+// MARK: - Comparison (catalog v10)
+
+/// Period comparison: one row per metric, "now / before" values, the change,
+/// a status capsule and day coverage. Every string comes from the server.
+struct ScreenComparisonView: View {
+    let block: ScreenComparisonBlock
+    let response: ScreenResponse
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            ScreenBlockHeader(common: block.common, response: response)
+            Text(verbatim: block.periodText)
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note = block.note {
+                Text(verbatim: note)
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: .dsSpacingSm) {
+                ForEach(block.rows, id: \.id) { row in
+                    ScreenTap(navigation: row.navigation) {
+                        ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("screen-comparison")
+    }
+}
+
+struct ScreenComparisonRowView: View {
+    let row: ScreenComparisonRow
+    let stacked: Bool
+
+    /// A number with its optional small caption underneath.
+    private func comparisonCell(_ text: String, caption: String?, font: Font, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: text)
+                .font(font)
+                .foregroundStyle(color).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            if let caption {
+                Text(verbatim: caption)
+                    .font(.caption2)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    var body: some View {
+        let color = ScreenBlockPresentation.comparisonColor(row)
+        VStack(alignment: .leading, spacing: 6) {
+            DSAdaptiveRow {
+                Text(verbatim: row.label)
+                    .font(.dsBody.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                Text(verbatim: row.statusText)
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(color.opacity(0.15)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if row.valueText != nil || row.baselineText != nil {
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                layout {
+                    if let value = row.valueText {
+                        comparisonCell(value, caption: row.valueLabel,
+                                       font: .system(.title3, design: .rounded).weight(.semibold),
+                                       color: Color.dsHorizonText)
+                    }
+                    if let baseline = row.baselineText {
+                        comparisonCell(baseline, caption: row.baselineLabel, font: .dsBodySm,
+                                       color: Color.dsHorizonTextSecondary)
+                    }
+                    if let change = row.changeText {
+                        comparisonCell(change, caption: row.changeLabel, font: .dsBodySm.weight(.semibold), color: color)
+                    }
+                }
+            }
+            if let coverage = row.coverageText {
+                Text(verbatim: coverage)
+                    .font(.caption2)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .horizonSurface(cornerRadius: 18)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.comparisonAccessibilityText(row)))
+        .accessibilityIdentifier("screen-comparison-\(row.id)")
     }
 }

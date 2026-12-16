@@ -15,6 +15,11 @@ nonisolated struct WorkoutFeed: Decodable, Equatable, Sendable {
     let title, empty: String
     let sessions: [Session]
 
+    func initialSelection(_ target: String?) -> String? {
+        if let target, sessions.contains(where: { $0.id == target }) { return target }
+        return sessions.first?.id
+    }
+
     func focused(_ id: String?) -> [Session] {
         guard let id, let target = sessions.first(where: { $0.id == id }) else { return sessions }
         return [target] + sessions.filter { $0.id != id }
@@ -97,14 +102,14 @@ struct WorkoutHistoryView: View {
     init(feed: WorkoutFeed, target: String?) {
         self.feed = feed
         self.target = target
-        _expanded = State(initialValue: target)
+        _expanded = State(initialValue: feed.initialSelection(target))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             Text(feed.title).font(.headline).accessibilityAddTraits(.isHeader)
             if feed.sessions.isEmpty { Text(feed.empty).font(.dsBodySm) }
-            ForEach(feed.focused(target)) { session in
+            ForEach(Array(feed.focused(target).enumerated()), id: \.element.id) { index, session in
                 Divider()
                 DisclosureGroup(isExpanded: Binding(
                     get: { expanded == session.id },
@@ -122,6 +127,7 @@ struct WorkoutHistoryView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)
+                    .accessibilityIdentifier("workout-details-\(index)")
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
@@ -132,6 +138,7 @@ struct WorkoutHistoryView: View {
                         Spacer()
                         Text(session.duration).fontWeight(.semibold)
                     }
+                    .accessibilityIdentifier("workout-toggle-\(index)")
                 }
                 .font(.dsBodySm)
             }
@@ -139,5 +146,11 @@ struct WorkoutHistoryView: View {
         .padding(.dsSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .horizonSurface()
+        .onChange(of: target) { expanded = feed.initialSelection(target) }
+        .onChange(of: feed.sessions.first?.id) { old, _ in
+            if expanded == old || !feed.sessions.contains(where: { $0.id == expanded }) {
+                expanded = feed.initialSelection(target)
+            }
+        }
     }
 }

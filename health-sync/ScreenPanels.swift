@@ -1,0 +1,171 @@
+import SwiftUI
+
+@MainActor extension ScreenResponse {
+    /// Keep the original action unless the matching duration panel can present
+    /// the same night's explanation directly.
+    var sleepDurationRing: ScreenRingBlock? {
+        guard key == "sleep", case .ring(let ring) = hero,
+              let panel = panels.first(where: { $0.key == "sleep_duration" }),
+              ring.common.navigation == nil, ring.common.asOf == panel.date,
+              ring.common.action.map({ $0.key == panel.key && $0.date == panel.date }) ?? true else { return nil }
+        return ring
+    }
+
+    var sectionReading: ScreenRingBlock? {
+        guard key == "section", case .ring(let ring) = hero, !panels.isEmpty,
+              ring.common.navigation == nil, ring.common.action == nil,
+              ring.fraction == nil else { return nil }
+        return ring
+    }
+
+    var panelIndex: Int {
+        if key == "energy" {
+            let ordered = ScreenBlockPresentation.renderedBlocks(self)
+            if let i = ordered.firstIndex(where: { $0.id == "energy.load" }) { return i }
+        }
+        return hasRenderableHero ? 1 : 0
+    }
+
+    func panelReplaces(_ block: ScreenBlock) -> Bool {
+        if block.id == sleepDurationRing?.common.id || block.id == sectionReading?.common.id { return true }
+        guard key == "energy", block.id == "energy.load", case .valueCards(let group) = block,
+              group.common.navigation == nil, group.common.action == nil, !panels.isEmpty,
+              !group.items.isEmpty else { return false }
+        // The paired v9 panels replace the two legacy index tiles only when
+        // both are available. Preserve linked or richer versions of those tiles.
+        return group.items.allSatisfy { item in
+            guard item.action == nil, item.navigation == nil, item.subtitle == nil,
+                  item.icon == .activity || item.icon == .waveform else { return false }
+            let id = item.icon == .activity ? "strain" : "stress"
+            return panels.contains { $0.key == id && $0.date == group.common.asOf && $0.value?.text.isEmpty == false }
+        }
+    }
+}
+
+struct ScreenPanels: View {
+    let response: ScreenResponse
+
+    var body: some View {
+        ForEach(response.panels, id: \.key) { panel in
+            PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? response.sleepDurationRing : response.sectionReading,
+                      labels: response.labels)
+        }
+    }
+}
+
+private struct PanelCard: View {
+    let panel: ExplanationResponse
+    let ring: ScreenRingBlock?
+    let labels: ScreenLabels?
+
+    private var heading: String {
+        switch panel.key {
+        case "sleep_duration": String(localized: "Sleep duration")
+        case "sleep_score": String(localized: "Sleep quality")
+        default: panel.title
+        }
+    }
+
+    private var style: (symbol: String, color: Color) {
+        switch panel.key {
+        case "sleep_duration": ("moon.stars.fill", .dsHorizonSleepStart)
+        case "sleep_need": ("bed.double.fill", .dsHorizonSleepStart)
+        case "sleep_score": ("moon.zzz.fill", .dsHorizonSleepStart)
+        case "cardio": ("heart.fill", .dsHorizonCardioStart)
+        case "stress": ("waveform.path.ecg", .dsHorizonCardioStart)
+        case "strain": ("bolt.fill", .dsHorizonEnergyStart)
+        default: ("figure.walk", .dsHorizonActivityStart)
+        }
+    }
+
+    private var dateLine: some View {
+        let preliminary = ring.flatMap { ScreenBlockPresentation.preliminaryText(state: $0.common.state, labels: labels) }
+        return ScreenCaptionLine(asOf: panel.date.map { DisplayFormat.day($0) }, preliminary: preliminary)
+    }
+
+    @ViewBuilder private var summary: some View {
+        if let text = panel.blocks.first?.text {
+            Text(verbatim: text).font(.dsBodySm).lineSpacing(1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("panel-summary-" + (panel.key ?? ""))
+        }
+    }
+
+    private var repeatsFirstFact: Bool {
+        guard panel.key == "cardio", let ring,
+              let item = panel.blocks.first(where: { $0.kind == .facts && !$0.isTechnical })?.items.first else { return false }
+        // Cardio facts already include the measurement date and any personal
+        // range. Keep that localized detail verbatim instead of parsing it.
+        return ring.caption == item.label && ring.valueText == item.text && item.detail?.isEmpty == false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            DSAdaptiveRow(spacing: .dsSpacingSm) {
+                Label {
+                    Text(verbatim: heading)
+                        .font(.system(.headline, design: .rounded)).accessibilityAddTraits(.isHeader)
+                } icon: {
+                    Image(systemName: style.symbol).foregroundStyle(style.color)
+                }
+            } trailing: {
+                ExplanationWhyButton(key: panel.key ?? "", date: panel.date, subject: heading, embedded: panel)
+                    .fixedSize()
+            }
+            if let ring, panel.key == "sleep_duration", let fraction = ring.fraction {
+                dateLine
+                DSAdaptiveRow(spacing: .dsSpacing) {
+                    DomainGauge(value: ring.valueText, label: Text(verbatim: ring.caption), fraction: fraction,
+                                appearance: .sleep, size: 110, showsCaption: false)
+                } trailing: {
+                    VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                        Text(verbatim: ring.caption).font(.dsSubhead).foregroundStyle(style.color)
+                        summary
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                if let ring, panel.key != "sleep_duration", !repeatsFirstFact {
+                    DSAdaptiveRow {
+                        Text(verbatim: ring.caption).font(.dsBodySm.weight(.medium))
+                    } trailing: {
+                        Text(verbatim: ring.valueText).font(.system(.title2, design: .rounded).bold())
+                            .foregroundStyle(style.color).monospacedDigit()
+                    }
+                    if let date = ring.common.asOf, date != panel.date {
+                        ScreenCaptionLine(asOf: DisplayFormat.day(date), preliminary: nil)
+                    }
+                }
+                DSAdaptiveRow(spacing: .dsSpacingSm) {
+                    if let value = panel.value?.text, !value.isEmpty, !heading.contains(value),
+                       ring?.valueText != value || panel.key == "sleep_duration" || ring?.common.asOf != panel.date {
+                        Text(verbatim: panel.key == "sleep_score" ? value + " " + String(localized: "of 100") : value)
+                            .font(.system(.title2, design: .rounded).bold())
+                            .foregroundStyle(style.color).monospacedDigit()
+                    }
+                } trailing: {
+                    dateLine
+                }
+                summary
+            }
+            if panel.key == "activity",
+               let context = panel.blocks.first(where: { $0.kind == .text && !$0.isTechnical })?.text {
+                Text(verbatim: context).font(.dsBodySm).foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if panel.key != "sleep_duration", let block = panel.blocks.first(where: { !$0.isTechnical && !$0.items.isEmpty &&
+                ($0.kind == .facts || $0.kind == .changes || $0.kind == .contributions) }) {
+                Divider()
+                ExplanationBlocksView(blocks: [
+                    ExplanationBlock(kind: block.kind, title: block.title, tone: block.tone,
+                                     scale: block.scale, items: Array(block.items.prefix(3)), subtitle: block.subtitle)
+                ])
+                .environment(\.explanationDate, panel.date)
+            }
+        }
+        .foregroundStyle(Color.dsHorizonText)
+        .padding(.dsSpacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .horizonSurface()
+    }
+}
