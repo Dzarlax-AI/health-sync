@@ -10,6 +10,7 @@ final class MetricNameStore {
     struct Entry: Equatable {
         let displayName: String?
         let shortName: String?
+        var plain: String? = nil
         /// Catalog unit and its status, for screens opened without a catalog row.
         var units: String = ""
         var unitStatus: String? = nil
@@ -30,6 +31,7 @@ final class MetricNameStore {
         for metric in metrics {
             next[metric.name] = Entry(displayName: metric.displayName?.nonBlank,
                                       shortName: metric.shortName?.nonBlank,
+                                      plain: metric.plain?.nonBlank,
                                       units: metric.units, unitStatus: metric.unitStatus)
         }
         entries = next

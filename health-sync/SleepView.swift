@@ -288,7 +288,7 @@ struct SleepView: View {
                 Task { await screen.refresh() }
             }
         }
-        if response.renderableBlocks.isEmpty && !response.hasRenderableHero {
+        if response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.panels.isEmpty {
             DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
             DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
         }

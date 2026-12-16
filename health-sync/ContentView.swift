@@ -19,8 +19,37 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab("Today", systemImage: "sun.max", value: TabSelection.today) {
-                TodayView(selection: $selection)
-                    .id("today-\(configRevision)")
+                #if DEBUG
+                if SyncRuntime.isTestMode, ProcessInfo.processInfo.arguments.contains("--score-preview"),
+                   let payload = ProcessInfo.processInfo.environment["TEST_SCORE_PREVIEW"],
+                   let score = try? JSONDecoder().decode(ScreenResponse.self, from: Data(payload.utf8)) {
+                    let appearance = DomainAppearance(key: score.params?["section"] ?? score.key)
+                    let model = ServerScreenContainerModel(key: score.key, params: score.params ?? [:]) { key, params in
+                        let cache = ScreenCache(baseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                                                writeFile: { _, _ in })
+                        return ServerScreenHost(key: key, params: params, cache: cache, fetch: { request in
+                            ScreenPayload(response: score, data: Data(payload.utf8), account: "preview", requestParams: request)
+                        }, accountKey: { "preview" }, defaults: UserDefaults(suiteName: "score-preview") ?? .standard)
+                    }
+                    NavigationStack {
+                        ScrollView {
+                            ServerScreenContainer(key: score.key, model: model, appearance: appearance,
+                                                  fallbackTitle: score.title ?? "") { EmptyView() }
+                                .foregroundStyle(Color.dsHorizonText)
+                                .padding(.dsSpacing)
+                                .padding(.bottom, .dsTabBarClearance)
+                        }
+                        .domainScrollViewport(appearance)
+                        .background { DomainBackdrop(appearance: appearance) }
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                    }
+                } else {
+                    TodayView(selection: $selection).id("today-\(configRevision)")
+                }
+                #else
+                TodayView(selection: $selection).id("today-\(configRevision)")
+                #endif
             }
             Tab("Sleep", systemImage: "moon.zzz", value: TabSelection.sleep) {
                 SleepView()

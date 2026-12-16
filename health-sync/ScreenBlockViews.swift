@@ -10,30 +10,63 @@ struct ScreenContentView: View {
     let onAction: (ScreenAction) -> Void
     /// Period control placed under the hero (or first without one).
     var rangeControl: AnyView?
+    @Environment(\.focusedWorkoutID) private var focusedWorkoutID
 
     var body: some View {
         let combined = response.key == "today" && (response.catalog ?? 1) >= 5 &&
             response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) ? insight("day_summary") : nil
         let blocks = ScreenBlockPresentation.renderedBlocks(response).filter { combined == nil || $0.id != "today.insight" }
         let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
+        let panelIndex = response.panels.isEmpty ? nil : response.panelIndex
         VStack(alignment: .leading, spacing: .dsSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+                if index == panelIndex { panels }
                 if index == controlIndex, let rangeControl { rangeControl }
-                if block.id == "today.verdict", let combined {
+                if panelIndex != nil, response.panelReplaces(block) {
+                    EmptyView()
+                } else if block.id == "today.verdict", let combined {
                     combined
+                } else if index == 0, response.catalog == 9, response.key == "section",
+                          case .ring(let ring) = block, ring.fraction == nil,
+                          ring.common.action == nil, ring.common.navigation == nil {
+                    VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                        ScreenBlockHeader(common: ring.common, response: response)
+                        DSAdaptiveRow {
+                            Text(verbatim: ring.caption).font(.dsBodySm)
+                        } trailing: {
+                            Text(verbatim: ring.valueText).font(.dsHeading.bold()).monospacedDigit()
+                                .foregroundStyle(DomainAppearance(key: response.params?["section"] ?? "").accent)
+                        }
+                    }
+                    .padding(.dsSpacing)
+                    .horizonSurface()
+                    .accessibilityIdentifier("section-reading")
+                } else if index == 0, let explanation = response.explanation, case .ring(let ring) = block {
+                    ScoreDetailScreen(response: response, ring: ring, explanation: explanation)
                 } else {
                     ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
                 }
             }
+            if panelIndex == blocks.count { panels }
             if controlIndex >= blocks.count, let rangeControl { rangeControl }
         }
         // The one destination of every push a block can make (energy, section, metric).
         .navigationDestination(for: ScreenRoute.self) { ScreenRouteDestination(route: $0) }
+        .environment(\.screenRoutesRegistered, true)
+    }
+
+    @ViewBuilder
+    private var panels: some View {
+        ScreenPanels(response: response)
+        if let feed = response.workouts, focusedWorkoutID == nil {
+            WorkoutHistoryView(feed: feed, target: nil)
+        }
     }
 }
 
 /// One block. `.unsupported` yields nothing.
 struct ScreenBlockView: View {
+    @State private var metricDay: String?
     let block: ScreenBlock
     let response: ScreenResponse
     let insight: (String) -> AnyView?
@@ -51,10 +84,12 @@ struct ScreenBlockView: View {
         case .ringRow(let b): ScreenRingRowView(block: b, response: response, onAction: onAction)
         case .chartLine(let b): ScreenValueChartView(block: b, response: response, isBar: false)
         case .chartBar(let b): ScreenValueChartView(block: b, response: response, isBar: true)
+        case .metricSeries(_, let series): MetricSeriesCard(series: series, title: response.title ?? "", selection: $metricDay, catalog: response.catalog, metric: response.params?["metric"] ?? "")
         case .text(let b): ScreenTextView(block: b, response: response)
         case .stat(let b): ScreenStatView(block: b, response: response, onAction: onAction)
         case .callout(let b): ScreenCalloutView(block: b, response: response, onAction: onAction)
         case .tileGrid(let b): ScreenTileGridView(block: b, response: response, onAction: onAction)
+        case .comparison(let b): ScreenComparisonView(block: b, response: response)
         case .unsupported:
             EmptyView()
         }

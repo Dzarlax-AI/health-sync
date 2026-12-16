@@ -13,9 +13,13 @@ struct MetricDetailView: View {
     /// Set when opened from a Today monitor tile: a fixed two-week window,
     /// the personal usual range as a band, the current value and its explanation.
     let monitor: MonitorChartContext?
+    private let historicalDetail: Bool
 
     init(metric: String, displayName: String?, unit: String = "", unitStatus: String? = nil, variantLabel: String? = nil,
-         catalogAxis: DashboardChartScale.AxisHint? = nil, monitor: MonitorChartContext? = nil) {
+         catalogAxis: DashboardChartScale.AxisHint? = nil, monitor: MonitorChartContext? = nil,
+         initialHistory: MetricDateWindow? = nil) {
+        self.historicalDetail = initialHistory != nil
+        _historicalRange = State(initialValue: initialHistory)
         self.monitor = monitor
         if let monitor {
             // The tile's own series; the metric endpoint on a server without it.
@@ -29,7 +33,7 @@ struct MetricDetailView: View {
                     })
             }))
         }
-        _days = State(initialValue: monitor == nil ? 30 : MonitorChartContext.days)
+        _days = State(initialValue: monitor == nil ? (initialHistory?.dayCount ?? 30) : MonitorChartContext.days)
         self.metric = metric
         self.displayName = displayName
         self.unit = unit
@@ -50,12 +54,28 @@ struct MetricDetailView: View {
     private var loadError: DashboardError? { controller.loadError }
     private var selectedWindow: MetricDateWindow {
         MetricDateWindow.ending(at: historicalRange?.to ?? MetricDateWindow.iso(Date(), timeZone: .current),
-                                days: days, minimum: historicalRange?.from)!
+                                days: days, minimum: historicalDetail ? nil : historicalRange?.from)!
     }
 
     private var isSum: Bool { controller.aggregation?.uppercased() == "SUM" }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if monitor == nil, !historicalDetail {
+            MetricScreenView(metric: metric, title: resolvedName, variant: variantLabel, days: $days) { last in
+                if let last, let history = MetricDateWindow.ending(at: last, days: days) {
+                    MetricDetailView(metric: metric, displayName: resolvedName, unit: unit, unitStatus: unitStatus,
+                                     variantLabel: variantLabel, catalogAxis: catalogAxis, initialHistory: history)
+                } else {
+                    nativeDetail
+                }
+            }
+            .id(metric)
+        } else {
+            nativeDetail
+        }
+    }
+
+    @ViewBuilder private var nativeDetail: some View {
         let window = selectedWindow
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
@@ -120,6 +140,20 @@ struct MetricDetailView: View {
                 } else {
                     chartCard
                     statsCard
+                }
+                if monitor == nil, let plain = MetricNameStore.shared.entries[metric]?.plain {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(Color.dsHorizonAccent)
+                            .accessibilityHidden(true)
+                        Text(verbatim: plain)
+                            .font(.subheadline).lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("metric-about")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.dsSpacing)
+                    .horizonSurface()
                 }
             }
             .padding(.dsSpacing)
@@ -255,7 +289,11 @@ struct MetricDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.dsSpacing)
             }
-            statsRow(label: "Latest",  value: LatestDating.labeled(stats.last, date: stats.last == MetricStatsPresentation.placeholder ? nil : points.last?.date, today: serverToday))
+            if historicalRange != nil, let date = LatestDating.day(points.last?.date), stats.last != MetricStatsPresentation.placeholder {
+                statsRow(label: "Latest", value: stats.last + " · " + DisplayFormat.day(date))
+            } else {
+                statsRow(label: "Latest", value: LatestDating.labeled(stats.last, date: stats.last == MetricStatsPresentation.placeholder ? nil : points.last?.date, today: serverToday))
+            }
             Divider().padding(.leading, .dsSpacing)
             statsRow(label: "Average", value: stats.avg)
             Divider().padding(.leading, .dsSpacing)
@@ -288,7 +326,7 @@ struct MetricDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.dsSpacing)
             Divider().padding(.leading, .dsSpacing)
-            statsRow(label: "Latest", value: LatestDating.labeled(text, date: latest.date, today: serverToday))
+            statsRow(label: "Latest", value: text + (LatestDating.day(latest.date).map { " · " + DisplayFormat.day($0) } ?? ""))
                 .accessibilityIdentifier("metric-latest-value")
         }
         .dsDetailCard()

@@ -20,8 +20,11 @@ enum DashboardChartAxis {
         var ticks = [first]
         if !accessibilitySize, sorted.count > 2 {
             let middle = first.addingTimeInterval(last.timeIntervalSince(first) / 2)
+            let span = last.timeIntervalSince(first)
+            // The middle label is dropped when it would sit too close to an end label.
             if let nearest = sorted.min(by: { abs($0.timeIntervalSince(middle)) < abs($1.timeIntervalSince(middle)) }),
-               nearest != first, nearest != last {
+               nearest != first, nearest != last,
+               nearest.timeIntervalSince(first) >= span * 0.3, last.timeIntervalSince(nearest) >= span * 0.3 {
                 ticks.append(nearest)
             }
         }

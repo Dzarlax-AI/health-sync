@@ -350,6 +350,8 @@ nonisolated struct ScreenValueChartBlock: Sendable, Equatable {
     let accessibilityLabel: String?
     /// A sparkline without axes.
     let compact: Bool
+    /// Catalog v10: server-worded day coverage of the range ("6 из 7 дн.").
+    var coverageText: String? = nil
 }
 
 nonisolated struct ScreenTextBlock: Sendable, Equatable {
@@ -406,6 +408,45 @@ nonisolated struct ScreenTileGridBlock: Sendable, Equatable {
     let tiles: [ScreenTile]
 }
 
+/// Catalog v10 comparison status. Unknown values fall back to `.stable`
+/// (neutral); the wording is always the server's `status_text`.
+nonisolated enum ScreenComparisonStatus: String, Sendable, Equatable {
+    case better, worse, up, down, stable, insufficient
+    init(raw: String?) { self = raw.flatMap(Self.init(rawValue:)) ?? .stable }
+}
+
+nonisolated struct ScreenComparisonRow: Sendable, Equatable {
+    let id: String
+    let label: String
+    let valueText: String?
+    let baselineText: String?
+    let changeText: String?
+    /// Optional captions ("Now", "Before", "Change"); nil on older payloads.
+    var valueLabel: String? = nil
+    var baselineLabel: String? = nil
+    var changeLabel: String? = nil
+    let status: ScreenComparisonStatus
+    let statusText: String
+    let tone: ScreenTone
+    let trend: ScreenTrend?
+    let days: Int?
+    let daysWithData: Int?
+    let previousDaysWithData: Int?
+    let coverageText: String?
+    let navigation: ScreenNavigation?
+}
+
+nonisolated struct ScreenComparisonBlock: Sendable, Equatable {
+    let common: ScreenBlockCommon
+    let from: String?
+    let to: String?
+    let previousFrom: String?
+    let previousTo: String?
+    let periodText: String
+    let note: String?
+    let rows: [ScreenComparisonRow]
+}
+
 nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
     case ring(ScreenRingBlock)
     case valueCards(ScreenValueCardsBlock)
@@ -417,10 +458,12 @@ nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
     case ringRow(ScreenRingRowBlock)
     case chartLine(ScreenValueChartBlock)
     case chartBar(ScreenValueChartBlock)
+    case metricSeries(ScreenBlockCommon, MetricSeries)
     case text(ScreenTextBlock)
     case stat(ScreenStatBlock)
     case callout(ScreenCalloutBlock)
     case tileGrid(ScreenTileGridBlock)
+    case comparison(ScreenComparisonBlock)
     case unsupported(id: String, type: String)
 
     var id: String {
@@ -433,10 +476,12 @@ nonisolated enum ScreenBlock: Sendable, Equatable, Identifiable {
         case .insightSlot(let b): b.common.id
         case .ringRow(let b): b.common.id
         case .chartLine(let b), .chartBar(let b): b.common.id
+        case .metricSeries(let common, _): common.id
         case .text(let b): b.common.id
         case .stat(let b): b.common.id
         case .callout(let b): b.common.id
         case .tileGrid(let b): b.common.id
+        case .comparison(let b): b.common.id
         case .unsupported(let id, _): id
         }
     }
@@ -474,6 +519,9 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     let blocks: [ScreenBlock]
     /// Number of JSON elements in `blocks` before validation.
     let wireBlockCount: Int
+    private(set) var panels: [ExplanationResponse] = []
+    private(set) var explanation: ExplanationResponse?
+    private(set) var timeline: [ScoreDetail.Day]?
     var workouts: WorkoutFeed? = nil
     /// A `hero` object was present on the wire (valid or not).
     let heroOnWire: Bool
@@ -498,7 +546,7 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     var hasRenderableHero: Bool { hero?.isRenderable ?? false }
 
     private enum CodingKeys: String, CodingKey {
-        case key, enabled, lang, title, date, labels, hero, blocks, catalog, params, range, workouts
+        case key, enabled, lang, title, date, labels, hero, blocks, catalog, params, range, workouts, explanation, timeline, panels
         case generatedAt = "generated_at"
         case refreshAfterSeconds = "refresh_after_seconds"
     }
@@ -515,7 +563,14 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // `blocks` is required: a missing or non-array value is a failed response.
         let wire = try c.decode([ScreenWire.LenientBlock].self, forKey: .blocks)
-        blocks = wire.map(\.block)
+        let acceptsMetric = (try? c.decode(String.self, forKey: .key)) == "metric" &&
+            [6, 7].contains((try? c.decode(Int.self, forKey: .catalog)) ?? 0)
+        blocks = wire.map { item in
+            if case .metricSeries(let common, _) = item.block, !acceptsMetric {
+                return .unsupported(id: common.id, type: "metric_series")
+            }
+            return item.block
+        }
         wireBlockCount = wire.count
         key = (try? c.decode(String.self, forKey: .key)) ?? ""
         // Required: a malformed body must be a decode failure (snapshot kept), never `false`.
@@ -539,6 +594,41 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
             .map { $0.compactMapValues(\.value).filter { !$0.key.isEmpty && !$0.value.isEmpty } }
         if enabled, key == "section", params?["section"] == "activity", (catalog ?? 1) >= 5 {
             workouts = try? c.decode(WorkoutFeed.self, forKey: .workouts)
+        }
+        if enabled, catalog == 9, let lang, !lang.isEmpty,
+           let raw = try? c.decode([ScreenWire.Lossy<ExplanationResponse>].self, forKey: .panels) {
+            let allowed: Set<String>
+            switch (key, params?["section"]) {
+            case ("sleep", _): allowed = ["sleep_duration", "sleep_score", "sleep_need"]
+            case ("energy", _): allowed = ["strain", "stress"]
+            case ("section", "activity"): allowed = ["activity"]
+            case ("section", "cardio"): allowed = ["cardio"]
+            default: allowed = []
+            }
+            let asOf: String?
+            if case .ring(let ring) = hero { asOf = ring.common.asOf } else { asOf = nil }
+            let independent = key == "section"
+            var seen: Set<String> = []
+            panels = raw.compactMap(\.value).filter { panel in
+                guard let id = panel.key, allowed.contains(id), panel.lang == lang,
+                      let day = panel.date, ScreenWire.isDate(day), independent || day == asOf,
+                      !panel.title.isEmpty,
+                      panel.blocks.first?.kind == .summary, panel.blocks.first?.text?.isEmpty == false else { return false }
+                return seen.insert(id).inserted
+            }
+        }
+        // Keep the ordinary ring if the extra explanation is missing or stale.
+        if enabled, catalog == 8 || catalog == 9, case .ring(let ring) = hero,
+           let detail = try? c.decode(ExplanationResponse.self, forKey: .explanation),
+           (key == "energy" && detail.key == "energy") ||
+           (key == "section" && params?["section"] == "recovery" && detail.key == "readiness"),
+           let asOf = ring.common.asOf, !asOf.isEmpty, detail.date == asOf,
+           let lang, detail.lang == lang, detail.value?.text == ring.valueText, !detail.blocks.isEmpty,
+           ring.common.action.map({ $0.key == detail.key && $0.date == detail.date }) ?? true {
+            explanation = detail
+            if key == "energy" {
+                timeline = try? c.decode([ScoreDetail.Day].self, forKey: .timeline)
+            }
         }
         range = (try? c.decode(ScreenWire.RawRange.self, forKey: .range))?.validated()
         refreshAfterSeconds = try? c.decode(Int.self, forKey: .refreshAfterSeconds)
@@ -595,7 +685,7 @@ nonisolated enum ScreenOutcome: Sendable, Equatable {
     /// screen and drops the snapshot).
     static func classify(_ response: ScreenResponse, expectedKey: String) -> ScreenOutcome {
         guard response.key == expectedKey else { return .failed }
-        if !response.renderableBlocks.isEmpty || response.hasRenderableHero || response.workouts != nil { return .success(response) }
+        if !response.renderableBlocks.isEmpty || response.hasRenderableHero || response.workouts != nil || !response.panels.isEmpty { return .success(response) }
         if response.wireBlockCount == 0 && !response.heroOnWire { return .empty(response) }
         return .failed
     }
@@ -645,13 +735,14 @@ nonisolated enum ScreenWire {
         func string(_ key: String) -> String? { value(key, String.self) }
         func double(_ key: String) -> Double? { value(key, Double.self) }
         func bool(_ key: String) -> Bool? { value(key, Bool.self) }
+        func int(_ key: String) -> Int? { value(key, Int.self) }
         /// Elements that fail are left out, the others keep their order.
         func list<T: Decodable>(_ key: String, _ type: T.Type) -> [Lossy<T>]? { value(key, [Lossy<T>].self) }
         func strings(_ key: String) -> [String]? { list(key, String.self)?.compactMap(\.value) }
         func numbers(_ key: String) -> [String: Double]? { value(key, [String: Lossy<Double>].self)?.compactMapValues(\.value) }
     }
 
-    private struct Lossy<T: Decodable>: Decodable {
+    fileprivate struct Lossy<T: Decodable>: Decodable {
         let value: T?
         init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
@@ -853,6 +944,7 @@ nonisolated enum ScreenWire {
         let series: [Lossy<RawValueSeries>]?
         let points: [Lossy<RawValuePoint>]?
         let area, stacked, compact: Bool?
+        let coverage_text: String?
         let axis: Lossy<RawAxis>?
         let band: Lossy<RawBand>?
         init(from decoder: Decoder) throws {
@@ -860,6 +952,7 @@ nonisolated enum ScreenWire {
             unit = f.string("unit"); caption = f.string("caption"); accessibility_label = f.string("accessibility_label")
             series = f.list("series", RawValueSeries.self); points = f.list("points", RawValuePoint.self)
             area = f.bool("area"); stacked = f.bool("stacked"); compact = f.bool("compact")
+            coverage_text = f.string("coverage_text")
             axis = f.value("axis"); band = f.value("band")
         }
     }
@@ -919,6 +1012,38 @@ nonisolated enum ScreenWire {
         init(from decoder: Decoder) throws { tiles = try Fields(decoder).list("tiles", RawTile.self) }
     }
 
+    private struct RawComparisonRow: Decodable {
+        let value_label, baseline_label, change_label: String?
+        let id, label, value_text, baseline_text, change_text, status, status_text, tone, trend, coverage_text: String?
+        let days, days_with_data, previous_days_with_data: Int?
+        let navigation: Lossy<RawNav>?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            id = f.string("id"); label = f.string("label"); value_text = f.string("value_text")
+            baseline_text = f.string("baseline_text"); change_text = f.string("change_text")
+            value_label = f.string("value_label"); baseline_label = f.string("baseline_label")
+            change_label = f.string("change_label")
+            status = f.string("status"); status_text = f.string("status_text"); tone = f.string("tone")
+            trend = f.string("trend"); coverage_text = f.string("coverage_text")
+            days = f.int("days"); days_with_data = f.int("days_with_data")
+            previous_days_with_data = f.int("previous_days_with_data")
+            navigation = f.value("navigation")
+        }
+    }
+    private struct RawComparison: Decodable {
+        let from, to, previous_from, previous_to, period_text, note: String?
+        let value_label, baseline_label, change_label: String?
+        let rows: [Lossy<RawComparisonRow>]?
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            from = f.string("from"); to = f.string("to"); previous_from = f.string("previous_from")
+            previous_to = f.string("previous_to"); period_text = f.string("period_text"); note = f.string("note")
+            value_label = f.string("value_label"); baseline_label = f.string("baseline_label")
+            change_label = f.string("change_label")
+            rows = f.list("rows", RawComparisonRow.self)
+        }
+    }
+
     struct LossyString: Decodable {
         let value: String?
         init(from decoder: Decoder) throws { value = try? String(from: decoder) }
@@ -942,7 +1067,7 @@ nonisolated enum ScreenWire {
         return ScreenTone(raw: raw)
     }
 
-    private static func isDate(_ s: String) -> Bool {
+    fileprivate static func isDate(_ s: String) -> Bool {
         let parts = s.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
               let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]), (1...12).contains(m), d >= 1 else { return false }
@@ -1026,7 +1151,8 @@ nonisolated enum ScreenWire {
         return ScreenValueChartBlock(common: common, unit: ScreenUnit(raw: c.unit), series: series, points: points,
                                      area: c.area ?? false, stacked: bar && (c.stacked ?? false), axis: axis,
                                      band: band(c.band), caption: clean(c.caption),
-                                     accessibilityLabel: clean(c.accessibility_label), compact: c.compact ?? false)
+                                     accessibilityLabel: clean(c.accessibility_label), compact: c.compact ?? false,
+                                     coverageText: clean(c.coverage_text))
     }
 
     private struct RawBlock: Decodable {
@@ -1042,10 +1168,12 @@ nonisolated enum ScreenWire {
         let ring_row: Lossy<RawRingRow>?
         let chart_line: Lossy<RawValueChart>?
         let chart_bar: Lossy<RawValueChart>?
+        let metric_series: Lossy<MetricSeries>?
         let text: Lossy<RawText>?
         let stat: Lossy<RawStat>?
         let callout: Lossy<RawCallout>?
         let tile_grid: Lossy<RawTileGrid>?
+        let comparison: Lossy<RawComparison>?
 
         /// Every common field is read on its own: a mistyped optional is nil and the block stays.
         init(from decoder: Decoder) throws {
@@ -1056,7 +1184,9 @@ nonisolated enum ScreenWire {
             ring = f.value("ring"); value_cards = f.value("value_cards"); breakdown = f.value("breakdown")
             chart_stacked = f.value("chart_stacked"); list = f.value("list"); insight_slot = f.value("insight_slot")
             ring_row = f.value("ring_row"); chart_line = f.value("chart_line"); chart_bar = f.value("chart_bar")
+            metric_series = f.value("metric_series")
             text = f.value("text"); stat = f.value("stat"); callout = f.value("callout"); tile_grid = f.value("tile_grid")
+            comparison = f.value("comparison")
         }
 
         func convert() -> ScreenBlock {
@@ -1145,6 +1275,9 @@ nonisolated enum ScreenWire {
             case "chart_bar":
                 guard let b = ScreenWire.valueChart(chart_bar?.value, common: common, bar: true) else { return unsupported }
                 return .chartBar(b)
+            case "metric_series":
+                guard let series = metric_series?.value else { return unsupported }
+                return .metricSeries(common, series)
             case "text":
                 let paragraphs = (text?.value?.paragraphs ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 guard !paragraphs.isEmpty else { return unsupported }
@@ -1178,6 +1311,29 @@ nonisolated enum ScreenWire {
                 }
                 guard !tiles.isEmpty else { return unsupported }
                 return .tileGrid(ScreenTileGridBlock(common: common, tiles: tiles))
+            case "comparison":
+                guard let c = comparison?.value, let period = ScreenWire.clean(c.period_text) else { return unsupported }
+                var seen = Set<String>()
+                let rows = (c.rows ?? []).compactMap { $0.value }.compactMap { r -> ScreenComparisonRow? in
+                    guard let id = ScreenWire.clean(r.id), let label = ScreenWire.clean(r.label),
+                          let statusText = ScreenWire.clean(r.status_text), seen.insert(id).inserted else { return nil }
+                    let knownStatus = r.status.flatMap(ScreenComparisonStatus.init(rawValue:)) != nil
+                    return ScreenComparisonRow(
+                        id: id, label: label, valueText: ScreenWire.clean(r.value_text),
+                        baselineText: ScreenWire.clean(r.baseline_text), changeText: ScreenWire.clean(r.change_text),
+                        valueLabel: ScreenWire.clean(r.value_label) ?? ScreenWire.clean(c.value_label),
+                        baselineLabel: ScreenWire.clean(r.baseline_label) ?? ScreenWire.clean(c.baseline_label),
+                        changeLabel: ScreenWire.clean(r.change_label) ?? ScreenWire.clean(c.change_label),
+                        status: ScreenComparisonStatus(raw: r.status), statusText: statusText,
+                        tone: knownStatus ? ScreenTone(raw: r.tone) : .neutral, trend: r.trend.flatMap(ScreenTrend.init(rawValue:)),
+                        days: r.days, daysWithData: r.days_with_data, previousDaysWithData: r.previous_days_with_data,
+                        coverageText: ScreenWire.clean(r.coverage_text), navigation: ScreenWire.navigation(r.navigation))
+                }
+                guard !rows.isEmpty else { return unsupported }
+                return .comparison(ScreenComparisonBlock(
+                    common: common, from: ScreenWire.clean(c.from), to: ScreenWire.clean(c.to),
+                    previousFrom: ScreenWire.clean(c.previous_from), previousTo: ScreenWire.clean(c.previous_to),
+                    periodText: period, note: ScreenWire.clean(c.note), rows: rows))
             default:
                 return unsupported
             }
