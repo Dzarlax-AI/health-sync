@@ -52,6 +52,7 @@ struct ScreenContentView: View {
         }
         // The one destination of every push a block can make (energy, section, metric).
         .navigationDestination(for: ScreenRoute.self) { ScreenRouteDestination(route: $0) }
+        .environment(\.screenRoutesRegistered, true)
     }
 
     @ViewBuilder

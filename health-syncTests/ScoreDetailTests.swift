@@ -126,4 +126,50 @@ import Testing
         #expect(feed.focused("earlier").map(\.id) == ["earlier", "recent"])
         #expect(WorkoutFeed(title: "", empty: "None", sessions: []).initialSelection(nil) == nil)
     }
+
+    @Test func preliminaryOrDatedVerdictIsNotPromoted() throws {
+        let json = """
+        {"catalog":9,"enabled":true,"lang":"en","date":"2026-01-01","key":"energy",
+         "hero":{"id":"energy.hero","type":"ring","as_of":"2026-01-01","state":"preliminary","ring":{"value_text":"61","caption":"Now","fraction":0.61}},
+         "labels":{"preliminary":"Preliminary"},
+         "blocks":[{"id":"energy.verdict","type":"callout","callout":{"title":"Message","body":"Guidance"}}],
+         "explanation":{"key":"energy","lang":"en","date":"2026-01-01","value":{"text":"61"},
+          "blocks":[{"type":"contributions","id":"energy.balance","items":[{"value":0,"text":"0"}]}]}}
+        """
+        func decode(_ input: String) throws -> ScreenResponse {
+            try JSONDecoder().decode(ScreenResponse.self, from: Data(input.utf8))
+        }
+        let plain = try decode(json)
+        #expect(ScreenBlockPresentation.energyVerdict(plain)?.body == "Guidance")
+        guard case .ring(let ring) = plain.hero else { Issue.record("no ring"); return }
+        #expect(ScreenBlockPresentation.preliminaryText(state: ring.common.state, labels: plain.labels) == "Preliminary")
+        let prelim = try decode(json.replacingOccurrences(of: #""id":"energy.verdict","type":"callout""#,
+                                                         with: #""id":"energy.verdict","type":"callout","state":"preliminary""#))
+        #expect(ScreenBlockPresentation.energyVerdict(prelim) == nil)
+        #expect(ScreenBlockPresentation.renderedIDs(prelim) == ["energy.hero", "energy.verdict"])
+        let dated = try decode(json.replacingOccurrences(of: #""id":"energy.verdict","type":"callout""#,
+                                                        with: #""id":"energy.verdict","type":"callout","as_of":"2025-12-31""#))
+        #expect(ScreenBlockPresentation.energyVerdict(dated) == nil)
+    }
+
+    @Test func sleepHeroStaysWhenPanelCannotShowIt() throws {
+        func decode(_ hero: String, _ panelValue: String) throws -> ScreenResponse {
+            let json = """
+            {"catalog":9,"enabled":true,"lang":"en","date":"2026-01-01","key":"sleep",
+             "hero":{"id":"sleep.hero","type":"ring","as_of":"2026-01-01","ring":{\(hero)}},
+             "blocks":[],"panels":[{"key":"sleep_duration","title":"Duration","date":"2026-01-01","lang":"en",\(panelValue)
+              "blocks":[{"type":"summary","text":"Usual"}]}]}
+            """
+            return try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        }
+        #expect(try decode(#""value_text":"7 h","caption":"Sleep""#, "").sleepDurationRing == nil)
+        #expect(try decode(#""value_text":"7 h","caption":"Sleep""#, #""value":{"text":"7 h"},"#).sleepDurationRing != nil)
+        #expect(try decode(#""value_text":"7 h","caption":"Sleep","fraction":0.9"#, "").sleepDurationRing != nil)
+    }
+
+    @Test func feedKnowsWhenTargetArrives() {
+        let early = WorkoutFeed(title: "", empty: "", sessions: [])
+        #expect(!early.contains("later"))
+        #expect(!early.contains(nil))
+    }
 }

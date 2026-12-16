@@ -7,7 +7,10 @@ import SwiftUI
         guard key == "sleep", case .ring(let ring) = hero,
               let panel = panels.first(where: { $0.key == "sleep_duration" }),
               ring.common.navigation == nil, ring.common.asOf == panel.date,
-              ring.common.action.map({ $0.key == panel.key && $0.date == panel.date }) ?? true else { return nil }
+              ring.common.action.map({ $0.key == panel.key && $0.date == panel.date }) ?? true,
+              // The panel can only show the hero's value as a ring (fraction) or
+              // through its own value; otherwise keep the hero rendered.
+              ring.fraction != nil || panel.value?.text.isEmpty == false else { return nil }
         return ring
     }
 

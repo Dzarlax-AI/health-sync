@@ -127,7 +127,7 @@ struct MetricScreenView<Legacy: View>: View {
                                                     .foregroundStyle(Color.dsHorizonTextSecondary)
                                             }
                                             if metric == "night_heart_rate" {
-                                                Text("Last record: \\(DisplayFormat.day(last))")
+                                                Text("Last record: \(DisplayFormat.day(last))")
                                             } else {
                                                 NavigationLink(destination: legacy(last)) {
                                                     VStack(alignment: .leading, spacing: 4) {
@@ -194,6 +194,7 @@ struct MetricScreenView<Legacy: View>: View {
                 .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
             }
         }
+        .modifier(ScreenRoutesDestinationModifier())
     }
 
     private func load() async {

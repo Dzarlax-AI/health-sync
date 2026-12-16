@@ -622,7 +622,7 @@ struct ScreenComparisonRowView: View {
                     .background(Capsule().fill(color.opacity(0.15)))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if row.valueText != nil || row.baselineText != nil {
+            if row.valueText != nil || row.baselineText != nil || row.changeText != nil {
                 let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
                 layout {

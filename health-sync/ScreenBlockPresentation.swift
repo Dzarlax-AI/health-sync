@@ -21,7 +21,8 @@ enum ScreenBlockPresentation {
               case .callout(let verdict) = response.renderableBlocks.first(where: { $0.id == "energy.verdict" }),
               verdict.navigation == nil, verdict.action == nil, verdict.common.navigation == nil,
               verdict.common.action == nil, verdict.lines.isEmpty, verdict.badge == nil,
-              verdict.note == nil, verdict.common.title == nil else { return nil }
+              verdict.note == nil, verdict.common.title == nil,
+              verdict.common.state == .ready, verdict.common.asOf == nil else { return nil }
         return verdict
     }
 

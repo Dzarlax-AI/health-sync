@@ -1317,6 +1317,7 @@ nonisolated enum ScreenWire {
                 let rows = (c.rows ?? []).compactMap { $0.value }.compactMap { r -> ScreenComparisonRow? in
                     guard let id = ScreenWire.clean(r.id), let label = ScreenWire.clean(r.label),
                           let statusText = ScreenWire.clean(r.status_text), seen.insert(id).inserted else { return nil }
+                    let knownStatus = r.status.flatMap(ScreenComparisonStatus.init(rawValue:)) != nil
                     return ScreenComparisonRow(
                         id: id, label: label, valueText: ScreenWire.clean(r.value_text),
                         baselineText: ScreenWire.clean(r.baseline_text), changeText: ScreenWire.clean(r.change_text),
@@ -1324,7 +1325,7 @@ nonisolated enum ScreenWire {
                         baselineLabel: ScreenWire.clean(r.baseline_label) ?? ScreenWire.clean(c.baseline_label),
                         changeLabel: ScreenWire.clean(r.change_label) ?? ScreenWire.clean(c.change_label),
                         status: ScreenComparisonStatus(raw: r.status), statusText: statusText,
-                        tone: ScreenTone(raw: r.tone), trend: r.trend.flatMap(ScreenTrend.init(rawValue:)),
+                        tone: knownStatus ? ScreenTone(raw: r.tone) : .neutral, trend: r.trend.flatMap(ScreenTrend.init(rawValue:)),
                         days: r.days, daysWithData: r.days_with_data, previousDaysWithData: r.previous_days_with_data,
                         coverageText: ScreenWire.clean(r.coverage_text), navigation: ScreenWire.navigation(r.navigation))
                 }

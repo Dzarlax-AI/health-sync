@@ -126,4 +126,20 @@ nonisolated struct TrendsComparisonTests {
         #expect(ScreenBlockPresentation.comparisonAccessibilityText(c.rows[0])
                 == "Восстановление, Сейчас 72, Раньше 63, Изменение +9, Лучше, 6 из 7 дн.")
     }
+
+    @Test func unknownStatusForcesNeutralTone() throws {
+        func row(_ status: String) -> String {
+            #"{"period_text":"P","rows":[{"id":"r","label":"L","value_text":"1","status_text":"Text","coverage_text":"6/7","tone":"positive"\#(status)}]}"#
+        }
+        func parse(_ status: String) throws -> ScreenComparisonRow {
+            let r = try decode(screen([comparisonBlock("c", payload: row(status))]))
+            guard case .comparison(let c) = r.blocks[0] else { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x")) }
+            return c.rows[0]
+        }
+        let unknown = try parse(#","status":"mystery""#)
+        #expect(unknown.status == .stable && unknown.tone == .neutral)
+        #expect(unknown.statusText == "Text" && unknown.coverageText == "6/7")
+        let known = try parse(#","status":"better""#)
+        #expect(known.status == .better && known.tone == .positive)
+    }
 }

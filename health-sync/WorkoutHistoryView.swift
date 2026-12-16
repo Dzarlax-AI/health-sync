@@ -20,6 +20,11 @@ nonisolated struct WorkoutFeed: Decodable, Equatable, Sendable {
         return sessions.first?.id
     }
 
+    func contains(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return sessions.contains { $0.id == id }
+    }
+
     func focused(_ id: String?) -> [Session] {
         guard let id, let target = sessions.first(where: { $0.id == id }) else { return sessions }
         return [target] + sessions.filter { $0.id != id }
@@ -98,6 +103,7 @@ struct WorkoutHistoryView: View {
     let feed: WorkoutFeed
     let target: String?
     @State private var expanded: String?
+    @State private var userChose = false
 
     init(feed: WorkoutFeed, target: String?) {
         self.feed = feed
@@ -113,7 +119,7 @@ struct WorkoutHistoryView: View {
                 Divider()
                 DisclosureGroup(isExpanded: Binding(
                     get: { expanded == session.id },
-                    set: { expanded = $0 ? session.id : nil }
+                    set: { userChose = true; expanded = $0 ? session.id : nil }
                 )) {
                     VStack(alignment: .leading, spacing: .dsSpacingSm) {
                         if let analysis = session.analysis {
@@ -146,7 +152,12 @@ struct WorkoutHistoryView: View {
         .padding(.dsSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .horizonSurface()
-        .onChange(of: target) { expanded = feed.initialSelection(target) }
+        .onChange(of: target) { userChose = false; expanded = feed.initialSelection(target) }
+        .onChange(of: feed.contains(target)) { _, available in
+            // A requested workout that arrives on a later refresh opens, unless
+            // the user has already picked another one.
+            if available, !userChose { expanded = feed.initialSelection(target) }
+        }
         .onChange(of: feed.sessions.first?.id) { old, _ in
             if expanded == old || !feed.sessions.contains(where: { $0.id == expanded }) {
                 expanded = feed.initialSelection(target)

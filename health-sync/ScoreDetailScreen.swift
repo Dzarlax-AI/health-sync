@@ -14,6 +14,7 @@ struct ScoreDetailScreen: View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             ScoreHeader(hero: ring, explanation: explanation,
                         headline: verdict?.title ?? summary?.text,
+                        preliminary: ScreenBlockPresentation.preliminaryText(state: ring.common.state, labels: response.labels),
                         guidance: verdict == nil ? summary?.action : verdict?.body,
                         accent: accent, highlight: energy ? .dsRingEnergyStart : .dsRingActivityStart)
             if let days = response.timeline, !days.isEmpty {
@@ -43,7 +44,9 @@ extension ExplanationResponse {
 private struct ScoreHeader: View {
     let hero: ScreenRingBlock
     let explanation: ExplanationResponse
-    let headline, guidance: String?
+    let headline: String?
+    let preliminary: String?
+    let guidance: String?
     let accent, highlight: Color
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -89,6 +92,10 @@ private struct ScoreHeader: View {
                 }
                 if let action = guidance, !action.isEmpty {
                     Text(verbatim: action).font(.subheadline).foregroundStyle(Color.dsHorizonText)
+                }
+                if let preliminary {
+                    Text(verbatim: preliminary).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+                        .accessibilityIdentifier("score-preliminary")
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
