@@ -248,7 +248,8 @@ struct AccountServerView: View {
             SectionHeader(title: "Server connection")
 
             VStack(alignment: .leading, spacing: .dsSpacing) {
-                ServerSummaryRow(serverURL: serverURL, apiKey: apiKey, state: connectionState)
+                ServerSummaryRow(serverURL: serverURL, apiKey: apiKey, state: connectionState,
+                                 accountName: account?.username)
 
                 Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
                     .font(.dsCaption)

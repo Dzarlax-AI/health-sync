@@ -377,10 +377,12 @@ private struct InboxItemRow: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
 
-            Text(verbatim: InboxKindHelper.localizedTitle(for: item.kind))
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
+            if let kind = InboxKindHelper.kindLine(for: item.kind, title: item.title) {
+                Text(verbatim: kind)
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+            }
 
             if !InboxKindHelper.isPrompt(item.kind), let preview = item.preview, !preview.isEmpty {
                 Text(verbatim: preview)
@@ -459,10 +461,12 @@ struct InboxDetailView: View {
                     } else if let detail {
                         VStack(alignment: .leading, spacing: .dsSpacing) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: InboxKindHelper.localizedTitle(for: detail.kind))
-                                    .font(.caption.weight(.semibold))
-                                    .textCase(.uppercase)
-                                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                                if let kind = InboxKindHelper.kindLine(for: detail.kind, title: detail.title) {
+                                    Text(verbatim: kind)
+                                        .font(.caption.weight(.semibold))
+                                        .textCase(.uppercase)
+                                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                                }
                                 HStack(alignment: .firstTextBaseline) {
                                     Text(verbatim: detail.title)
                                         .font(.title3.weight(.semibold))

@@ -494,16 +494,10 @@ struct ScreenTileView: View {
 
     var body: some View {
         let tone = ScreenBlockPresentation.tileTone(tile.tone)
-        let asOf = ScreenBlockPresentation.asOfText(tile.asOf, screenDate: response.date)
+        let asOf = ScreenBlockPresentation.tileAsOfText(tile, screenDate: response.date, lang: response.lang)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Label {
-                    Text(verbatim: tile.title)
-                } icon: {
-                    if let symbol = ScreenBlockPresentation.symbol(tile.icon) { Image(systemName: symbol) }
-                }
-                .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                MonitorTileLabel(title: tile.title, symbol: ScreenBlockPresentation.symbol(tile.icon))
                 Spacer(minLength: 0)
                 if let action = tile.action {
                     ScreenWhyButton(action: action, subject: tile.title, compact: true, onAction: onAction)
@@ -530,7 +524,7 @@ struct ScreenTileView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = ScreenBlockPresentation.tileNote(tile) {
-                Text(verbatim: note)
+                Text(verbatim: DisplayFormat.keepingUnits(note))
                     .font(.caption2)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)

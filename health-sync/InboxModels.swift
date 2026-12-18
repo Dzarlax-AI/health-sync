@@ -493,6 +493,15 @@ enum InboxKindHelper {
         kind == "prompt_checkin" || kind == "prompt_wake_feedback" || kind == "prompt_context"
     }
 
+    /// The kind line above or below a title, or nil when the title already
+    /// says the same ("Morning report" / "MORNING REPORT").
+    static func kindLine(for kind: String, title: String) -> String? {
+        let line = localizedTitle(for: kind)
+        let same = line.compare(title.trimmingCharacters(in: .whitespacesAndNewlines),
+                                options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        return same ? nil : line
+    }
+
     static func localizedTitle(for kind: String) -> String {
         switch kind {
         case "morning_report": return String(localized: "Morning report")

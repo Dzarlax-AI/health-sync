@@ -450,6 +450,8 @@ private struct TodayHeaderSyncButton: View {
     }
 
     private var icon: String {
+        // The same symbol as the Settings card: nothing is paused here.
+        if summary.viewerOnly { return "eye" }
         switch status {
         case .accepted, .noData: return "checkmark"
         case .notConfigured: return "server.rack"

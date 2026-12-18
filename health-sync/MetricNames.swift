@@ -14,6 +14,7 @@ final class MetricNameStore {
         /// Catalog unit and its status, for screens opened without a catalog row.
         var units: String = ""
         var unitStatus: String? = nil
+        var unitLabel: String? = nil
     }
 
     private(set) var entries: [String: Entry] = [:]
@@ -32,7 +33,8 @@ final class MetricNameStore {
             next[metric.name] = Entry(displayName: metric.displayName?.nonBlank,
                                       shortName: metric.shortName?.nonBlank,
                                       plain: metric.plain?.nonBlank,
-                                      units: metric.units, unitStatus: metric.unitStatus)
+                                      units: metric.units, unitStatus: metric.unitStatus,
+                                      unitLabel: metric.unitLabel)
         }
         entries = next
     }
@@ -45,7 +47,7 @@ final class MetricNameStore {
 
     /// Catalog unit metadata for a machine id, or nil when the catalog has none.
     func unitMetadata(for id: String) -> MetricUnitMetadata? {
-        entries[id].map { MetricUnitMetadata(metric: id, units: $0.units, status: $0.unitStatus) }
+        entries[id].map { MetricUnitMetadata(metric: id, units: $0.units, status: $0.unitStatus, label: $0.unitLabel) }
     }
 
     func name(for id: String, preferShort: Bool = false, fallback: String) -> String {

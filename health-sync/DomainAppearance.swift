@@ -138,17 +138,18 @@ struct DomainPageHeader: View {
     let title: String
     var date: String?
     var body: some View {
-        VStack(spacing: 4) {
-            Text(title).font(.system(.title, design: .rounded).weight(.semibold))
+        // Leading and large, as the Today header and the system large titles.
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.dsTitle.weight(.semibold))
                 .foregroundStyle(Color.dsHorizonText)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             if let date, DisplayFormat.isoDay(date) != nil {
                 Text(verbatim: DisplayFormat.day(date, style: .header))
                     .font(.dsBodySm).foregroundStyle(Color.dsHorizonText)
             }
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

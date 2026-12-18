@@ -289,23 +289,38 @@ struct MetricDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.dsSpacing)
             }
-            if historicalRange != nil, let date = LatestDating.day(points.last?.date), stats.last != MetricStatsPresentation.placeholder {
-                statsRow(label: "Latest", value: stats.last + " · " + DisplayFormat.day(date))
-            } else {
-                statsRow(label: "Latest", value: LatestDating.labeled(stats.last, date: stats.last == MetricStatsPresentation.placeholder ? nil : points.last?.date, today: serverToday))
-            }
-            Divider().padding(.leading, .dsSpacing)
-            statsRow(label: "Average", value: stats.avg)
-            Divider().padding(.leading, .dsSpacing)
-            statsRow(label: "Min",     value: stats.min)
-            Divider().padding(.leading, .dsSpacing)
-            statsRow(label: "Max",     value: stats.max)
+            statsRow(label: "Latest", value: latestText(stats.last))
+            // The daily-quantity response carries no summary yet: a row
+            // without a server value is left out rather than shown as "—".
+            optionalStatsRow("Average", stats.avg)
+            optionalStatsRow("Min", stats.min)
+            optionalStatsRow("Max", stats.max)
             if let range = controller.availableRange {
                 Divider().padding(.leading, .dsSpacing)
                 statsRow(label: "Recorded since", value: DisplayFormat.day(range.from))
             }
         }
         .dsDetailCard()
+    }
+
+    /// The summary's last value, else the newest point exactly as served.
+    private func latestText(_ last: String) -> String {
+        guard let point = points.last else { return last }
+        let value = last == MetricStatsPresentation.placeholder
+            ? MetricStatsPresentation(summary: MetricDataSummary(last: point.qty), unit: displayUnit).last : last
+        guard value != MetricStatsPresentation.placeholder else { return value }
+        if historicalRange != nil, let date = LatestDating.day(point.date) {
+            return value + " · " + DisplayFormat.day(date)
+        }
+        return LatestDating.labeled(value, date: point.date, today: serverToday)
+    }
+
+    @ViewBuilder
+    private func optionalStatsRow(_ label: LocalizedStringKey, _ value: String) -> some View {
+        if value != MetricStatsPresentation.placeholder {
+            Divider().padding(.leading, .dsSpacing)
+            statsRow(label: label, value: value)
+        }
     }
 
     /// The server's own "today" when it resolved the current period; nil for a

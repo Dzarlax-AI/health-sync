@@ -43,6 +43,16 @@ enum DisplayFormat {
         return value.formatted(.number.precision(.fractionLength(digits)).locale(locale))
     }
 
+    /// Server copy whose lines may break between words but not inside
+    /// "8 h 35 min" or "breaths/min"; a range may break after its dash,
+    /// or long units would be hyphenated. Adds only non-breaking
+    /// spaces and invisible joiners, for display.
+    static func keepingUnits(_ text: String) -> String {
+        text.replacing(/(\d) (?=[\p{L}%°])/) { "\($0.output.1)\u{00A0}" }
+            .replacing(/(\d\x{A0}\p{L}{1,2}) (?=\d)/) { "\($0.output.1)\u{00A0}" }
+            .replacingOccurrences(of: "/", with: "\u{2060}/\u{2060}")
+    }
+
     // MARK: Dates
 
     /// Parses a server calendar day. A full timestamp is accepted and its

@@ -990,7 +990,7 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
     var unitLabel: String? = nil
 
     var unitMetadata: MetricUnitMetadata {
-        MetricUnitMetadata(metric: name, units: units, status: unitStatus)
+        MetricUnitMetadata(metric: name, units: units, status: unitStatus, label: unitLabel)
     }
 
     var title: String { displayName.flatMap { $0.isEmpty ? nil : $0 } ?? name }

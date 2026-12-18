@@ -110,6 +110,21 @@ enum ScreenBlockPresentation {
         LatestDating.shortDate(asOf, today: screenDate)
     }
 
+    /// The tile's date, unless its state line already names that day
+    /// («данные за 17 дек» / «17 дек.»).
+    /// The state is in the content language, which may differ from the app's.
+    static func tileAsOfText(_ tile: ScreenTile, screenDate: String?, lang: String?) -> String? {
+        guard let date = asOfText(tile.asOf, screenDate: screenDate) else { return nil }
+        let content = lang.flatMap {
+            LatestDating.shortDate(tile.asOf, today: screenDate, locale: DisplayFormat.formattingLocale(for: Locale(identifier: $0)))
+        }
+        let named = [date, content].compactMap { $0 }.contains {
+            let day = $0.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return tile.stateText?.localizedCaseInsensitiveContains(day) == true
+        }
+        return named ? nil : date
+    }
+
     /// The quiet «preliminary» caption, only for a preliminary block and
     /// only when the screen supplies the text.
     static func preliminaryText(state: ScreenState, labels: ScreenLabels?) -> String? {
