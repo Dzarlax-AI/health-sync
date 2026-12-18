@@ -127,6 +127,22 @@ import Testing
         #expect(WorkoutFeed(title: "", empty: "None", sessions: []).initialSelection(nil) == nil)
     }
 
+    @Test func workoutRefreshKeepsTheUsersChoice() {
+        func feed(_ ids: [String]) -> WorkoutFeed {
+            WorkoutFeed(title: "", empty: "", sessions: ids.map {
+                .init(id: $0, date: "2026-01-02", time: "", sport: "", duration: "", metrics: nil,
+                      zones: nil, comparison: nil, analysis: nil)
+            })
+        }
+        let refreshed = feed(["c", "a", "b"])
+        // The user reopened the old first session: the arriving target must not take over.
+        #expect(refreshed.selectionAfterRefresh("a", previousFirst: "a", target: "b", userChose: true) == "a")
+        #expect(refreshed.selectionAfterRefresh(nil, previousFirst: "a", target: "b", userChose: true) == nil)
+        #expect(refreshed.selectionAfterRefresh("a", previousFirst: "a", target: "b", userChose: false) == "b")
+        #expect(refreshed.selectionAfterRefresh("a", previousFirst: "a", target: nil, userChose: false) == "c")
+        #expect(refreshed.selectionAfterRefresh("gone", previousFirst: "a", target: nil, userChose: true) == "c")
+    }
+
     @Test func preliminaryOrDatedVerdictIsNotPromoted() throws {
         let json = """
         {"catalog":9,"enabled":true,"lang":"en","date":"2026-01-01","key":"energy",

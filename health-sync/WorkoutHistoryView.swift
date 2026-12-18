@@ -20,6 +20,14 @@ nonisolated struct WorkoutFeed: Decodable, Equatable, Sendable {
         return sessions.first?.id
     }
 
+    /// Selection after a refresh changed the first session. A session the user
+    /// opened, or closing all of them, stays; only a removed one is replaced.
+    func selectionAfterRefresh(_ expanded: String?, previousFirst: String?, target: String?, userChose: Bool) -> String? {
+        guard let expanded else { return userChose ? nil : initialSelection(target) }
+        if !contains(expanded) { return initialSelection(target) }
+        return expanded == previousFirst && !userChose ? initialSelection(target) : expanded
+    }
+
     func contains(_ id: String?) -> Bool {
         guard let id else { return false }
         return sessions.contains { $0.id == id }
@@ -159,9 +167,7 @@ struct WorkoutHistoryView: View {
             if available, !userChose { expanded = feed.initialSelection(target) }
         }
         .onChange(of: feed.sessions.first?.id) { old, _ in
-            if expanded == old || !feed.sessions.contains(where: { $0.id == expanded }) {
-                expanded = feed.initialSelection(target)
-            }
+            expanded = feed.selectionAfterRefresh(expanded, previousFirst: old, target: target, userChose: userChose)
         }
     }
 }
