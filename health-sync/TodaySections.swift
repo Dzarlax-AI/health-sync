@@ -14,40 +14,57 @@ struct TodayPageHeader: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 12) {
                 titleBlock
-                actions
+                actions()
             }
         } else {
-            // The large title is never squeezed or hyphenated: when the
-            // status pill does not fit beside it (long ru/sr strings), the
-            // pill moves under the title and date.
+            // The buttons sit to the right of the title. The large title is
+            // never squeezed or hyphenated: when the status text does not fit
+            // beside it, a calm status shrinks to its symbol, while one that
+            // needs attention keeps its text and moves under the date.
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    titleBlock.fixedSize()
-                    Spacer(minLength: 0)
-                    actions
-                }
+                titleRow(actions())
+                if sync.isCalm { titleRow(actions(compact: true)) }
                 VStack(alignment: .leading, spacing: 8) {
                     titleBlock
-                    actions
+                    actions()
                 }
             }
+        }
+    }
+
+    private func titleRow(_ actions: some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                title.fixedSize()
+                Spacer(minLength: 0)
+                actions
+            }
+            dateLine
         }
     }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Today")
-                .font(.dsTitle.weight(.semibold))
-                .foregroundStyle(Color.dsHorizonText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(verbatim: formattedDate)
-                .font(.dsBodySm)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
+            title
+            dateLine
         }
     }
 
-    private var actions: some View {
+    private var title: some View {
+        Text("Today")
+            .font(.dsTitle.weight(.semibold))
+            .foregroundStyle(Color.dsHorizonText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private var dateLine: some View {
+        Text(verbatim: formattedDate)
+            .font(.dsBodySm)
+            .foregroundStyle(Color.dsHorizonTextSecondary)
+    }
+
+    private func actions(compact: Bool = false) -> some View {
         HStack(spacing: 8) {
             if showInbox, let openInbox {
                 Button(action: openInbox) {
@@ -78,7 +95,7 @@ struct TodayPageHeader: View {
                 )
                 .accessibilityIdentifier("today-open-inbox")
             }
-            TodayHeaderSyncButton(summary: sync, action: openSyncStatus)
+            TodayHeaderSyncButton(summary: sync, iconOnly: compact, action: openSyncStatus)
         }
         // The status line must stay readable; the date wraps instead.
         .layoutPriority(1)
@@ -396,9 +413,21 @@ private struct TodayInsightDomainLink: View {
     }
 }
 
+extension SyncStatusSummary {
+    /// Nothing for the user to do: the symbol alone is enough in a tight row.
+    var isCalm: Bool {
+        if viewerOnly { return true }
+        switch status {
+        case .accepted, .noData, .sending: return true
+        default: return false
+        }
+    }
+}
+
 private struct TodayHeaderSyncButton: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let summary: SyncStatusSummary
+    var iconOnly = false
     let action: () -> Void
 
     private var status: SyncStatus { summary.status }
@@ -414,12 +443,14 @@ private struct TodayHeaderSyncButton: View {
                         .font(.dsCaption.weight(.bold))
                         .foregroundStyle(tint)
                         .accessibilityHidden(true)
-                    Text(verbatim: label)
-                        .font(.dsCaption.weight(.semibold))
-                        // One line normally; at accessibility sizes the
-                        // header stacks and the line may wrap, never truncate.
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                    if !iconOnly {
+                        Text(verbatim: label)
+                            .font(.dsCaption.weight(.semibold))
+                            // One line normally; at accessibility sizes the
+                            // header stacks and the line may wrap, never truncate.
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                    }
                 }
                 .foregroundStyle(Color.dsHorizonText)
                 .padding(.horizontal, 11)
