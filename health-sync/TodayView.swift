@@ -93,6 +93,7 @@ struct TodayView: View {
             }
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
+                    unreadCount: inboxController.unreadCount,
                     onPromptAnswered: {
                         await refreshToday()
                         await inboxController.refresh()

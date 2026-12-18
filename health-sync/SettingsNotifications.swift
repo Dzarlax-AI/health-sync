@@ -24,7 +24,7 @@ struct NotificationSettingsView: View {
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("Notifications")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var syncAlertsCard: some View {

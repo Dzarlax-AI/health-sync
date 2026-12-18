@@ -526,6 +526,8 @@ struct InboxFeedPage {
         case unread
 
         var query: String? { self == .unread ? rawValue : nil }
+
+        static func initial(unreadCount: Int) -> Filter { unreadCount > 0 ? .unread : .all }
     }
 
     private(set) var filter: Filter = .all

@@ -89,4 +89,9 @@ struct InterfaceReviewTests {
         #expect(try ids("stable") == ["trends.compare"])
         #expect(try ids("worse") == ["trends.headline", "trends.compare"])
     }
+
+    @Test func inboxOpensOnUnreadOnlyWhenThereAreAny() {
+        #expect(InboxFeedPage.Filter.initial(unreadCount: 2) == .unread)
+        #expect(InboxFeedPage.Filter.initial(unreadCount: 0) == .all)
+    }
 }

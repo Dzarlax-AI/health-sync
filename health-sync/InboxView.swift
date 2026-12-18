@@ -130,6 +130,15 @@ struct InboxView: View {
     @State private var unavailable = false
     @State private var pendingController = TodayInboxController(syncBadge: { _ in })
 
+    /// Opens on the unread items when there are any, otherwise on everything.
+    init(unreadCount: Int = 0, onPromptAnswered: (@MainActor () async -> Void)? = nil,
+         onUnreadCountChanged: ((Int) -> Void)? = nil) {
+        self.onPromptAnswered = onPromptAnswered
+        self.onUnreadCountChanged = onUnreadCountChanged
+        _unreadCount = State(initialValue: unreadCount)
+        _page = State(initialValue: InboxFeedPage(filter: .initial(unreadCount: unreadCount)))
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             DomainBackdrop(appearance: .recovery)
@@ -148,12 +157,12 @@ struct InboxView: View {
                                 Task { await loadFeed() }
                             }
                         )) {
-                            Text("All").tag(InboxFeedPage.Filter.all)
                             if unreadCount > 0 {
                                 Text("Unread (\(unreadCount))").tag(InboxFeedPage.Filter.unread)
                             } else {
                                 Text("Unread").tag(InboxFeedPage.Filter.unread)
                             }
+                            Text("All").tag(InboxFeedPage.Filter.all)
                         }
                         .pickerStyle(.segmented)
                     }
@@ -239,9 +248,10 @@ struct InboxView: View {
             }
         }
         .scrollEdgeEffectStyle(.hard, for: .top)
-        .navigationTitle("Inbox")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            DomainBarTitle(title: String(localized: "Inbox"))
             if unreadCount > 0, !viewerMode {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Mark all read") {

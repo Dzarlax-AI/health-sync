@@ -28,7 +28,7 @@ struct DataSettingsView: View {
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("What to upload")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .onChange(of: backgroundSync) { applyBackgroundSyncSetting() }
         .onChange(of: syncOnLaunch) { engine.refreshConfiguration() }
         .onChange(of: syncIntervalMinutes) { applyBackgroundSyncSetting() }
