@@ -1,6 +1,160 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "What is this device for?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is this device for?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для чего это устройство?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čemu služi ovaj uređaj?"
+          }
+        }
+      }
+    },
+    "Send and view data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send and view data"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлять и смотреть данные"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slanje i pregled podataka"
+          }
+        }
+      }
+    },
+    "Reads Apple Health here and sends it to your server. Choose this on the iPhone that collects your data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads Apple Health here and sends it to your server. Choose this on the iPhone that collects your data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читает «Здоровье» на этом устройстве и отправляет данные на ваш сервер. Выберите на iPhone, который собирает ваши данные."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čita Apple Health na ovom uređaju i šalje podatke na vaš server. Izaberite na iPhone-u koji prikuplja vaše podatke."
+          }
+        }
+      }
+    },
+    "Shows what is already on your server. Choose this on a second device. It does not read Apple Health, send data, answer questions or get push notifications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows what is already on your server. Choose this on a second device. It does not read Apple Health, send data, answer questions or get push notifications."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает то, что уже есть на сервере. Выберите на втором устройстве. Оно не читает «Здоровье», не отправляет данные и ответы на вопросы, не получает push-уведомления."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikazuje ono što je već na serveru. Izaberite na drugom uređaju. On ne čita Apple Health, ne šalje podatke ni odgovore na pitanja i ne prima push obaveštenja."
+          }
+        }
+      }
+    },
+    "Use a second device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a second device"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Второе устройство"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drugi uređaj"
+          }
+        }
+      }
+    },
+    "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы смотреть данные на другом устройстве, откройте на нём «Аккаунт и сервер» и выберите «Только просмотр» до ввода API-ключа. Устройство покажет то, что уже есть на сервере. На iPhone, который собирает данные, оставьте «Отправлять и смотреть данные»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste podatke gledali na drugom uređaju, otvorite na njemu „Nalog i server” i izaberite „Samo pregled” pre unosa API ključa. Uređaj prikazuje ono što je već na serveru. Na iPhone-u koji prikuplja podatke ostavite „Slanje i pregled podataka”."
+          }
+        }
+      }
+    },
+    "View only is on. Answer on the device that sends your data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only is on. Answer on the device that sends your data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр». Ответьте на устройстве, которое отправляет данные."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”. Odgovorite na uređaju koji šalje podatke."
+          }
+        }
+      }
+    },
     "View only": {
       "localizations": {
         "en": {
@@ -173,28 +327,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uređaj će čitati Apple Health i slati podatke na server. Ako na njemu nema sopstvenih zdravstvenih podataka, ostavite režim uključen."
-          }
-        }
-      }
-    },
-    "Shows the dashboard only: no Apple Health access, uploads or push notifications": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows the dashboard only: no Apple Health access, uploads or push notifications"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Только показывает данные: без доступа к «Здоровью», отправки и push-уведомлений"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Samo prikazuje podatke: bez pristupa Apple Health-u, slanja i push obaveštenja"
           }
         }
       }

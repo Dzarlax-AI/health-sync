@@ -526,6 +526,13 @@ struct InboxDetailView: View {
             .font(.subheadline)
             .foregroundStyle(Color.dsHorizonTextSecondary)
 
+        if viewerMode, detail.status == "prompted" {
+            Text("View only is on. Answer on the device that sends your data.")
+                .font(.footnote)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .accessibilityIdentifier("inbox-viewer-mode")
+        }
+
         if !viewerMode, (detail.status == "prompted" || detail.status == "expired"),
            let promptID = detail.promptID,
            let options = detail.options,

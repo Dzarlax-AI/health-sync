@@ -46,11 +46,12 @@ final class SettingsScreenUITests: XCTestCase {
         // Not pinned by a launch argument: the test changes the setting.
         let app = launch(writable: true)
         openSettingsDestination("settings-account-link", in: app)
-        let control = toggle("View only", in: app)
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        if isOn(control) { control.tap(); app.alerts.buttons["Turn off"].tap(); waitForState(control, on: false) }
-        control.tap()
-        waitForState(control, on: true)
+        let send = app.buttons["device-role-sync"], viewer = app.buttons["device-role-viewer"]
+        XCTAssertTrue(viewer.waitForExistence(timeout: 5))
+        if viewer.isSelected { send.tap(); app.alerts.buttons["Turn off"].tap() }
+        XCTAssertTrue(send.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        viewer.tap()
+        XCTAssertTrue(viewer.wait(for: \.isSelected, toEqual: true, timeout: 5))
 
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["settings-viewer-mode"].waitForExistence(timeout: 5))
@@ -59,14 +60,14 @@ final class SettingsScreenUITests: XCTestCase {
         }
 
         app.buttons["settings-viewer-mode"].tap()
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        control.tap()
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
         XCTAssertTrue(app.alerts["Turn off view only?"].waitForExistence(timeout: 5))
         app.alerts.buttons["Cancel"].tap()
-        waitForState(control, on: true)
-        control.tap()
+        XCTAssertTrue(viewer.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        send.tap()
         app.alerts.buttons["Turn off"].tap()
-        waitForState(control, on: false)
+        XCTAssertTrue(send.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
     @MainActor
