@@ -19,6 +19,9 @@ struct DiagnosticsView: View {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
                 actions
                 historyExport
+                #if DEBUG
+                DeviceSourceProbeView()
+                #endif
                 if let input {
                     ForEach(DiagnosticsReportBuilder.sections(input), id: \.title) { section in
                         sectionView(section)
