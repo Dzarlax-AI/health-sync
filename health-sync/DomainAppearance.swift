@@ -92,7 +92,6 @@ struct DomainHeroSurface: ViewModifier {
     let appearance: DomainAppearance
     func body(content: Content) -> some View {
         content
-            .padding(.top, 8).padding(.bottom, 12)
             .frame(maxWidth: .infinity)
     }
 }
@@ -135,21 +134,40 @@ enum DomainScrollEdge {
 }
 
 struct DomainPageHeader: View {
-    let title: String
+    /// Nil on pushed pages, whose title is in the bar beside the back button.
+    var title: String?
     var date: String?
     var body: some View {
         // Leading and large, as the Today header and the system large titles.
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.dsTitle.weight(.semibold))
-                .foregroundStyle(Color.dsHorizonText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            if let title {
+                Text(title).font(.dsTitle.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let date, DisplayFormat.isoDay(date) != nil {
                 Text(verbatim: DisplayFormat.day(date, style: .header))
                     .font(.dsBodySm).foregroundStyle(Color.dsHorizonText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Title of a pushed page, in the bar right after the back button.
+struct DomainBarTitle: ToolbarContent {
+    let title: String
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text(verbatim: title)
+                .font(.system(.title2, design: .rounded).weight(.semibold))
+                .foregroundStyle(Color.dsHorizonText)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .fixedSize()
+                .accessibilityAddTraits(.isHeader)
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 }
 

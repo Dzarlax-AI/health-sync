@@ -23,7 +23,7 @@ struct ScreenContentView: View {
                 if index == panelIndex { panels }
                 if index == controlIndex, let rangeControl { rangeControl }
                 if index == 0, let ring = response.sleepDurationRing, let panel = response.sleepHeaderPanel {
-                    SleepDurationHeader(ring: ring, panel: panel, labels: response.labels)
+                    SleepHeader(ring: response.sleepQualityRing ?? ring, panel: panel, labels: response.labels)
                 } else if panelIndex != nil, response.panelReplaces(block) {
                     EmptyView()
                 } else if block.id == "today.verdict", let combined {

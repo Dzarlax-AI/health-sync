@@ -42,17 +42,21 @@ extension ExplanationResponse {
 }
 
 /// The Sleep page header: the same ring, date, "Why?" and conclusion as Energy,
-/// with the night's duration in the ring. Every text comes from the server.
-struct SleepDurationHeader: View {
+/// with the night's quality in the ring, or its duration when there is no
+/// score. Every text comes from the server.
+struct SleepHeader: View {
     let ring: ScreenRingBlock
     let panel: ExplanationResponse
     let labels: ScreenLabels?
 
+    private var isScore: Bool { panel.key == "sleep_score" }
+    private var summary: String? { panel.blocks.first?.text }
+
     var body: some View {
-        ScoreHeader(hero: ring, explanation: panel, headline: DisplayFormat.sentenceStart(ring.caption),
+        ScoreHeader(hero: ring, explanation: panel, headline: isScore ? summary : DisplayFormat.sentenceStart(ring.caption),
                     preliminary: ScreenBlockPresentation.preliminaryText(state: ring.common.state, labels: labels),
-                    guidance: panel.blocks.first?.text, accent: .dsHorizonSleepStart, highlight: .dsRingSleepStart,
-                    isScore: false)
+                    guidance: isScore ? nil : summary, accent: .dsHorizonSleepStart, highlight: .dsRingSleepStart,
+                    isScore: isScore)
             .foregroundStyle(Color.dsHorizonText)
             .tint(Color.dsHorizonSleepStart)
     }

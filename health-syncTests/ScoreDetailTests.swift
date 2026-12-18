@@ -186,6 +186,29 @@ import Testing
         #expect(try decode(#""value_text":"7 h","caption":"Sleep","fraction":0.9"#, "").sleepDurationRing != nil)
     }
 
+    @Test func sleepHeaderShowsTheQualityOfTheSameNight() throws {
+        func decode(date: String = "2026-01-01", score: String = "84") throws -> ScreenResponse {
+            let json = """
+            {"catalog":9,"enabled":true,"lang":"en","date":"2026-01-01","key":"sleep",
+             "hero":{"id":"sleep.hero","type":"ring","as_of":"2026-01-01","ring":{"value_text":"7 h","caption":"Usual","fraction":0.9}},
+             "blocks":[],"panels":[
+              {"key":"sleep_duration","title":"Duration","date":"2026-01-01","lang":"en","value":{"text":"7 h"},
+               "blocks":[{"type":"summary","text":"Usual"}]},
+              {"key":"sleep_score","title":"Quality","date":"\(date)","lang":"en","value":{"text":"\(score)"},
+               "blocks":[{"type":"summary","text":"Restful"}]}]}
+            """
+            return try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        }
+        let quality = try decode()
+        #expect(quality.sleepQualityRing?.valueText == "84" && quality.sleepQualityRing?.fraction == 0.84)
+        #expect(quality.sleepHeaderPanel?.key == "sleep_score")
+        #expect(quality.cardPanels.map(\.key) == ["sleep_duration"])
+        for other in [try decode(date: "2025-12-31"), try decode(score: "—")] {
+            #expect(other.sleepQualityRing == nil)
+            #expect(other.sleepHeaderPanel?.key == "sleep_duration")
+        }
+    }
+
     @Test func feedKnowsWhenTargetArrives() {
         let early = WorkoutFeed(title: "", empty: "", sessions: [])
         #expect(!early.contains("later"))

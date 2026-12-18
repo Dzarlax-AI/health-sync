@@ -61,6 +61,7 @@ struct SectionDetailView: View {
                 emptyRange
             }
             .environment(\.focusedWorkoutID, workoutID)
+            .environment(\.domainTitleInBar, true)
             .foregroundStyle(Color.dsHorizonText)
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
@@ -89,9 +90,6 @@ struct SectionDetailView: View {
 
     private var legacyContent: some View {
         VStack(alignment: .leading, spacing: .dsSpacingLg) {
-            if section == nil {
-                DomainPageHeader(title: pageTitle).domainHero(appearance)
-            }
             if isLoading && section == nil {
                 DashboardLoadingBlock(minHeight: 200)
             } else if let err = loadError, section == nil {
@@ -136,7 +134,7 @@ struct SectionDetailView: View {
             let latest = recoveryBriefing?.displayedRecovery
             let firstDate = sectionKey == "recovery" ? nil
                 : section.details.first.flatMap { LatestDating.shortDate($0.asOf, today: today) == nil ? nil : $0.asOf }
-            DomainPageHeader(title: pageTitle, date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? recoveryBriefing?.date : nil))
+            DomainPageHeader(date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? recoveryBriefing?.date : nil))
             if sectionKey == "recovery" {
                 let value = latest?.wholeNumber
                 DomainGauge(value: value.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: value.map { Double($0) / 100 }, appearance: appearance)

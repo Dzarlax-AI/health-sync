@@ -244,7 +244,7 @@ struct SleepView: View {
                             }
                         }
                         .frame(width: contentWidth, alignment: .leading)
-                        .padding(.top, .dsSpacingXl)
+                        .padding(.top, .dsSpacing)
                         .padding(.bottom, .dsTabBarClearance)
                         .frame(maxWidth: .infinity)
                     }

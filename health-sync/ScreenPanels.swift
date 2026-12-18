@@ -14,14 +14,29 @@ import SwiftUI
         return ring
     }
 
-    /// The panel shown as the page header next to the hero's ring.
+    /// The Sleep header shows the same number as the Today ring: the quality
+    /// of the hero's night. Nil when the server sent no score for that night,
+    /// or when the duration could not be shown in its own card instead.
+    var sleepQualityRing: ScreenRingBlock? {
+        guard let duration = sleepDurationRing,
+              panels.contains(where: { $0.key == "sleep_duration" && $0.value?.text.isEmpty == false }),
+              let panel = panels.first(where: { $0.key == "sleep_score" }), panel.date == duration.common.asOf,
+              let text = panel.value?.text, let score = Int(text), (0...100).contains(score) else { return nil }
+        return ScreenRingBlock(common: duration.common, valueText: text, caption: panel.title,
+                               fraction: Double(score) / 100, tone: duration.tone, accessibilityLabel: nil)
+    }
+
+    /// The panel shown as the page header: the quality, else the duration.
     var sleepHeaderPanel: ExplanationResponse? {
-        sleepDurationRing == nil ? nil : panels.first { $0.key == "sleep_duration" }
+        guard sleepDurationRing != nil else { return nil }
+        let key = sleepQualityRing == nil ? "sleep_duration" : "sleep_score"
+        return panels.first { $0.key == key }
     }
 
     /// Panels drawn as cards: all but the one already in the header.
     var cardPanels: [ExplanationResponse] {
-        sleepHeaderPanel == nil ? panels : panels.filter { $0.key != "sleep_duration" }
+        let header = sleepHeaderPanel?.key
+        return panels.filter { $0.key != header }
     }
 
     var sectionReading: ScreenRingBlock? {
@@ -59,11 +74,57 @@ struct ScreenPanels: View {
     let response: ScreenResponse
 
     var body: some View {
-        // The duration panel is the Sleep header when it matches the hero.
+        if response.sleepQualityRing != nil, let panel = response.sleepHeaderPanel,
+           let block = panel.partsBlock, let title = block.title {
+            PanelParts(key: "sleep_score", title: title, block: block, date: panel.date)
+                .padding(.dsSpacing)
+                .horizonSurface()
+        }
         ForEach(response.cardPanels, id: \.key) { panel in
             PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? nil : response.sectionReading,
                       labels: response.labels)
         }
+    }
+}
+
+private extension ExplanationResponse {
+    /// What the score is made of, when the server names it.
+    var partsBlock: ExplanationBlock? {
+        blocks.first { $0.kind == .contributions && !$0.isTechnical && !$0.items.isEmpty && $0.title?.isEmpty == false }
+    }
+}
+
+/// What a score is made of is a detail: one tap away.
+private struct PanelParts: View {
+    let key: String
+    let title: String
+    let block: ExplanationBlock
+    let date: String?
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            PanelBlock(block: block, title: nil, date: date).padding(.top, .dsSpacingSm)
+        } label: {
+            Text(verbatim: title).font(.dsBodySm.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonText)
+                .accessibilityIdentifier("panel-parts-" + key)
+        }
+        .tint(Color.dsHorizonTextSecondary)
+    }
+}
+
+private struct PanelBlock: View {
+    let block: ExplanationBlock
+    let title: String?
+    let date: String?
+
+    var body: some View {
+        ExplanationBlocksView(blocks: [
+            ExplanationBlock(kind: block.kind, title: title, tone: block.tone,
+                             scale: block.scale, items: Array(block.items.prefix(3)), subtitle: block.subtitle)
+        ])
+        .environment(\.explanationDate, date)
     }
 }
 
@@ -158,11 +219,11 @@ private struct PanelCard: View {
             if panel.key != "sleep_duration", let block = panel.blocks.first(where: { !$0.isTechnical && !$0.items.isEmpty &&
                 ($0.kind == .facts || $0.kind == .changes || $0.kind == .contributions) }) {
                 Divider()
-                ExplanationBlocksView(blocks: [
-                    ExplanationBlock(kind: block.kind, title: block.title, tone: block.tone,
-                                     scale: block.scale, items: Array(block.items.prefix(3)), subtitle: block.subtitle)
-                ])
-                .environment(\.explanationDate, panel.date)
+                if block.kind == .contributions, let title = block.title, !title.isEmpty {
+                    PanelParts(key: panel.key ?? "", title: title, block: block, date: panel.date)
+                } else {
+                    PanelBlock(block: block, title: block.title, date: panel.date)
+                }
             }
         }
         .foregroundStyle(Color.dsHorizonText)

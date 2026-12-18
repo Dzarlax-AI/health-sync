@@ -107,6 +107,7 @@ struct EnergyView: View {
             } empty: {
                 energyUnavailable
             }
+            .environment(\.domainTitleInBar, true)
             .foregroundStyle(Color.dsHorizonText)
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
@@ -136,7 +137,7 @@ struct EnergyView: View {
                 // Until today's bank exists the gauge shows the latest
                 // energy the server has, and the header names its day.
                 let latest = data.briefing?.standaloneEnergy
-                DomainPageHeader(title: String(localized: "Energy"), date: data.briefing?.displayedEnergyDate ?? data.briefing?.date)
+                DomainPageHeader(date: data.briefing?.displayedEnergyDate ?? data.briefing?.date)
                 if let latest {
                     DomainGauge(value: latest.wholeNumber.formatted(), label: "Current energy",
                                 fraction: latest.value / 100, appearance: appearance)
