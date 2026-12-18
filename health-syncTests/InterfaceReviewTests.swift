@@ -24,6 +24,8 @@ struct InterfaceReviewTests {
         #expect(DisplayFormat.keepingUnits("14 вдохов/мин") == "14\u{A0}вдохов\u{2060}/\u{2060}мин")
         #expect(DisplayFormat.keepingUnits("Обычно 15,1–18,4 мс") == "Обычно 15,1–18,4\u{A0}мс")
         #expect(DisplayFormat.keepingUnits("as usual") == "as usual")
+        #expect(DisplayFormat.breakingBetweenUnits("7 ч 38 мин") == "7\u{A0}ч 38\u{A0}мин")
+        #expect(DisplayFormat.sentenceStart("примерно как обычно") == "Примерно как обычно")
     }
 
     @Test func serverUnitLabelReplacesOnlyAKnownUnit() throws {
@@ -47,5 +49,29 @@ struct InterfaceReviewTests {
         #expect(MetricSymbol.name(for: "heart_rate_variability") == "waveform.path.ecg")
         #expect(MetricSymbol.name(for: "resting_heart_rate") == "heart")
         #expect(MetricSymbol.name(for: "something_new") == MetricSymbol.fallback)
+    }
+
+    private func comparison(_ id: String, _ status: ScreenComparisonStatus, text: String = "About the same",
+                            value: String? = "1", days: Int? = 30, withData: Int? = 30) -> ScreenComparisonRow {
+        ScreenComparisonRow(id: id, label: id, valueText: value, baselineText: "2", changeText: nil, status: status,
+                            statusText: text, tone: .neutral, trend: nil, days: days, daysWithData: withData,
+                            previousDaysWithData: nil, coverageText: "coverage", navigation: nil)
+    }
+
+    @Test func steadyTrendsShareOneGroup() {
+        let groups = ScreenBlockPresentation.comparisonGroups([
+            comparison("a", .stable), comparison("b", .better, text: "Better"), comparison("c", .stable),
+            comparison("d", .stable, text: "Unknown status"), comparison("e", .stable, value: nil)
+        ])
+        #expect(groups.steady.map(\.id) == ["a", "c"])
+        #expect(groups.cards.map(\.id) == ["b", "d", "e"])
+        let single = ScreenBlockPresentation.comparisonGroups([comparison("b", .better, text: "Better"), comparison("a", .stable)])
+        #expect(single.steady.isEmpty && single.cards.map(\.id) == ["b", "a"])
+    }
+
+    @Test func onlyIncompleteCoverageIsShown() {
+        #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable)) == nil)
+        #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable, withData: 29)) == "coverage")
+        #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable, days: nil)) == "coverage")
     }
 }

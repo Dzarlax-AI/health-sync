@@ -568,15 +568,73 @@ struct ScreenComparisonView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: .dsSpacingSm) {
-                ForEach(block.rows, id: \.id) { row in
+                let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
+                ForEach(groups.cards, id: \.id) { row in
                     ScreenTap(navigation: row.navigation) {
                         ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize)
                     }
+                }
+                if let first = groups.steady.first {
+                    ScreenComparisonSteadyGroup(title: first.statusText, rows: groups.steady)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("screen-comparison")
+    }
+}
+
+/// Metrics that did not noticeably change: one line each instead of a card.
+struct ScreenComparisonSteadyGroup: View {
+    let title: String
+    let rows: [ScreenComparisonRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: title)
+                .font(.dsCaption.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 4)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Divider() }
+                ScreenTap(navigation: row.navigation) { line(row) }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .horizonSurface(cornerRadius: 18)
+    }
+
+    private func line(_ row: ScreenComparisonRow) -> some View {
+        let baseline = [row.baselineLabel, row.baselineText].compactMap { $0 }.joined(separator: " ")
+        let details = [row.baselineText == nil ? nil : baseline, ScreenBlockPresentation.visibleCoverage(row)]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 1) {
+            DSAdaptiveRow {
+                Text(verbatim: row.label)
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                if let value = row.valueText {
+                    Text(verbatim: value)
+                        .font(.dsBodySm.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Color.dsHorizonText)
+                }
+            }
+            if !details.isEmpty {
+                Text(verbatim: details)
+                    .font(.caption2).monospacedDigit()
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.comparisonAccessibilityText(row)))
+        .accessibilityIdentifier("screen-comparison-\(row.id)")
     }
 }
 
@@ -634,7 +692,7 @@ struct ScreenComparisonRowView: View {
                     }
                 }
             }
-            if let coverage = row.coverageText {
+            if let coverage = ScreenBlockPresentation.visibleCoverage(row) {
                 Text(verbatim: coverage)
                     .font(.caption2)
                     .foregroundStyle(Color.dsHorizonTextSecondary)

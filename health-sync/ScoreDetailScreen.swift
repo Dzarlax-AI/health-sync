@@ -41,6 +41,23 @@ extension ExplanationResponse {
     }
 }
 
+/// The Sleep page header: the same ring, date, "Why?" and conclusion as Energy,
+/// with the night's duration in the ring. Every text comes from the server.
+struct SleepDurationHeader: View {
+    let ring: ScreenRingBlock
+    let panel: ExplanationResponse
+    let labels: ScreenLabels?
+
+    var body: some View {
+        ScoreHeader(hero: ring, explanation: panel, headline: DisplayFormat.sentenceStart(ring.caption),
+                    preliminary: ScreenBlockPresentation.preliminaryText(state: ring.common.state, labels: labels),
+                    guidance: panel.blocks.first?.text, accent: .dsHorizonSleepStart, highlight: .dsRingSleepStart,
+                    isScore: false)
+            .foregroundStyle(Color.dsHorizonText)
+            .tint(Color.dsHorizonSleepStart)
+    }
+}
+
 private struct ScoreHeader: View {
     let hero: ScreenRingBlock
     let explanation: ExplanationResponse
@@ -48,6 +65,8 @@ private struct ScoreHeader: View {
     let preliminary: String?
     let guidance: String?
     let accent, highlight: Color
+    /// A 0–100 score ("of 100" under it); false for a duration.
+    var isScore = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -62,11 +81,14 @@ private struct ScoreHeader: View {
                         .rotationEffect(.degrees(-90))
                 }
                 VStack(spacing: 1) {
-                    Text(verbatim: hero.valueText)
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                    Text("of 100")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dsHorizonTextSecondary)
-                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text(verbatim: isScore ? hero.valueText : DisplayFormat.breakingBetweenUnits(hero.valueText))
+                        .font(.system(size: isScore ? 40 : 24, weight: .bold, design: .rounded))
+                        .multilineTextAlignment(.center).lineLimit(isScore ? 1 : 2).minimumScaleFactor(0.6)
+                    if isScore {
+                        Text("of 100")
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dsHorizonTextSecondary)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
                 }
                 .frame(width: 92)
             }

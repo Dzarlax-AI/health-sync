@@ -22,7 +22,9 @@ struct ScreenContentView: View {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                 if index == panelIndex { panels }
                 if index == controlIndex, let rangeControl { rangeControl }
-                if panelIndex != nil, response.panelReplaces(block) {
+                if index == 0, let ring = response.sleepDurationRing, let panel = response.sleepHeaderPanel {
+                    SleepDurationHeader(ring: ring, panel: panel, labels: response.labels)
+                } else if panelIndex != nil, response.panelReplaces(block) {
                     EmptyView()
                 } else if block.id == "today.verdict", let combined {
                     combined

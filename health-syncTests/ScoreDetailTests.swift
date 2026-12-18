@@ -93,6 +93,9 @@ import Testing
         let response = try decode(json)
         #expect(response.panels.map(\.key) == ["sleep_duration"])
         #expect(response.sleepDurationRing?.valueText == "7 h")
+        // The duration panel becomes the header, so it is not repeated as a card.
+        #expect(response.sleepHeaderPanel?.key == "sleep_duration")
+        #expect(response.cardPanels.isEmpty)
         for (old, new) in [("catalog\":9", "catalog\":8"), ("enabled\":true", "enabled\":false"),
                            ("sleep_duration", "stress"), ("as_of\":\"2026", "as_of\":\"2025")] {
             let fallback = try decode(json.replacingOccurrences(of: old, with: new))

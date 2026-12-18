@@ -14,6 +14,16 @@ import SwiftUI
         return ring
     }
 
+    /// The panel shown as the page header next to the hero's ring.
+    var sleepHeaderPanel: ExplanationResponse? {
+        sleepDurationRing == nil ? nil : panels.first { $0.key == "sleep_duration" }
+    }
+
+    /// Panels drawn as cards: all but the one already in the header.
+    var cardPanels: [ExplanationResponse] {
+        sleepHeaderPanel == nil ? panels : panels.filter { $0.key != "sleep_duration" }
+    }
+
     var sectionReading: ScreenRingBlock? {
         guard key == "section", case .ring(let ring) = hero, !panels.isEmpty,
               ring.common.navigation == nil, ring.common.action == nil,
@@ -49,8 +59,9 @@ struct ScreenPanels: View {
     let response: ScreenResponse
 
     var body: some View {
-        ForEach(response.panels, id: \.key) { panel in
-            PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? response.sleepDurationRing : response.sectionReading,
+        // The duration panel is the Sleep header when it matches the hero.
+        ForEach(response.cardPanels, id: \.key) { panel in
+            PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? nil : response.sectionReading,
                       labels: response.labels)
         }
     }
@@ -115,20 +126,8 @@ private struct PanelCard: View {
                 ExplanationWhyButton(key: panel.key ?? "", date: panel.date, subject: heading, embedded: panel)
                     .fixedSize()
             }
-            if let ring, panel.key == "sleep_duration", let fraction = ring.fraction {
-                dateLine
-                DSAdaptiveRow(spacing: .dsSpacing) {
-                    DomainGauge(value: ring.valueText, label: Text(verbatim: ring.caption), fraction: fraction,
-                                appearance: .sleep, size: 110, showsCaption: false)
-                } trailing: {
-                    VStack(alignment: .leading, spacing: .dsSpacingXs) {
-                        Text(verbatim: ring.caption).font(.dsSubhead).foregroundStyle(style.color)
-                        summary
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                if let ring, panel.key != "sleep_duration", !repeatsFirstFact {
+            Group {
+                if let ring, !repeatsFirstFact {
                     DSAdaptiveRow {
                         Text(verbatim: ring.caption).font(.dsBodySm.weight(.medium))
                     } trailing: {
@@ -141,7 +140,7 @@ private struct PanelCard: View {
                 }
                 DSAdaptiveRow(spacing: .dsSpacingSm) {
                     if let value = panel.value?.text, !value.isEmpty, !heading.contains(value),
-                       ring?.valueText != value || panel.key == "sleep_duration" || ring?.common.asOf != panel.date {
+                       ring?.valueText != value || ring?.common.asOf != panel.date {
                         Text(verbatim: panel.key == "sleep_score" ? value + " " + String(localized: "of 100") : value)
                             .font(.system(.title2, design: .rounded).bold())
                             .foregroundStyle(style.color).monospacedDigit()

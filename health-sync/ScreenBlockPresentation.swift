@@ -315,6 +315,24 @@ extension ScreenBlockPresentation {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// Rows without a noticeable change share one compact group under the
+    /// server's own status text; everything else keeps its card and order.
+    static func comparisonGroups(_ rows: [ScreenComparisonRow]) -> (cards: [ScreenComparisonRow], steady: [ScreenComparisonRow]) {
+        guard let title = rows.first(where: { $0.status == .stable })?.statusText else { return (rows, []) }
+        let isSteady = { (row: ScreenComparisonRow) in
+            row.status == .stable && row.statusText == title && row.valueText != nil
+        }
+        let steady = rows.filter(isSteady)
+        guard steady.count > 1 else { return (rows, []) }
+        return (rows.filter { !isSteady($0) }, steady)
+    }
+
+    /// Day coverage matters only when days are missing.
+    static func visibleCoverage(_ row: ScreenComparisonRow) -> String? {
+        if let days = row.days, let withData = row.daysWithData, withData >= days { return nil }
+        return row.coverageText
+    }
+
     /// Status capsule colour: the row's tone, neutral when the server sent none.
     static func comparisonColor(_ row: ScreenComparisonRow) -> Color { toneColor(row.tone) }
 
