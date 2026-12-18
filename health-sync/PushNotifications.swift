@@ -490,7 +490,7 @@ final class PushRegistrationManager {
     }
 
     static func enablePushNotifications(while isCurrent: @MainActor () -> Bool = { true }) async {
-        guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true,
+        guard !ViewerMode.isOn, (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true,
               isCurrent()
         else { return }
 

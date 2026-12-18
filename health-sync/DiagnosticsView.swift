@@ -59,7 +59,7 @@ struct DiagnosticsView: View {
                     refresh()
                 }
             }
-            .disabled(engine.isSyncing)
+            .disabled(engine.isSyncing || ViewerMode.isOn)
         }
         .buttonStyle(.bordered)
         .tint(Color.dsHorizonAccent)
@@ -79,7 +79,7 @@ struct DiagnosticsView: View {
             } label: {
                 Label(exporting ? "Exporting…" : "Export history requests", systemImage: "square.and.arrow.down")
             }
-            .disabled(exporting || exportProgress?.isRunning == true)
+            .disabled(ViewerMode.isOn || exporting || exportProgress?.isRunning == true)
             if let progress = exportProgress, progress.isRunning {
                 exportProgressView(progress)
             } else if let exportStatus {

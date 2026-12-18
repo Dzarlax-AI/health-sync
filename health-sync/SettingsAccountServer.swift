@@ -153,7 +153,9 @@ struct AccountServerView: View {
     let onTestConnection: () -> Void
     let onCommit: () -> Void
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var confirmSignOut = false
+    @State private var confirmViewerOff = false
 
     var body: some View {
         ScrollView {
@@ -170,6 +172,12 @@ struct AccountServerView: View {
         .background(Color.dsHorizonBackground)
         .navigationTitle("Account & server")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Turn off view only?", isPresented: $confirmViewerOff) {
+            Button("Turn off") { ViewerMode.set(false) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own.")
+        }
         .alert("Sign out?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 let signedOut = SignOutAction.perform(deleteKey: { try KeychainStore.shared.write("") }) {
@@ -197,6 +205,20 @@ struct AccountServerView: View {
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                // Above the key, so it can be chosen before the first sync.
+                DSToggleRow(
+                    label: "View only",
+                    subtitle: "Shows the dashboard only: no Apple Health access, uploads or push notifications",
+                    isOn: Binding(
+                        get: { viewerMode },
+                        set: { on in
+                            if on { ViewerMode.set(true) } else { confirmViewerOff = true }
+                        }
+                    )
+                )
+                .padding(.horizontal, -.dsSpacing)
+                .accessibilityIdentifier("settings-viewer-toggle")
 
                 DisclosureGroup(isExpanded: $showDetails) {
                     VStack(spacing: .dsSpacingSm) {

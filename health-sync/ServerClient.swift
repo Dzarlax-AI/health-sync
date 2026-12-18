@@ -8,6 +8,7 @@ enum ServerError: LocalizedError {
     case http(Int, String?)
     case redirected(to: String)
     case configurationChanged
+    case viewerOnly
     case unexpectedContentType(String, sample: String)
     case decode(String, sample: String)
 
@@ -28,6 +29,8 @@ enum ServerError: LocalizedError {
             return String(localized: "Auth required — server redirected to \(to). Check your API key or proxy (e.g. Authentik) configuration.")
         case .configurationChanged:
             return String(localized: "Server configuration changed while the request was in flight")
+        case .viewerOnly:
+            return String(localized: "This device is in view only mode, so it cannot change anything on the server.")
         case .unexpectedContentType(let ct, let sample):
             return String(localized: "Expected JSON, got \(ct). Body starts with: \(sample)")
         case .decode(let m, let sample):
@@ -198,6 +201,7 @@ final class ServerClient {
     }
 
     private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false, configuration: ClientConfiguration? = nil) async throws -> T {
+        guard ViewerMode.allows(method: method) else { throw ServerError.viewerOnly }
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
         let requestConfiguration = try Self.resolveRequestConfiguration(captured: configuration, current: config)
         var req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
@@ -781,6 +785,7 @@ final class ServerClient {
         endpoint: URL,
         apiKey: String
     ) async throws -> PushDeviceRegisterResponse {
+        guard ViewerMode.allows(method: "POST") else { throw ServerError.viewerOnly }
         guard !SyncRuntime.isTestMode else { throw ServerError.missingConfig }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         let basePath = components?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""

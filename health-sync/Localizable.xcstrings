@@ -1,6 +1,204 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "View only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только просмотр"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samo pregled"
+          }
+        }
+      }
+    },
+    "This device is in view only mode, so it cannot change anything on the server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is in view only mode, so it cannot change anything on the server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр»: это устройство ничего не меняет на сервере."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”: ovaj uređaj ništa ne menja na serveru."
+          }
+        }
+      }
+    },
+    "This device shows the dashboard. It does not read Apple Health or send data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device shows the dashboard. It does not read Apple Health or send data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство только показывает данные: не читает «Здоровье» и ничего не отправляет."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovaj uređaj samo prikazuje podatke: ne čita Apple Health i ništa ne šalje."
+          }
+        }
+      }
+    },
+    "Nothing. To send data from this device, turn off view only in Account & server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing. To send data from this device, turn off view only in Account & server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего. Чтобы отправлять данные с этого устройства, выключите «Только просмотр» в разделе «Аккаунт и сервер»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ništa. Da biste slali podatke sa ovog uređaja, isključite „Samo pregled” u odeljku „Nalog i server”."
+          }
+        }
+      }
+    },
+    "View only is on. These settings can be changed on another device or on the web.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only is on. These settings can be changed on another device or on the web."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр». Изменить эти настройки можно на другом устройстве или в веб-версии."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”. Ova podešavanja možete promeniti na drugom uređaju ili na vebu."
+          }
+        }
+      }
+    },
+    "Turn off view only?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off view only?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить «Только просмотр»?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isključiti „Samo pregled”?"
+          }
+        }
+      }
+    },
+    "Turn off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isključi"
+          }
+        }
+      }
+    },
+    "This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устройство начнёт читать «Здоровье» и отправлять данные на сервер. Если своих данных о здоровье на нём нет, оставьте режим включённым."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uređaj će čitati Apple Health i slati podatke na server. Ako na njemu nema sopstvenih zdravstvenih podataka, ostavite režim uključen."
+          }
+        }
+      }
+    },
+    "Shows the dashboard only: no Apple Health access, uploads or push notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows the dashboard only: no Apple Health access, uploads or push notifications"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только показывает данные: без доступа к «Здоровью», отправки и push-уведомлений"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samo prikazuje podatke: bez pristupa Apple Health-u, slanja i push obaveštenja"
+          }
+        }
+      }
+    },
     "Sleep quality": {
       "localizations": {
         "en": {

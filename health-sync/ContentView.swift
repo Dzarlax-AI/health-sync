@@ -114,7 +114,7 @@ struct ContentView: View {
     }
 
     private func offerPushNotifications() async {
-        guard !SyncRuntime.isTestMode, scenePhase == .active, !answeredPushOffer, !pushEnabled,
+        guard !SyncRuntime.isTestMode, !ViewerMode.isOn, scenePhase == .active, !answeredPushOffer, !pushEnabled,
               !showsPushOffer, pushRouter.pendingDestination == nil,
               let configuration = try? UserDefaultsSyncConfiguration.shared.snapshot()
         else { return }
@@ -125,7 +125,7 @@ struct ContentView: View {
                   endpoint: configuration.endpoint, apiKey: configuration.apiKey)
         else { return }
 
-        guard !Task.isCancelled, scenePhase == .active, !answeredPushOffer, !pushEnabled,
+        guard !Task.isCancelled, !ViewerMode.isOn, scenePhase == .active, !answeredPushOffer, !pushEnabled,
               !showsPushOffer, pushRouter.pendingDestination == nil,
               isCurrentPushOffer(configuration.fingerprint),
               PushNotificationOptIn.supportsPush(preferences, relaySupported: AppleAppAttestProvider().isSupported)

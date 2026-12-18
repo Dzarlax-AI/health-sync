@@ -119,6 +119,7 @@ struct InboxView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var page = InboxFeedPage()
     @State private var unreadCount: Int = 0
     @State private var isLoading = false
@@ -157,7 +158,7 @@ struct InboxView: View {
                         .pickerStyle(.segmented)
                     }
 
-                    if pendingController.activePrompt != nil ||
+                    if !viewerMode, pendingController.activePrompt != nil ||
                         pendingController.submissionState != .idle {
                         TodayPendingCheckinCard(
                             controller: pendingController,
@@ -241,7 +242,7 @@ struct InboxView: View {
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            if unreadCount > 0 {
+            if unreadCount > 0, !viewerMode {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Mark all read") {
                         Task { await markAllRead() }
@@ -421,6 +422,7 @@ struct InboxDetailView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var detail: InboxDetailResponse?
     @State private var isLoading = false
     @State private var loadError: String?
@@ -524,7 +526,7 @@ struct InboxDetailView: View {
             .font(.subheadline)
             .foregroundStyle(Color.dsHorizonTextSecondary)
 
-        if (detail.status == "prompted" || detail.status == "expired"),
+        if !viewerMode, (detail.status == "prompted" || detail.status == "expired"),
            let promptID = detail.promptID,
            let options = detail.options,
            !options.isEmpty {
@@ -560,7 +562,7 @@ struct InboxDetailView: View {
         do {
             let loaded = try await ServerClient.shared.inboxItem(id: itemID)
             detail = loaded
-            if loaded.readAt == nil {
+            if loaded.readAt == nil, !viewerMode {
                 if let res = try? await ServerClient.shared.markInboxItemRead(id: loaded.id) {
                     reportUnreadCount(res.unreadCount)
                 }

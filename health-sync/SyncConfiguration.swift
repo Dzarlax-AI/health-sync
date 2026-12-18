@@ -14,7 +14,7 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
     }
 
     var backgroundSettings: BackgroundSettings {
-        BackgroundSettings(enabled: bool("backgroundSync", defaultValue: true),
+        BackgroundSettings(enabled: !ViewerMode.isOn(in: defaults) && bool("backgroundSync", defaultValue: true),
                            interval: TimeInterval(max(1, defaults.object(forKey: "syncIntervalMinutes") as? Int ?? 15) * 60))
     }
 
@@ -25,11 +25,14 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
             throw SyncTransportError.configuration
         }
 
+        let viewerOnly = ViewerMode.isOn(in: defaults)
         var groups = Set<MetricGroup>()
-        if bool("syncVitals", defaultValue: true) { groups.insert(.vitals) }
-        if bool("syncActivity", defaultValue: true) { groups.insert(.activity) }
-        if bool("syncSleep", defaultValue: true) { groups.insert(.sleep) }
-        if bool("syncOther", defaultValue: true) { groups.insert(.other) }
+        if !viewerOnly {
+            if bool("syncVitals", defaultValue: true) { groups.insert(.vitals) }
+            if bool("syncActivity", defaultValue: true) { groups.insert(.activity) }
+            if bool("syncSleep", defaultValue: true) { groups.insert(.sleep) }
+            if bool("syncOther", defaultValue: true) { groups.insert(.other) }
+        }
         let storedMinutes = defaults.object(forKey: "syncIntervalMinutes") as? Int
         let minutes = max(1, storedMinutes ?? 15)
         return SyncConfiguration(
@@ -37,11 +40,12 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
             apiKey: key,
             fingerprint: Self.fingerprint(endpoint: endpoint, apiKey: key),
             metricGroups: groups,
-            workoutsEnabled: bool("syncWorkouts", defaultValue: true),
-            backgroundEnabled: bool("backgroundSync", defaultValue: true),
-            syncOnLaunch: bool("syncOnLaunch", defaultValue: true),
+            workoutsEnabled: !viewerOnly && bool("syncWorkouts", defaultValue: true),
+            backgroundEnabled: !viewerOnly && bool("backgroundSync", defaultValue: true),
+            syncOnLaunch: !viewerOnly && bool("syncOnLaunch", defaultValue: true),
             interval: TimeInterval(minutes * 60),
-            workoutHRTimeline: bool("workoutHRTimeline", defaultValue: true)
+            workoutHRTimeline: bool("workoutHRTimeline", defaultValue: true),
+            viewerOnly: viewerOnly
         )
     }
 

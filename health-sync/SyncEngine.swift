@@ -193,10 +193,22 @@ final class SyncEngine {
 
     func startForegroundTimer() {
         stopForegroundTimer()
-        guard !SyncRuntime.isTestMode, let config = try? configuration.snapshot() else { return }
+        guard !SyncRuntime.isTestMode, let config = try? configuration.snapshot(), !config.viewerOnly else { return }
         timer = Timer.scheduledTimer(withTimeInterval: config.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in _ = await self?.syncNow(reason: .foregroundTimer) }
         }
+    }
+
+    /// Stops uploads in flight when view only is turned on. The saved cursors
+    /// stay, so turning it off later continues where the last upload ended.
+    func viewerModeChanged() {
+        if (try? configuration.snapshot())?.viewerOnly == true {
+            pauseHistoryUpload()
+            cancelHistoryExport()
+            cancelCurrentSync()
+        }
+        refreshConfiguration()
+        startForegroundTimer()
     }
 
     func stopForegroundTimer() { timer?.invalidate(); timer = nil }
@@ -234,6 +246,7 @@ final class SyncEngine {
             guard !Task.isCancelled else { return .cancelled }
         }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
+        if config.viewerOnly { return .disabled }
         if (reason == .backgroundTask || reason == .observer || reason == .dailyResync) && !config.backgroundEnabled {
             return .disabled
         }
@@ -317,6 +330,7 @@ final class SyncEngine {
     func syncFullDays(in interval: DateInterval, reason: SyncReason, owner: UUID? = nil) async -> SyncOutcome {
         guard !Task.isCancelled else { return .cancelled }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
+        if config.viewerOnly { return .disabled }
         do {
             var loaded = try loadState(config)
             // A daily or unlock resync covers a fixed window. Extend it back to
@@ -1174,7 +1188,8 @@ extension SyncEngine {
     func startHistoryUpload(depth: HistoryDepth) async {
         if productionComposition && SyncRuntime.isTestMode { return }
         // Reserve ownership synchronously, before the first suspension.
-        guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot() else { return }
+        guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot(),
+              !config.viewerOnly else { return }
         isStartingHistory = true
         let token = UUID()
         pendingHistoryStart = token
@@ -1214,7 +1229,7 @@ extension SyncEngine {
         defer { if owningStart { isStartingHistory = false } }
         if productionComposition && SyncRuntime.isTestMode { return }
         guard owningStart || !isStartingHistory else { return }
-        guard historyTask == nil, let config = try? configuration.snapshot(),
+        guard historyTask == nil, let config = try? configuration.snapshot(), !config.viewerOnly,
               historyState(config)?.historyJob.map({ !$0.isFinished }) == true else { return }
         if !owningStart {
             // Chunk reads need read access too (a resume after a relaunch).
@@ -1274,7 +1289,7 @@ extension SyncEngine {
     func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> [URL] {
         guard exportProgress?.isRunning != true else { throw HistoryExportStop.user }
         guard let exporter = transport as? SyncRequestExporting,
-              let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
+              let config = try? configuration.snapshot(), !config.viewerOnly else { throw SyncTransportError.configuration }
         exportStop = nil
         exportProgress = HistoryExportProgress(phase: .requestingAccess)
         screenAwake.begin()
@@ -1392,6 +1407,7 @@ extension SyncEngine {
     /// (not from inside the sheet), so the system prompt has a presenter.
     func prepareHealthAccessIfNeeded() async {
         if productionComposition && SyncRuntime.isTestMode { return }
+        guard (try? configuration.snapshot())?.viewerOnly != true else { return }
         guard await health.authorizationRequestNeeded() else { return }
         try? await health.requestAuthorization()
     }

@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import health_sync
+
+@MainActor
+struct ViewerModeTests {
+    private func settings(viewer: Bool) -> UserDefaultsSyncConfiguration {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set("https://example.test", forKey: "serverURL")
+        defaults.set(viewer, forKey: ViewerMode.defaultsKey)
+        return UserDefaultsSyncConfiguration(defaults: defaults, readAPIKey: { "test-key" })
+    }
+
+    @Test func settingTurnsOffEveryKindOfSyncButKeepsTheAccount() throws {
+        let normal = try settings(viewer: false).snapshot()
+        let viewer = try settings(viewer: true).snapshot()
+        #expect(!normal.viewerOnly && normal.backgroundEnabled && normal.syncOnLaunch && normal.workoutsEnabled)
+        #expect(viewer.viewerOnly && viewer.metricGroups.isEmpty)
+        #expect(!viewer.workoutsEnabled && !viewer.backgroundEnabled && !viewer.syncOnLaunch)
+        #expect(!settings(viewer: true).backgroundSettings.enabled)
+        // The same account: saved upload progress survives the mode.
+        #expect(viewer.fingerprint == normal.fingerprint)
+    }
+
+    @Test func engineNeitherReadsHealthNorUploads() async throws {
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let state = InMemoryTestSyncState(), provider = TestSyncConfiguration()
+        let engine = try makeTestSyncEngine(state: state, health: health, transport: transport, provider: provider)
+        // Groups stay on here: the mode itself must stop the run.
+        provider.value.viewerOnly = true
+        let before = state.value
+
+        for reason in [SyncReason.manual, .appActivation, .observer, .backgroundTask] {
+            #expect(await engine.syncNow(reason: reason) == .disabled)
+        }
+        #expect(await engine.syncFullDays(reason: .dailyResync) == .disabled)
+        #expect(await engine.syncAfterConnectionTest() == .disabled)
+        await engine.startHistoryUpload(depth: .all)
+        await engine.prepareHealthAccessIfNeeded()
+
+        #expect(health.authorizationRequests == 0)
+        #expect(health.fetches.isEmpty && health.workoutFetches.isEmpty && health.earliestScopes.isEmpty)
+        #expect(transport.metricUploadCount == 0)
+        #expect(state.value.requestedGeneration == before.requestedGeneration)
+
+        provider.value.viewerOnly = false
+        _ = await engine.syncNow()
+        #expect(transport.metricUploadCount > 0)
+    }
+
+    @Test func onlyReadsMayLeaveTheDevice() {
+        ViewerMode.$override.withValue(true) {
+            #expect(ViewerMode.allows(method: "GET") && ViewerMode.allows(method: nil))
+            for method in ["POST", "PUT", "PATCH", "DELETE", "post"] { #expect(!ViewerMode.allows(method: method)) }
+        }
+        ViewerMode.$override.withValue(false) { #expect(ViewerMode.allows(method: "POST")) }
+    }
+
+    @Test func serverClientRefusesWrites() async {
+        await ViewerMode.$override.withValue(true) {
+            await #expect { try await ServerClient.shared.answerInboxPrompt(promptID: "p", answer: "a") } throws: {
+                if case ServerError.viewerOnly = $0 { true } else { false }
+            }
+        }
+    }
+
+    @Test func statusSaysViewOnlyInsteadOfAskingToTurnDataOn() {
+        let off = SyncChannelSnapshot(status: .disabled, lastAcceptedAt: nil, pendingSince: nil, retryAt: nil,
+                                      acceptedCount: 0, failure: nil)
+        func summary(_ status: SyncStatus, viewer: Bool) -> SyncStatusSummary {
+            SyncStatusSummary(state: SyncUIState(status: status, metrics: off, workouts: off,
+                                                 primaryAction: .sync, canSync: true), viewerOnly: viewer)
+        }
+        #expect(summary(.disabled, viewer: true).headline != summary(.disabled, viewer: false).headline)
+        #expect(summary(.disabled, viewer: true).whatToDo != summary(.disabled, viewer: false).whatToDo)
+        // Without a server the person still has to connect one.
+        #expect(summary(.notConfigured, viewer: true) == summary(.notConfigured, viewer: false))
+    }
+}

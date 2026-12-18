@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage("health-sync.config-revision") private var configRevision = 0
     @AppStorage("notifyOnSync") private var notifyOnSync = false
     @AppStorage(PushNotificationConstants.enabledDefaultsKey) private var morningPushEnabled = false
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
 
     @State private var path: [SettingsRoute] = SettingsFixtures.initialRoute.map { [$0] } ?? []
     @State private var apiKey = KeychainStore.apiKey ?? ""
@@ -42,10 +43,14 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
                     if !isServerConfigured { connectCallout }
-                    if engine.showsHistoryPrompt { historyPromptCard }
-                    uploadCard
-                    notificationsCard
-                    dataCard
+                    if viewerMode {
+                        viewerCard
+                    } else {
+                        if engine.showsHistoryPrompt { historyPromptCard }
+                        uploadCard
+                        notificationsCard
+                        dataCard
+                    }
                     accountCard
                     informationSection
                     versionFooter
@@ -289,6 +294,20 @@ struct SettingsView: View {
         guard requestURL == serverURL, requestKey == apiKey,
               expectedProbeID == nil || expectedProbeID == connectionProbeID else { return }
         account = loaded
+    }
+
+    // MARK: - View only
+
+    /// Replaces the upload, notification and data cards: none of them applies
+    /// to a device that only shows the dashboard.
+    private var viewerCard: some View {
+        NavigationLink(value: SettingsRoute.account) {
+            SettingsLinkRow(systemImage: "eye", title: "View only",
+                            subtitle: "This device shows the dashboard. It does not read Apple Health or send data.")
+        }
+        .buttonStyle(.plain)
+        .dsCard()
+        .accessibilityIdentifier("settings-viewer-mode")
     }
 
     // MARK: - Upload
