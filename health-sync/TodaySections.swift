@@ -33,35 +33,25 @@ struct TodayPageHeader: View {
     }
 
     private func titleRow(_ actions: some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                title.fixedSize()
-                Spacer(minLength: 0)
-                actions
-            }
-            dateLine
+        // Centered on the title and date together, not on the title alone.
+        HStack(alignment: .center, spacing: 12) {
+            titleBlock.fixedSize()
+            Spacer(minLength: 0)
+            actions
         }
     }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            title
-            dateLine
+            Text("Today")
+                .font(.dsTitle.weight(.semibold))
+                .foregroundStyle(Color.dsHorizonText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(verbatim: formattedDate)
+                .font(.dsBodySm)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
         }
-    }
-
-    private var title: some View {
-        Text("Today")
-            .font(.dsTitle.weight(.semibold))
-            .foregroundStyle(Color.dsHorizonText)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-    }
-
-    private var dateLine: some View {
-        Text(verbatim: formattedDate)
-            .font(.dsBodySm)
-            .foregroundStyle(Color.dsHorizonTextSecondary)
     }
 
     private func actions(compact: Bool = false) -> some View {
