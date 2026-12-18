@@ -59,7 +59,7 @@ struct SettingsView: View {
                 .padding(.bottom, .dsTabBarClearance)
             }
             .scrollDismissesKeyboard(.immediately)
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .background(Color.dsHorizonBackground)
             .navigationTitle("Settings")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -866,7 +866,7 @@ struct NotificationPreferencesView: View {
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Color.dsHorizonBackground)
         .navigationTitle("Notification preferences")
         .navigationBarTitleDisplayMode(.inline)

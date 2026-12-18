@@ -247,7 +247,7 @@ struct InboxView: View {
                 await reloadAll()
             }
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -506,7 +506,7 @@ struct InboxDetailView: View {
                 .padding(.vertical, .dsSpacing)
             }
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(detail?.title ?? String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: itemID) {

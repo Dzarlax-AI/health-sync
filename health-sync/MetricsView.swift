@@ -79,7 +79,7 @@ struct MetricsView: View {
                     }
                 }
             }
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationTitle("Metrics")
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))

@@ -23,7 +23,7 @@ struct HealthPrivacyView: View {
             .padding(.bottom, .dsTabBarClearance)
         }
         .background(Color.dsHorizonBackground)
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Privacy policy")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("privacy-policy-scroll")

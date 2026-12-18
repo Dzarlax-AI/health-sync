@@ -159,7 +159,7 @@ struct MetricDetailView: View {
             .padding(.dsSpacing)
             .padding(.bottom, .dsTabBarClearance)
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Color.dsHorizonBackground)
         .navigationTitle(Text(verbatim: resolvedName))
         .navigationBarTitleDisplayMode(.inline)
