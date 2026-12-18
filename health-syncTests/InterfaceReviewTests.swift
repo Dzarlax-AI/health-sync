@@ -74,4 +74,19 @@ struct InterfaceReviewTests {
         #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable, withData: 29)) == "coverage")
         #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable, days: nil)) == "coverage")
     }
+
+    @Test func steadyPeriodHasOneHeadline() throws {
+        func ids(_ secondStatus: String) throws -> [String] {
+            let json = """
+            {"catalog":10,"enabled":true,"lang":"en","date":"2026-01-01","key":"trends","blocks":[
+             {"id":"trends.headline","type":"callout","callout":{"title":"No changes","body":"Close to before"}},
+             {"id":"trends.compare","type":"comparison","title":"Compared","comparison":{"period_text":"P","rows":[
+              {"id":"a","label":"A","status":"stable","status_text":"Same","value_text":"1"},
+              {"id":"b","label":"B","status":"\(secondStatus)","status_text":"\(secondStatus == "stable" ? "Same" : "Worse")","value_text":"2"}]}}]}
+            """
+            return ScreenBlockPresentation.renderedIDs(try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8)))
+        }
+        #expect(try ids("stable") == ["trends.compare"])
+        #expect(try ids("worse") == ["trends.headline", "trends.compare"])
+    }
 }

@@ -9,9 +9,24 @@ enum ScreenBlockPresentation {
     static func renderedBlocks(_ response: ScreenResponse) -> [ScreenBlock] {
         var out: [ScreenBlock] = []
         if let hero = response.hero, hero.isRenderable { out.append(hero) }
-        let promoted = energyVerdict(response)?.common.id
+        let promoted = energyVerdict(response)?.common.id ?? steadyHeadline(response)?.common.id
         out.append(contentsOf: response.renderableBlocks.filter { $0.id != promoted })
         return out
+    }
+
+    /// "No noticeable changes" above a list where nothing changed says the same
+    /// twice: the list takes it as its own title.
+    static func steadyHeadline(_ response: ScreenResponse) -> ScreenCalloutBlock? {
+        guard case .callout(let headline) = response.renderableBlocks.first(where: { $0.id == "trends.headline" }),
+              headline.navigation == nil, headline.action == nil, headline.common.navigation == nil,
+              headline.common.action == nil, headline.lines.isEmpty, headline.badge == nil, headline.note == nil,
+              headline.common.state == .ready, headline.common.asOf == nil,
+              response.renderableBlocks.contains(where: {
+                  guard case .comparison(let block) = $0 else { return false }
+                  let groups = comparisonGroups(block.rows)
+                  return groups.cards.isEmpty && !groups.steady.isEmpty
+              }) else { return nil }
+        return headline
     }
 
     /// Only a plain verdict can move into the hero. Rich or linked callouts

@@ -556,28 +556,28 @@ struct ScreenComparisonView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
-            ScreenBlockHeader(common: block.common, response: response)
-            Text(verbatim: block.periodText)
-                .font(.dsCaption)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let note = block.note {
-                Text(verbatim: note)
-                    .font(.dsCaption)
-                    .foregroundStyle(Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
+            let headline = groups.cards.isEmpty ? ScreenBlockPresentation.steadyHeadline(response) : nil
+            if headline == nil {
+                ScreenBlockHeader(common: block.common, response: response)
             }
             VStack(spacing: .dsSpacingSm) {
-                let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
                 ForEach(groups.cards, id: \.id) { row in
                     ScreenTap(navigation: row.navigation) {
                         ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize)
                     }
                 }
                 if let first = groups.steady.first {
-                    ScreenComparisonSteadyGroup(title: first.statusText, rows: groups.steady)
+                    ScreenComparisonSteadyGroup(title: headline?.title ?? first.statusText,
+                                                subtitle: headline == nil ? nil : block.common.title,
+                                                isHeadline: headline != nil, rows: groups.steady)
                 }
             }
+            // Which days are compared is a footnote, not a second heading.
+            Text(verbatim: [block.periodText, block.note].compactMap { $0 }.joined(separator: " · "))
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("screen-comparison")
@@ -587,15 +587,27 @@ struct ScreenComparisonView: View {
 /// Metrics that did not noticeably change: one line each instead of a card.
 struct ScreenComparisonSteadyGroup: View {
     let title: String
+    var subtitle: String?
+    /// The title is the conclusion of the whole period, not a group label.
+    var isHeadline = false
     let rows: [ScreenComparisonRow]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: title)
-                .font(.dsCaption.weight(.semibold))
-                .foregroundStyle(Color.dsHorizonTextSecondary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(isHeadline ? .system(.title3, design: .rounded).weight(.semibold) : .dsCaption.weight(.semibold))
+                    .foregroundStyle(isHeadline ? Color.dsHorizonText : Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, isHeadline ? 8 : 4)
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { Divider() }
                 ScreenTap(navigation: row.navigation) { line(row) }
