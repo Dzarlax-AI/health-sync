@@ -81,7 +81,7 @@ struct MetricsView: View {
             }
             .scrollEdgeEffectStyle(.hard, for: .top)
             .navigationTitle("Metrics")
-            .navigationBarTitleDisplayMode(.large)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
             .refreshable { await load() }
             .task { await load() }

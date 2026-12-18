@@ -62,7 +62,7 @@ struct SettingsView: View {
             .scrollEdgeEffectStyle(.hard, for: .top)
             .background(Color.dsHorizonBackground)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .account:
