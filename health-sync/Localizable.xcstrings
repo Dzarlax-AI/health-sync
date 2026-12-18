@@ -9340,24 +9340,24 @@
         }
       }
     },
-    "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting.": {
+    "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates, source labels, and the app and device model behind each source. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting."
+            "value": "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates, source labels, and the app and device model behind each source. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выбранные данные здоровья и тренировок отправляются на указанный вами сервер с использованием его API-ключа. Передаются в том числе даты измерений и названия источников. С этого же сервера приложение получает записи, оценки и пояснения для дашборда. Перед подключением выберите сервер и оператора, которым доверяете."
+            "value": "Выбранные данные здоровья и тренировок отправляются на указанный вами сервер с использованием его API-ключа. Передаются в том числе даты измерений, названия источников, а также программа и модель устройства каждого источника. С этого же сервера приложение получает записи, оценки и пояснения для дашборда. Перед подключением выберите сервер и оператора, которым доверяете."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Izabrani podaci o zdravlju i treninzima šalju se na server koji podesite, uz njegov API ključ. Prenose se i datumi merenja i nazivi izvora. Aplikacija sa tog servera preuzima zapise, ocene i objašnjenja za pregled podataka. Pre povezivanja izaberite server i operatera kojima verujete."
+            "value": "Izabrani podaci o zdravlju i treninzima šalju se na server koji podesite, uz njegov API ključ. Prenose se i datumi merenja, nazivi izvora, kao i aplikacija i model uređaja za svaki izvor. Aplikacija sa tog servera preuzima zapise, ocene i objašnjenja za pregled podataka. Pre povezivanja izaberite server i operatera kojima verujete."
           }
         }
       }

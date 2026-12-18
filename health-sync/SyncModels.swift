@@ -81,6 +81,7 @@ nonisolated struct StateOfMindReading: Sendable, Equatable {
     let valence: Double
     let date: Date
     let source: String
+    var device: MetricSource? = nil
 }
 
 nonisolated extension StateOfMindDef {
@@ -91,7 +92,8 @@ nonisolated extension StateOfMindDef {
             let samples = readings.filter { $0.kind == def.kind }.map {
                 MetricSample.qty(date: formatDate($0.date), value: $0.valence, source: $0.source)
             }
-            return samples.isEmpty ? nil : MetricData(name: def.name, units: def.unit, data: samples)
+            return samples.isEmpty ? nil : MetricData(name: def.name, units: def.unit, data: samples,
+                                                          sources: Set(readings.compactMap(\.device)))
         }
     }
 }
