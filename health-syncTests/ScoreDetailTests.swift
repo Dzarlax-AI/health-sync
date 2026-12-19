@@ -133,13 +133,13 @@ import Testing
     }
 
     @Test func energyPanelsKeepThePreliminaryStateOfTheirTiles() throws {
-        func screen(group: String, item: String) throws -> ScreenResponse {
+        func screen(group: String, item: String, secondIcon: String = "waveform") throws -> ScreenResponse {
             let json = """
             {"catalog":9,"enabled":true,"lang":"en","key":"energy","date":"2026-01-01",
              "hero":{"id":"energy.hero","type":"ring","as_of":"2026-01-01","ring":{"value_text":"60","caption":"Energy"}},
              "blocks":[{"id":"energy.load","type":"value_cards","as_of":"2026-01-01","state":"\(group)","value_cards":{"items":[
                {"title":"Load","value_text":"40","icon":"activity","state":"\(item)"},
-               {"title":"Stress","value_text":"20","icon":"waveform"}]}}],
+               {"title":"Stress","value_text":"20","icon":"\(secondIcon)"}]}}],
              "panels":[
                {"key":"strain","title":"Load","date":"2026-01-01","lang":"en","value":{"text":"40"},"blocks":[{"type":"summary","text":"L"}]},
                {"key":"stress","title":"Stress","date":"2026-01-01","lang":"en","value":{"text":"20"},"blocks":[{"type":"summary","text":"S"}]}]}
@@ -152,6 +152,9 @@ import Testing
         let item = try screen(group: "ready", item: "preliminary")
         #expect(item.panelState("strain") == .preliminary && item.panelState("stress") == .ready)
         #expect(try screen(group: "preliminary", item: "ready").panelState("stress") == .preliminary)
+        // Two tiles of one kind stay as they are.
+        let repeated = try screen(group: "ready", item: "ready", secondIcon: "activity")
+        #expect(repeated.renderableBlocks.first.map(repeated.panelReplaces) == false)
     }
 
     @Test func workoutSelectionAndMissingFocus() throws {

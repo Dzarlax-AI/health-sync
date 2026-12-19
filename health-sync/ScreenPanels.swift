@@ -69,7 +69,9 @@ import SwiftUI
         if block.id == sleepDurationRing?.common.id || block.id == sectionReading?.common.id { return true }
         guard key == "energy", block.id == "energy.load", case .valueCards(let group) = block,
               group.common.navigation == nil, group.common.action == nil, !panels.isEmpty,
-              !group.items.isEmpty else { return false }
+              !group.items.isEmpty,
+              // One panel cannot stand for two tiles of the same kind.
+              Set(group.items.map(\.icon)).count == group.items.count else { return false }
         // The paired v9 panels replace the two legacy index tiles only when
         // both are available. Preserve linked or richer versions of those tiles.
         return group.items.allSatisfy { item in

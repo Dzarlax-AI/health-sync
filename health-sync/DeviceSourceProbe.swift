@@ -100,6 +100,8 @@ extension HealthKitManager {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: now)
         var out: [DeviceSourceProbe.Record] = []
         for (metric, type) in types {
+            // View only may be turned on while the report is running.
+            guard !ViewerMode.isOn else { throw CancellationError() }
             let records: [DeviceSourceProbe.Record] = try await runQuery { completion in
                 HKSampleQuery(sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit,
                               sortDescriptors: nil) { _, raw, error in
