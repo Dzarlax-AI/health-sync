@@ -42,15 +42,19 @@ final class EnergyDataController {
         }
     }
 
-    func refresh() async {
+    /// `quiet` keeps the shown values of the same day and account until new ones
+    /// arrive, also when the request fails.
+    func refresh(quiet: Bool = false) async {
         let id = UUID()
         generation = id
-        // Do not display a prior day's reserve as the current reserve.
-        briefing = nil
-        history = nil
-        briefingFailed = false
-        historyFailed = false
         let identity = try? context()
+        if !quiet || identity == nil || identity != lastAttemptContext {
+            // Do not display a prior day's reserve as the current reserve.
+            briefing = nil
+            history = nil
+            briefingFailed = false
+            historyFailed = false
+        }
         lastAttemptContext = identity
         async let a: Void = refreshBriefing(id: id, identity: identity)
         async let b: Void = refreshHistory(id: id, identity: identity)
@@ -66,9 +70,10 @@ final class EnergyDataController {
             let value = try await loadBriefing()
             guard isCurrent(id, identity) else { return }
             briefing = value
+            briefingFailed = false
         } catch {
             guard isCurrent(id, identity) else { return }
-            briefingFailed = true
+            briefingFailed = briefing == nil
         }
     }
 
@@ -77,9 +82,10 @@ final class EnergyDataController {
             let value = try await loadHistory()
             guard isCurrent(id, identity) else { return }
             history = value
+            historyFailed = false
         } catch {
             guard isCurrent(id, identity) else { return }
-            historyFailed = true
+            historyFailed = history == nil
         }
     }
 }
@@ -124,8 +130,8 @@ struct EnergyView: View {
             await ServerClient.shared.refreshServerLang()
             guard !Task.isCancelled else { return }
             await data.run(loadImmediately: loadImmediately)
-        } refresh: {
-            async let values: Void = refreshData()
+        } refresh: { quiet in
+            async let values: Void = refreshData(quiet: quiet)
             async let opinions: Void = insights.refresh()
             _ = await (values, opinions)
         })
@@ -206,10 +212,10 @@ struct EnergyView: View {
         Text("Current energy is unavailable").foregroundStyle(Color.dsHorizonTextSecondary)
     }
 
-    private func refreshData() async {
+    private func refreshData(quiet: Bool) async {
         await ServerClient.shared.refreshServerLang()
         guard !Task.isCancelled else { return }
-        await data.refresh()
+        await data.refresh(quiet: quiet)
     }
 
     private var historySection: some View {

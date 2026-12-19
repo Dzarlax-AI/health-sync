@@ -356,6 +356,13 @@ final class ServerClient {
         return try await get(TodayInsightsResponse.self, path: "/api/today-insights", query: query)
     }
 
+    /// Whether the last upload is counted, from the same response Today polls.
+    func syncCalculation() async -> SyncCalculation {
+        if PostSyncFixture.enabled { return PostSyncFixture.status }
+        guard let response = try? await todayInsights() else { return .unknown }
+        return SyncCalculation(response.generation)
+    }
+
     func readinessHistory(days: Int = 30) async throws -> [ReadinessPoint] {
         try await readinessHistoryResponse(days: days).points
     }
@@ -541,6 +548,7 @@ final class ServerClient {
     /// The fingerprint of the configured account, or nil when unconfigured.
     func accountFingerprint() -> String? {
         if Self.trendsScreenFixture != nil { return "fixture-trends-account" }
+        if PostSyncFixture.enabled { return "fixture-post-sync-account" }
         return try? config().fingerprint
     }
 
@@ -621,6 +629,10 @@ final class ServerClient {
     func screenPayload(key: String, params: [String: String]) async throws -> ScreenPayload {
         if key == "trends", let fixture = Self.trendsScreenFixture {
             let data = Data(fixture.utf8)
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: screenAccountKey() ?? "fixture", requestParams: params)
+        }
+        if let data = PostSyncFixture.screen(key: key, params: params) {
             return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
                                  account: screenAccountKey() ?? "fixture", requestParams: params)
         }

@@ -16,6 +16,8 @@ struct HealthSyncApp: App {
         return nil
     }
 
+    init() { PostSyncFixture.start() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

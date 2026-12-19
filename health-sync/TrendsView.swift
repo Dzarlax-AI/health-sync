@@ -48,7 +48,7 @@ struct TrendsView: View {
                     .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
                                                     hasData: !history.isEmpty || sections != nil) { loadImmediately in
                         if loadImmediately { await load() }
-                    } refresh: { await load() })
+                    } refresh: { quiet in await load(quiet: quiet) })
                     .clipped()
                     .accessibilityIdentifier("trends-scroll")
                 }
@@ -328,11 +328,15 @@ struct TrendsView: View {
         }
     }
 
-    private func load() async {
+    /// `quiet` leaves the shown history in place, also when the request fails.
+    private func load(quiet: Bool = false) async {
+        let quiet = quiet && !isLoading && !history.isEmpty && loadError == nil
         let requestGeneration = UUID()
         loadGeneration = requestGeneration
-        isLoading = true
-        loadError = nil
+        if !quiet {
+            isLoading = true
+            loadError = nil
+        }
         // Readiness history is the primary data — its failure shows
         // the empty-state in the readiness card. The sections catalogue
         // is best-effort: a server too old to know `/api/sections`
@@ -345,11 +349,11 @@ struct TrendsView: View {
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
             self.history = history.points
             change = history.change
-            currentBriefing = briefing
+            if briefing != nil || !quiet { currentBriefing = briefing }
         } catch {
             // A superseded or cancelled load is not a failure.
             // Fall through so `isLoading` is still reset for this generation.
-            if requestGeneration == loadGeneration, !Task.isCancelled,
+            if !quiet, requestGeneration == loadGeneration, !Task.isCancelled,
                let mapped = DashboardError.make(error) {
                 loadError = mapped
             }

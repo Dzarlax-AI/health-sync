@@ -864,6 +864,12 @@ final class SyncEngine {
         record(result, config); return result
     }
 
+    /// UI tests only: a sync as the screens see it, without HealthKit or a request.
+    func acceptFixtureSync(at date: Date) {
+        guard PostSyncFixture.enabled else { return }
+        lastSync = date
+    }
+
     private func count(_ result: ChannelResult) -> Int { if case .accepted(let n) = result { return n }; return 0 }
 
     private func record(_ result: SyncOutcome, _ config: SyncConfiguration) {

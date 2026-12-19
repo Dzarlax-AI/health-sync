@@ -108,13 +108,14 @@ struct NativeScreenLifecycle: ViewModifier {
     let insights: TodayInsightsController?
     let hasData: Bool
     let run: @MainActor (_ loadImmediately: Bool) async -> Void
-    let refresh: @MainActor () async -> Void
+    /// `quiet`: keep what is shown until new data arrives (a refresh nobody asked for).
+    let refresh: @MainActor (_ quiet: Bool) async -> Void
 
     @State private var gate = LegacyLoadGate.waiting
     init(model: ServerScreenContainerModel, showsServerScreen: Bool, active: Bool = true,
          insights: TodayInsightsController? = nil, hasData: Bool,
          run: @escaping @MainActor (Bool) async -> Void,
-         refresh: @escaping @MainActor () async -> Void) {
+         refresh: @escaping @MainActor (_ quiet: Bool) async -> Void) {
         self.model = model
         self.showsServerScreen = showsServerScreen
         self.active = active
@@ -145,7 +146,17 @@ struct NativeScreenLifecycle: ViewModifier {
             .refreshable {
                 let previous = next
                 await model.refresh()
-                if next.shouldRefresh(from: previous), !Task.isCancelled { await refresh() }
+                if next.shouldRefresh(from: previous), !Task.isCancelled { await refresh(false) }
+            }
+            .refreshAfterSync {
+                let previous = next
+                await model.refresh()
+                guard !Task.isCancelled else { return }
+                if next.shouldRefresh(from: previous) {
+                    await refresh(true)
+                } else if !next.isNative {
+                    await insights?.refresh()
+                }
             }
     }
 }

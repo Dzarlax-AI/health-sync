@@ -258,6 +258,11 @@ struct SleepView: View {
                 async let insights: Void = todayInsights.refresh()
                 _ = await (content, insights)
             }
+            .refreshAfterSync {
+                async let content: Void = screen.refresh(builtIn: builtInLoads, load: load)
+                async let insights: Void = todayInsights.refresh()
+                _ = await (content, insights)
+            }
             .task { await MetricNameStore.shared.ensureLoaded() }
             .task {
                 screen.start()
