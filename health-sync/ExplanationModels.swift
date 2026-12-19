@@ -6,7 +6,7 @@ import Foundation
 // them. Decoding is deliberately lenient: every field is optional, `null` is
 // treated as missing, unknown block types and tones never fail the decode.
 
-enum ExplanationTone: Sendable, Equatable {
+nonisolated enum ExplanationTone: Sendable, Equatable {
     case positive, negative, neutral, warning, info
 
     /// Unknown or missing tones fall back to neutral.
@@ -21,7 +21,7 @@ enum ExplanationTone: Sendable, Equatable {
     }
 }
 
-struct ExplanationValue: Decodable, Sendable, Equatable {
+nonisolated struct ExplanationValue: Decodable, Sendable, Equatable {
     let text: String
     let band: String?
 
@@ -42,7 +42,7 @@ struct ExplanationValue: Decodable, Sendable, Equatable {
     }
 }
 
-struct ExplanationTerm: Decodable, Sendable, Equatable, Identifiable {
+nonisolated struct ExplanationTerm: Decodable, Sendable, Equatable, Identifiable {
     let label: String
     let text: String
     let tone: ExplanationTone
@@ -78,7 +78,7 @@ enum ExplanationKey {
     }
 }
 
-struct ExplanationItem: Decodable, Sendable, Equatable {
+nonisolated struct ExplanationItem: Decodable, Sendable, Equatable {
     let label: String?
     let text: String
     /// Only sizes a bar; never displayed.
@@ -118,7 +118,7 @@ struct ExplanationItem: Decodable, Sendable, Equatable {
     }
 }
 
-struct ExplanationBlock: Decodable, Sendable, Equatable {
+nonisolated struct ExplanationBlock: Decodable, Sendable, Equatable {
     enum Kind: Sendable, Equatable {
         case summary, equation, contributions, changes, facts, notes, text
         case unknown(String)
@@ -142,6 +142,7 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
         }
     }
 
+    let id, tabLabel, subtitle: String?
     let kind: Kind
     let title: String?
     let tone: ExplanationTone
@@ -158,11 +159,15 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
     /// Technical blocks (equation, z-scores) sit behind "More details".
     var isTechnical: Bool { (level ?? 2) >= 3 }
 
-    enum CodingKeys: String, CodingKey { case type, title, tone, scale, terms, items, text, action, level }
+    enum CodingKeys: String, CodingKey { case type, title, tone, scale, terms, items, text, action, level, id, subtitle, tabLabel = "tab_label" }
 
     init(kind: Kind, title: String? = nil, tone: ExplanationTone = .neutral, scale: Double? = nil,
          terms: [ExplanationTerm] = [], items: [ExplanationItem] = [], text: String? = nil,
-         action: String? = nil, level: Int? = nil) {
+         action: String? = nil, level: Int? = nil,
+         id: String? = nil, tabLabel: String? = nil, subtitle: String? = nil) {
+        self.id = id
+        self.tabLabel = tabLabel
+        self.subtitle = subtitle
         self.kind = kind
         self.title = title
         self.tone = tone
@@ -188,11 +193,14 @@ struct ExplanationBlock: Decodable, Sendable, Equatable {
                   items: (try? c.decodeIfPresent([ExplanationItem].self, forKey: .items)) ?? [],
                   text: try? c.decodeIfPresent(String.self, forKey: .text),
                   action: try? c.decodeIfPresent(String.self, forKey: .action),
-                  level: try? c.decodeIfPresent(Int.self, forKey: .level))
+                  level: try? c.decodeIfPresent(Int.self, forKey: .level),
+                  id: try? c.decode(String.self, forKey: .id),
+                  tabLabel: try? c.decode(String.self, forKey: .tabLabel),
+                  subtitle: try? c.decode(String.self, forKey: .subtitle))
     }
 }
 
-struct ExplanationResponse: Decodable, Sendable, Equatable {
+nonisolated struct ExplanationResponse: Decodable, Sendable, Equatable {
     let key: String?
     let date: String?
     let ruleVersion: String?

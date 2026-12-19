@@ -11,7 +11,9 @@ final class ScreenFixturesUITests: XCTestCase {
         let open = app.buttons["today-open-inbox"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
-        XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars.staticTexts["Inbox"].waitForExistence(timeout: 5))
+        // With unread items the feed opens on them; the rest is under All.
+        app.segmentedControls.buttons["All"].tap()
         let report = app.staticTexts["Fixture morning report"].firstMatch
         XCTAssertTrue(report.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Fixture sleep update"].firstMatch.exists)

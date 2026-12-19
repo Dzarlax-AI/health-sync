@@ -193,10 +193,22 @@ final class SyncEngine {
 
     func startForegroundTimer() {
         stopForegroundTimer()
-        guard !SyncRuntime.isTestMode, let config = try? configuration.snapshot() else { return }
+        guard !SyncRuntime.isTestMode, let config = try? configuration.snapshot(), !config.viewerOnly else { return }
         timer = Timer.scheduledTimer(withTimeInterval: config.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in _ = await self?.syncNow(reason: .foregroundTimer) }
         }
+    }
+
+    /// Stops uploads in flight when view only is turned on. The saved cursors
+    /// stay, so turning it off later continues where the last upload ended.
+    func viewerModeChanged() {
+        if configuration.viewerOnly {
+            pauseHistoryUpload()
+            cancelHistoryExport()
+            cancelCurrentSync()
+        }
+        refreshConfiguration()
+        startForegroundTimer()
     }
 
     func stopForegroundTimer() { timer?.invalidate(); timer = nil }
@@ -234,6 +246,7 @@ final class SyncEngine {
             guard !Task.isCancelled else { return .cancelled }
         }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
+        if config.viewerOnly { return .disabled }
         if (reason == .backgroundTask || reason == .observer || reason == .dailyResync) && !config.backgroundEnabled {
             return .disabled
         }
@@ -317,6 +330,7 @@ final class SyncEngine {
     func syncFullDays(in interval: DateInterval, reason: SyncReason, owner: UUID? = nil) async -> SyncOutcome {
         guard !Task.isCancelled else { return .cancelled }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
+        if config.viewerOnly { return .disabled }
         do {
             var loaded = try loadState(config)
             // A daily or unlock resync covers a fixed window. Extend it back to
@@ -850,6 +864,12 @@ final class SyncEngine {
         record(result, config); return result
     }
 
+    /// UI tests only: a sync as the screens see it, without HealthKit or a request.
+    func acceptFixtureSync(at date: Date) {
+        guard PostSyncFixture.enabled else { return }
+        lastSync = date
+    }
+
     private func count(_ result: ChannelResult) -> Int { if case .accepted(let n) = result { return n }; return 0 }
 
     private func record(_ result: SyncOutcome, _ config: SyncConfiguration) {
@@ -887,7 +907,8 @@ final class SyncEngine {
         // persist it immediately so A → B → A cannot revive A's pending work.
         try stateStore.save(loaded)
         let now = clock()
-        let oldGroups = loaded.enabledMetricGroups ?? []
+        // View only pauses every group without changing which ones are chosen.
+        let oldGroups = config.viewerOnly ? config.metricGroups : loaded.enabledMetricGroups ?? []
         let disabledGroups = oldGroups.subtracting(config.metricGroups)
         if !disabledGroups.isEmpty {
             // A shared metrics cursor keeps moving while another group is
@@ -931,7 +952,7 @@ final class SyncEngine {
             }
             loaded.deferredMetricGroupSince = deferred.isEmpty ? nil : deferred
         }
-        if (loaded.workoutsEnabled == false && config.workoutsEnabled) ||
+        if !config.viewerOnly, (loaded.workoutsEnabled == false && config.workoutsEnabled) ||
             (loaded.workoutHRTimeline == false && config.workoutHRTimeline) {
             loaded.workouts.pendingSince = earlier(loaded.workouts.pendingSince, now.addingTimeInterval(-7 * 86400))
         }
@@ -939,9 +960,11 @@ final class SyncEngine {
             // Types synced by the previous release must not be fetched again.
             loaded.backfilledTypes = HealthKitBackfill.preexistingKeys
         }
-        loaded.enabledMetricGroups = config.metricGroups
-        loaded.workoutsEnabled = config.workoutsEnabled
-        loaded.workoutHRTimeline = config.workoutHRTimeline
+        if !config.viewerOnly {
+            loaded.enabledMetricGroups = config.metricGroups
+            loaded.workoutsEnabled = config.workoutsEnabled
+            loaded.workoutHRTimeline = config.workoutHRTimeline
+        }
         try stateStore.save(loaded)
         if !defaults.bool(forKey: migrationKey), let old = defaults.object(forKey: legacyDateKey) as? Date {
             loaded.metrics.acceptedAt = old; loaded.metrics.scannedThrough = old
@@ -1174,7 +1197,8 @@ extension SyncEngine {
     func startHistoryUpload(depth: HistoryDepth) async {
         if productionComposition && SyncRuntime.isTestMode { return }
         // Reserve ownership synchronously, before the first suspension.
-        guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot() else { return }
+        guard historyTask == nil, !isStartingHistory, let config = try? configuration.snapshot(),
+              !config.viewerOnly else { return }
         isStartingHistory = true
         let token = UUID()
         pendingHistoryStart = token
@@ -1183,6 +1207,12 @@ extension SyncEngine {
             // Read access first, as regular sync does: without it HealthKit
             // returns no samples instead of an error.
             try await health.requestAuthorization()
+            // Discovery reads samples: not after a stop or a switch to view only.
+            guard pendingHistoryStart == token, isCurrent(config) else {
+                isStartingHistory = false
+                pendingHistoryStart = nil
+                return
+            }
             job = try await makeHistoryJob(depth: depth, config: config)
         } catch {
             // A failed discovery must not start a shorter run silently.
@@ -1214,7 +1244,7 @@ extension SyncEngine {
         defer { if owningStart { isStartingHistory = false } }
         if productionComposition && SyncRuntime.isTestMode { return }
         guard owningStart || !isStartingHistory else { return }
-        guard historyTask == nil, let config = try? configuration.snapshot(),
+        guard historyTask == nil, let config = try? configuration.snapshot(), !config.viewerOnly,
               historyState(config)?.historyJob.map({ !$0.isFinished }) == true else { return }
         if !owningStart {
             // Chunk reads need read access too (a resume after a relaunch).
@@ -1274,7 +1304,7 @@ extension SyncEngine {
     func exportHistoryRequests(depth: HistoryDepth, to directory: URL) async throws -> [URL] {
         guard exportProgress?.isRunning != true else { throw HistoryExportStop.user }
         guard let exporter = transport as? SyncRequestExporting,
-              let config = try? configuration.snapshot() else { throw SyncTransportError.configuration }
+              let config = try? configuration.snapshot(), !config.viewerOnly else { throw SyncTransportError.configuration }
         exportStop = nil
         exportProgress = HistoryExportProgress(phase: .requestingAccess)
         screenAwake.begin()
@@ -1392,7 +1422,9 @@ extension SyncEngine {
     /// (not from inside the sheet), so the system prompt has a presenter.
     func prepareHealthAccessIfNeeded() async {
         if productionComposition && SyncRuntime.isTestMode { return }
-        guard await health.authorizationRequestNeeded() else { return }
+        guard !configuration.viewerOnly else { return }
+        // View only may be turned on while the status is being read.
+        guard await health.authorizationRequestNeeded(), !configuration.viewerOnly else { return }
         try? await health.requestAuthorization()
     }
 

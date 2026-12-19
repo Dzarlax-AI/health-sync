@@ -10,6 +10,7 @@ struct ReportSettingsView: View {
     /// Called after a successful save so the Account card shows new values.
     var onSaved: () -> Void = {}
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var model: ReportSettingsModel?
 
     var body: some View {
@@ -18,6 +19,10 @@ struct ReportSettingsView: View {
                 if !isServerConfigured {
                     notice("Add the server URL and API key in Account & server to change these settings.",
                            id: "report-not-configured")
+                }
+                if viewerMode {
+                    notice("View only is on. These settings can be changed on another device or on the web.",
+                           id: "report-viewer-mode")
                 }
                 if let model {
                     content(model)
@@ -58,7 +63,7 @@ struct ReportSettingsView: View {
             .dsCard()
         case .idle, .loaded:
             form(model)
-                .disabled(!isServerConfigured || model.phase != .loaded)
+                .disabled(!isServerConfigured || viewerMode || model.phase != .loaded)
         }
     }
 
@@ -67,17 +72,10 @@ struct ReportSettingsView: View {
         @Bindable var model = model
         languageCard(model)
         sleepCard(model)
-        scheduleLink
-        Button(model.isSaving ? "Saving…" : "Save changes") {
-            Task {
-                await model.save()
-                if model.saveState == .saved { onSaved() }
-            }
+        if !viewerMode {
+            scheduleLink
+            saveButton(model)
         }
-        .frame(maxWidth: .infinity)
-        .buttonStyle(DSPrimaryButtonStyle())
-        .disabled(!model.hasChanges || model.isSaving || !isServerConfigured)
-        .accessibilityIdentifier("report-save")
         switch model.saveState {
         case .saved:
             Text("Saved")
@@ -94,6 +92,19 @@ struct ReportSettingsView: View {
         case .idle, .saving:
             EmptyView()
         }
+    }
+
+    private func saveButton(_ model: ReportSettingsModel) -> some View {
+        Button(model.isSaving ? "Saving…" : "Save changes") {
+            Task {
+                await model.save()
+                if model.saveState == .saved { onSaved() }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .buttonStyle(DSPrimaryButtonStyle())
+        .disabled(!model.hasChanges || model.isSaving || !isServerConfigured)
+        .accessibilityIdentifier("report-save")
     }
 
     // MARK: Cards

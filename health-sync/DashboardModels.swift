@@ -990,7 +990,7 @@ struct MetricSummary: Decodable, Sendable, Identifiable, Hashable {
     var unitLabel: String? = nil
 
     var unitMetadata: MetricUnitMetadata {
-        MetricUnitMetadata(metric: name, units: units, status: unitStatus)
+        MetricUnitMetadata(metric: name, units: units, status: unitStatus, label: unitLabel)
     }
 
     var title: String { displayName.flatMap { $0.isEmpty ? nil : $0 } ?? name }
@@ -1161,6 +1161,19 @@ struct SectionChart: Decodable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case metric, agg, label, unit, color, type, stacked, virtual
         case colorToken = "color_token"
+    }
+
+    /// The values for `charts`. A chart that only changed its look (label,
+    /// colour) keeps the ones already shown until new ones arrive; values of
+    /// charts that are gone are dropped.
+    static func carry<Value>(_ values: [SectionChart: Value], to charts: [SectionChart]) -> [SectionChart: Value] {
+        var result: [SectionChart: Value] = [:]
+        for chart in charts where chart.metric != nil {
+            result[chart] = values[chart] ?? values.first {
+                $0.key.metric == chart.metric && $0.key.agg == chart.agg && $0.key.unit == chart.unit
+            }?.value
+        }
+        return result
     }
 }
 

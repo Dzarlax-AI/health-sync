@@ -243,6 +243,27 @@ struct SleepScreenControllerTests {
         #expect(builtIn.count == 2)
     }
 
+    /// After a sync a running load may carry old nights: one more follows it.
+    @Test func aFreshRequestLoadsAgainAfterTheRunningLoad() async throws {
+        let loads = SleepBuiltInLoads()
+        let builtIn = Counter()
+        var release: CheckedContinuation<Void, Never>?
+        let first = Task {
+            await loads.run {
+                builtIn.count += 1
+                await withCheckedContinuation { release = $0 }
+            }
+        }
+        while release == nil { await Task.yield() }
+        let fresh = Task { await loads.run(fresh: true) { builtIn.count += 1 } }
+        for _ in 0..<5 { await Task.yield() }
+        #expect(builtIn.count == 1)
+        release?.resume()
+        await first.value
+        await fresh.value
+        #expect(builtIn.count == 2)
+    }
+
     @Test func builtInLoadNeededWhenServerScreenStopsAndDataMissingOrSkipped() {
         #expect(SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: false, needsRefresh: false))
         #expect(SleepScreenController.needsBuiltInLoad(showingServerScreen: false, hasData: true, needsRefresh: true),

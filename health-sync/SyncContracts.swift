@@ -126,11 +126,15 @@ struct SyncConfiguration: Sendable, Equatable {
     let syncOnLaunch: Bool
     let interval: TimeInterval
     let workoutHRTimeline: Bool
+    /// View only: nothing is read from HealthKit and nothing is uploaded.
+    var viewerOnly = false
 }
 
 @MainActor
 protocol SyncConfigurationProviding: AnyObject {
     func snapshot() throws -> SyncConfiguration
+    /// Known even while the account is incomplete or the key is unreadable.
+    var viewerOnly: Bool { get }
 }
 
 protocol HealthDataFetching: Sendable {

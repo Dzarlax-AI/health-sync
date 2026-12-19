@@ -31,7 +31,7 @@ struct SyncStatusView: View {
             .padding(.dsSpacing)
         }
         .background(Color.dsHorizonBackground)
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Sync log")
         .navigationBarTitleDisplayMode(.inline)
         .task { engine.refreshConfiguration() }

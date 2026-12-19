@@ -456,9 +456,7 @@ final class PushRegistrationManager {
         fetchPreferencesCall: FetchPreferencesCall? = nil,
         relayCoordinator: RelayGrantCoordinator? = nil,
         configSnapshot: @escaping ConfigSnapshot = { try UserDefaultsSyncConfiguration.shared.snapshot() },
-        isPushEnabled: @escaping @MainActor () -> Bool = {
-            UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey)
-        },
+        isPushEnabled: @escaping @MainActor () -> Bool = { ViewerMode.pushEnabled },
         resolveAPNsEnv: @escaping () -> String = { APNsEnvironmentResolver.resolve() },
         bundleIDProvider: @escaping () -> String = { Bundle.main.bundleIdentifier ?? "com.dzarlax.health-sync" },
         localeProvider: @escaping () -> String = {
@@ -490,8 +488,9 @@ final class PushRegistrationManager {
     }
 
     static func enablePushNotifications(while isCurrent: @MainActor () -> Bool = { true }) async {
-        guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true,
-              isCurrent()
+        guard !ViewerMode.isOn, (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true,
+              // View only may have been chosen while the system asked.
+              !ViewerMode.isOn, isCurrent()
         else { return }
 
         UserDefaults.standard.set(true, forKey: PushNotificationConstants.enabledDefaultsKey)

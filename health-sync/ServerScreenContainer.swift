@@ -135,7 +135,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
             if let (response, savedAt) = model.renderable {
                 serverScreen(response, savedAt: savedAt)
             } else if model.nativeGate(previous: previousGate) == .waiting {
-                if let fallbackTitle {
+                if let fallbackTitle, !titleInBar {
                     DomainPageHeader(title: fallbackTitle).domainHero(appearance)
                 }
                 DashboardLoadingBlock()
@@ -144,25 +144,32 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                 legacy
             }
         }
+        .toolbar {
+            if titleInBar, let fallbackTitle {
+                DomainBarTitle(title: model.renderable?.0.title ?? fallbackTitle)
+            }
+        }
         .task(id: model.generation) { await model.run() }
         .onChange(of: model.isShowingServerScreen, initial: true) { _, showing in showsServerScreen = showing }
         .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
     }
 
     @Environment(\.focusedWorkoutID) private var focusedWorkoutID
+    /// Set by pushed pages: the title sits beside the back button.
+    @Environment(\.domainTitleInBar) private var titleInBar
 
     @ViewBuilder
     private func serverScreen(_ response: ScreenResponse, savedAt: Date?) -> some View {
-        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.workouts == nil
+        let isEmpty = response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.workouts == nil && response.panels.isEmpty
         let control = response.range.map { range in
             AnyView(ScreenRangeControl(range: range, selected: model.displayedRange(range), appearance: appearance) {
                 model.selectRange(range, value: $0)
             })
         }
         VStack(spacing: .dsSpacingLg) {
-            if let fallbackTitle {
-                DomainPageHeader(title: response.title ?? fallbackTitle,
-                                 date: SleepScreenController.headerDate(response, savedAt: savedAt))
+            let date = SleepScreenController.headerDate(response, savedAt: savedAt)
+            if let fallbackTitle, !titleInBar || date != nil {
+                DomainPageHeader(title: titleInBar ? nil : response.title ?? fallbackTitle, date: date)
                     .domainHero(appearance)
             }
             if let savedAt = model.bannerDate {
@@ -170,7 +177,7 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                     Task { await model.refresh() }
                 }
             }
-            if let feed = response.workouts {
+            if let feed = response.workouts, response.panels.isEmpty || focusedWorkoutID != nil {
                 WorkoutHistoryView(feed: feed, target: focusedWorkoutID)
             }
             if isEmpty {
@@ -196,6 +203,10 @@ extension ServerScreenContainer where Empty == EmptyView {
         self.init(key: key, params: params, model: model, appearance: appearance, fallbackTitle: fallbackTitle,
                   showsServerScreen: showsServerScreen, insight: insight, legacy: legacy, empty: { EmptyView() })
     }
+}
+
+extension EnvironmentValues {
+    @Entry var domainTitleInBar = false
 }
 
 /// The segmented period switch of a screen with `range`.

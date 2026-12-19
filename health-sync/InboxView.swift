@@ -119,6 +119,7 @@ struct InboxView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var page = InboxFeedPage()
     @State private var unreadCount: Int = 0
     @State private var isLoading = false
@@ -128,6 +129,15 @@ struct InboxView: View {
     @State private var loadError: String?
     @State private var unavailable = false
     @State private var pendingController = TodayInboxController(syncBadge: { _ in })
+
+    /// Opens on the unread items when there are any, otherwise on everything.
+    init(unreadCount: Int = 0, onPromptAnswered: (@MainActor () async -> Void)? = nil,
+         onUnreadCountChanged: ((Int) -> Void)? = nil) {
+        self.onPromptAnswered = onPromptAnswered
+        self.onUnreadCountChanged = onUnreadCountChanged
+        _unreadCount = State(initialValue: unreadCount)
+        _page = State(initialValue: InboxFeedPage(filter: .initial(unreadCount: unreadCount)))
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -147,17 +157,17 @@ struct InboxView: View {
                                 Task { await loadFeed() }
                             }
                         )) {
-                            Text("All").tag(InboxFeedPage.Filter.all)
                             if unreadCount > 0 {
                                 Text("Unread (\(unreadCount))").tag(InboxFeedPage.Filter.unread)
                             } else {
                                 Text("Unread").tag(InboxFeedPage.Filter.unread)
                             }
+                            Text("All").tag(InboxFeedPage.Filter.all)
                         }
                         .pickerStyle(.segmented)
                     }
 
-                    if pendingController.activePrompt != nil ||
+                    if !viewerMode, pendingController.activePrompt != nil ||
                         pendingController.submissionState != .idle {
                         TodayPendingCheckinCard(
                             controller: pendingController,
@@ -237,11 +247,12 @@ struct InboxView: View {
                 await reloadAll()
             }
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
-        .navigationTitle("Inbox")
-        .navigationBarTitleDisplayMode(.large)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if unreadCount > 0 {
+            DomainBarTitle(title: String(localized: "Inbox"))
+            if unreadCount > 0, !viewerMode {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Mark all read") {
                         Task { await markAllRead() }
@@ -376,10 +387,12 @@ private struct InboxItemRow: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
 
-            Text(verbatim: InboxKindHelper.localizedTitle(for: item.kind))
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(Color.dsHorizonTextSecondary)
+            if let kind = InboxKindHelper.kindLine(for: item.kind, title: item.title) {
+                Text(verbatim: kind)
+                    .font(.caption.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+            }
 
             if !InboxKindHelper.isPrompt(item.kind), let preview = item.preview, !preview.isEmpty {
                 Text(verbatim: preview)
@@ -421,6 +434,7 @@ struct InboxDetailView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var detail: InboxDetailResponse?
     @State private var isLoading = false
     @State private var loadError: String?
@@ -457,10 +471,12 @@ struct InboxDetailView: View {
                     } else if let detail {
                         VStack(alignment: .leading, spacing: .dsSpacing) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: InboxKindHelper.localizedTitle(for: detail.kind))
-                                    .font(.caption.weight(.semibold))
-                                    .textCase(.uppercase)
-                                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                                if let kind = InboxKindHelper.kindLine(for: detail.kind, title: detail.title) {
+                                    Text(verbatim: kind)
+                                        .font(.caption.weight(.semibold))
+                                        .textCase(.uppercase)
+                                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                                }
                                 HStack(alignment: .firstTextBaseline) {
                                     Text(verbatim: detail.title)
                                         .font(.title3.weight(.semibold))
@@ -490,7 +506,7 @@ struct InboxDetailView: View {
                 .padding(.vertical, .dsSpacing)
             }
         }
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle(detail?.title ?? String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: itemID) {
@@ -524,7 +540,14 @@ struct InboxDetailView: View {
             .font(.subheadline)
             .foregroundStyle(Color.dsHorizonTextSecondary)
 
-        if (detail.status == "prompted" || detail.status == "expired"),
+        if viewerMode, detail.status == "prompted" {
+            Text("View only is on. Answer on the device that sends your data.")
+                .font(.footnote)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .accessibilityIdentifier("inbox-viewer-mode")
+        }
+
+        if !viewerMode, (detail.status == "prompted" || detail.status == "expired"),
            let promptID = detail.promptID,
            let options = detail.options,
            !options.isEmpty {
@@ -560,7 +583,7 @@ struct InboxDetailView: View {
         do {
             let loaded = try await ServerClient.shared.inboxItem(id: itemID)
             detail = loaded
-            if loaded.readAt == nil {
+            if loaded.readAt == nil, !viewerMode {
                 if let res = try? await ServerClient.shared.markInboxItemRead(id: loaded.id) {
                     reportUnreadCount(res.unreadCount)
                 }

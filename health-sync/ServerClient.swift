@@ -8,6 +8,7 @@ enum ServerError: LocalizedError {
     case http(Int, String?)
     case redirected(to: String)
     case configurationChanged
+    case viewerOnly
     case unexpectedContentType(String, sample: String)
     case decode(String, sample: String)
 
@@ -28,6 +29,8 @@ enum ServerError: LocalizedError {
             return String(localized: "Auth required — server redirected to \(to). Check your API key or proxy (e.g. Authentik) configuration.")
         case .configurationChanged:
             return String(localized: "Server configuration changed while the request was in flight")
+        case .viewerOnly:
+            return String(localized: "This device is in view only mode, so it cannot change anything on the server.")
         case .unexpectedContentType(let ct, let sample):
             return String(localized: "Expected JSON, got \(ct). Body starts with: \(sample)")
         case .decode(let m, let sample):
@@ -198,6 +201,7 @@ final class ServerClient {
     }
 
     private func send<Body: Encodable, T: Decodable>(_ type: T.Type, method: String, path: String, body: Body, query: [URLQueryItem] = [], inboxContract: Bool = false, configuration: ClientConfiguration? = nil) async throws -> T {
+        guard ViewerMode.allows(method: method) else { throw ServerError.viewerOnly }
         if SyncRuntime.isTestMode { throw ServerError.missingConfig }
         let requestConfiguration = try Self.resolveRequestConfiguration(captured: configuration, current: config)
         var req = try makeRequest(path: path, query: query, configuration: requestConfiguration, inboxContract: inboxContract)
@@ -350,6 +354,13 @@ final class ServerClient {
         var query = [URLQueryItem(name: "lang", value: lang)]
         if includeToday { query.append(URLQueryItem(name: "include_today", value: "catalog5")) }
         return try await get(TodayInsightsResponse.self, path: "/api/today-insights", query: query)
+    }
+
+    /// Whether the last upload is counted, from the same response Today polls.
+    func syncCalculation() async -> SyncCalculation {
+        if PostSyncFixture.enabled { return PostSyncFixture.status }
+        guard let response = try? await todayInsights() else { return .unknown }
+        return SyncCalculation(response.generation)
     }
 
     func readinessHistory(days: Int = 30) async throws -> [ReadinessPoint] {
@@ -535,7 +546,17 @@ final class ServerClient {
     }
 
     /// The fingerprint of the configured account, or nil when unconfigured.
-    func accountFingerprint() -> String? { try? config().fingerprint }
+    func accountFingerprint() -> String? {
+        if Self.trendsScreenFixture != nil { return "fixture-trends-account" }
+        if PostSyncFixture.enabled { return "fixture-post-sync-account" }
+        return try? config().fingerprint
+    }
+
+    /// Test-only: JSON of the trends screen from env `TEST_TRENDS_SCREEN`. Nil outside test mode.
+    private nonisolated static var trendsScreenFixture: String? {
+        guard SyncRuntime.isTestMode else { return nil }
+        return ProcessInfo.processInfo.environment["TEST_TRENDS_SCREEN"]
+    }
 
     /// Local cache key of the configured account: SHA-256 hex of the
     /// fingerprint. Needs no network, so a cold offline start finds its snapshot.
@@ -546,6 +567,7 @@ final class ServerClient {
     /// One server-driven screen, decoded leniently (unknown blocks become
     /// `.unsupported`), with the exact bytes it was decoded from.
     func screenPayload(key: String) async throws -> ScreenPayload {
+        if key == "energy" || key == "sleep" { return try await screenPayload(key: key, params: [:]) }
         // Capture the account before the language await: if the account switches
         // meanwhile, the request is aborted instead of going out as the new one.
         let snapshot = try config()
@@ -565,30 +587,71 @@ final class ServerClient {
         try await screenPayload(key: key).response
     }
 
-    /// Query of a screen request: lang, `catalog=5`, then the screen
+    /// Query of a screen request: lang, negotiated catalog, then the screen
     /// parameters sorted by name (`lang` and `catalog` are reserved). Values
     /// are percent-encoded when the URL is built.
-    nonisolated static func screenQuery(params: [String: String], lang: String) -> [URLQueryItem] {
-        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: "5")]
+    nonisolated static func screenQuery(params: [String: String], lang: String, catalog: Int = 5) -> [URLQueryItem] {
+        var items = [URLQueryItem(name: "lang", value: lang), URLQueryItem(name: "catalog", value: String(catalog))]
         for name in params.keys.sorted() where name != "lang" && name != "catalog" && !name.isEmpty {
             items.append(URLQueryItem(name: name, value: params[name]))
         }
         return items
     }
 
+    nonisolated static func screenCatalog(for key: String, params: [String: String] = [:]) -> Int {
+        if key == "trends" { return 10 }
+        if key == "energy" || key == "sleep" { return 9 }
+        if key == "section", let section = params["section"] {
+            if section == "activity" || section == "cardio" { return 9 }
+            if section == "recovery" { return 8 }
+        }
+        return key == "metric" ? 7 : 5
+    }
+
+    func metricScreen(metric: String, days: Int) async throws -> ScreenResponse? {
+        let params = ["metric": metric, "days": String(days)]
+        let response: ScreenResponse
+        if SyncRuntime.isTestMode {
+            guard MetricCatalogFixtures.enabled,
+                  let fixture = ProcessInfo.processInfo.environment["TEST_METRIC_SCREEN"] else { return nil }
+            response = try decoder.decode(ScreenResponse.self, from: Data(fixture.utf8))
+        } else {
+            let payload = try await screenPayload(key: "metric", params: params)
+            guard payload.account == screenAccountKey() else { throw ServerError.configurationChanged }
+            response = payload.response
+        }
+        return response.matchesMetric(metric, days: days) ? response : nil
+    }
+
     /// One catalog v2 screen with parameters. Same account capture and lenient
     /// decoding as `screenPayload(key:)`; the payload remembers the requested
     /// parameters, which name the stored copy when the response echoes none.
     func screenPayload(key: String, params: [String: String]) async throws -> ScreenPayload {
+        if key == "trends", let fixture = Self.trendsScreenFixture {
+            let data = Data(fixture.utf8)
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: screenAccountKey() ?? "fixture", requestParams: params)
+        }
+        if let data = PostSyncFixture.screen(key: key, params: params) {
+            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+                                 account: screenAccountKey() ?? "fixture", requestParams: params)
+        }
         let snapshot = try config()
         let lang = await serverLang()
         let data = try await getData(path: "/api/screens/\(key)",
-                                     query: Self.screenQuery(params: params, lang: lang),
+                                     query: Self.screenQuery(params: params, lang: lang, catalog: Self.screenCatalog(for: key, params: params)),
                                      configuration: snapshot)
         do {
-            return ScreenPayload(response: try decoder.decode(ScreenResponse.self, from: data), data: data,
+            let response = try decoder.decode(ScreenResponse.self, from: data)
+            if key == "metric", response.enabled, response.lang != lang ||
+                (cachedLangFingerprint == snapshot.fingerprint && cachedLang != lang) {
+                throw ServerError.configurationChanged
+            }
+            return ScreenPayload(response: response, data: data,
                                  account: ScreenCache.accountKey(forFingerprint: snapshot.fingerprint),
                                  requestParams: params)
+        } catch let error as ServerError {
+            throw error
         } catch {
             throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
         }
@@ -736,6 +799,7 @@ final class ServerClient {
         endpoint: URL,
         apiKey: String
     ) async throws -> PushDeviceRegisterResponse {
+        guard ViewerMode.allows(method: "POST") else { throw ServerError.viewerOnly }
         guard !SyncRuntime.isTestMode else { throw ServerError.missingConfig }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         let basePath = components?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""

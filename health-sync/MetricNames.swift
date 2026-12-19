@@ -10,9 +10,11 @@ final class MetricNameStore {
     struct Entry: Equatable {
         let displayName: String?
         let shortName: String?
+        var plain: String? = nil
         /// Catalog unit and its status, for screens opened without a catalog row.
         var units: String = ""
         var unitStatus: String? = nil
+        var unitLabel: String? = nil
     }
 
     private(set) var entries: [String: Entry] = [:]
@@ -30,7 +32,9 @@ final class MetricNameStore {
         for metric in metrics {
             next[metric.name] = Entry(displayName: metric.displayName?.nonBlank,
                                       shortName: metric.shortName?.nonBlank,
-                                      units: metric.units, unitStatus: metric.unitStatus)
+                                      plain: metric.plain?.nonBlank,
+                                      units: metric.units, unitStatus: metric.unitStatus,
+                                      unitLabel: metric.unitLabel)
         }
         entries = next
     }
@@ -43,7 +47,7 @@ final class MetricNameStore {
 
     /// Catalog unit metadata for a machine id, or nil when the catalog has none.
     func unitMetadata(for id: String) -> MetricUnitMetadata? {
-        entries[id].map { MetricUnitMetadata(metric: id, units: $0.units, status: $0.unitStatus) }
+        entries[id].map { MetricUnitMetadata(metric: id, units: $0.units, status: $0.unitStatus, label: $0.unitLabel) }
     }
 
     func name(for id: String, preferShort: Bool = false, fallback: String) -> String {

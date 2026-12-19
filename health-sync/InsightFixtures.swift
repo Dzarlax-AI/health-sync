@@ -123,16 +123,36 @@ enum InsightFixtures {
             object["day_story"] = ["title": "Итоги дня", "text": text, "ai": true] as [String: Any]
             object["verdict"] = ["state": "ready", "mode": "moderate", "day_part": "evening", "title": "Итоги дня"]
             object["evening"] = ["text": "Ориентир для сна — 01:15."]
+            // The set the server composes: three rings, the stress pill and the night card.
+            let energyLink: [String: Any] = ["kind": "open_screen", "screen": "energy", "label": "Энергия"]
+            let sleepLink: [String: Any] = ["kind": "open_screen", "screen": "sleep", "label": "Сон"]
+            let recoveryLink: [String: Any] = ["kind": "open_screen", "screen": "section", "label": "Восстановление",
+                                               "params": ["section": "recovery"]]
             let rings: [[String: Any]] = [
-                ["id": "energy", "title": "Энергия сейчас", "value_text": "60", "fraction": 0.6, "caption": "Утром 94"],
-                ["id": "readiness", "title": "Восстановление", "value_text": "66", "fraction": 0.66],
-                ["id": "sleep", "title": "Сон", "value_text": "85", "fraction": 0.85]
+                ["id": "energy", "title": "Энергия сейчас", "value_text": "60", "fraction": 0.6,
+                 "caption": "из 100 · Утром: 94", "navigation": energyLink],
+                ["id": "activity", "title": "Нагрузка сегодня", "value_text": "146%", "fraction": 1,
+                 "caption": "больше обычного", "navigation": energyLink],
+                ["id": "sleep", "title": "Качество сна", "value_text": "85", "fraction": 0.85,
+                 "caption": "из 100", "navigation": sleepLink]
+            ]
+            let night: [[String: Any]] = [
+                ["title": "Восстановление", "icon": "leaf", "value_text": "66 из 100", "navigation": recoveryLink],
+                ["title": "Сон", "icon": "moon", "value_text": "7 ч 12 мин",
+                 "subtitle": "К восстановлению: +1,0", "navigation": sleepLink],
+                ["title": "ВСР во сне", "icon": "waveform", "value_text": "45 мс", "subtitle": "К восстановлению: -5,2"],
+                ["title": "Пульс во сне", "icon": "heart", "value_text": "52 уд/мин", "as_of": "2026-09-25"]
             ]
             let blocks: [[String: Any]] = [
+                ["id": "today.stress", "type": "callout",
+                 "callout": ["title": "Дневной стресс", "tone": "warning", "navigation": energyLink,
+                             "badge": ["text": "Выше обычного", "tone": "warning"]] as [String: Any]],
                 ["id": "today.verdict", "type": "callout", "callout": ["title": "Итоги дня"]],
-                ["id": "today.insight", "type": "insight_slot", "insight_slot": ["slot": "today"]]
+                ["id": "today.insight", "type": "insight_slot", "insight_slot": ["slot": "today"]],
+                ["id": "today.night", "type": "list", "title": "Ночь", "state": "preliminary", "list": ["rows": night]]
             ]
             object["screen"] = ["key": "today", "enabled": true, "catalog": 5, "lang": "ru",
+                                "labels": ["preliminary": "предварительно"],
                                 "date": "2026-09-26", "blocks": blocks,
                                 "hero": ["id": "today.hero", "type": "ring_row", "ring_row": ["items": rings]]] as [String: Any]
         }

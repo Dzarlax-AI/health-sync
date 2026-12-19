@@ -17,6 +17,7 @@ struct TodayView: View {
     @State private var screenExplanation: ScreenExplanationTarget?
     @State private var inboxController = TodayInboxController()
     @State private var showInbox = false
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var showSyncDetail = false
     @State private var deepLinkedInboxItemID: String?
     private let pushRouter = PushNavigationRouter.shared
@@ -66,7 +67,7 @@ struct TodayView: View {
                             }
                         }
                         .frame(width: contentWidth, alignment: .leading)
-                        .padding(.top, .dsSpacingXl)
+                        .padding(.top, .dsSpacing)
                         .padding(.bottom, .dsTabBarClearance)
                         .frame(maxWidth: .infinity)
                     }
@@ -92,6 +93,7 @@ struct TodayView: View {
             }
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
+                    unreadCount: inboxController.unreadCount,
                     onPromptAnswered: {
                         await refreshToday()
                         await inboxController.refresh()
@@ -373,7 +375,7 @@ struct TodayView: View {
 
     @ViewBuilder
     private func pendingCheckinSection(width: CGFloat) -> some View {
-        if inboxController.supported &&
+        if inboxController.supported && !viewerMode &&
             (inboxController.activePrompt != nil || inboxController.submissionState != .idle) {
             TodayPendingCheckinCard(
                 controller: inboxController,

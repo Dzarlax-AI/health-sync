@@ -34,7 +34,7 @@ enum ExplanationBarGeometry {
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// Date of the explanation being shown, passed on to linked explanations.
     @Entry var explanationDate: String? = nil
 }
@@ -117,6 +117,9 @@ struct ExplanationBlockView: View {
                     .font(.dsBodySm.weight(.semibold))
                     .foregroundStyle(Color.dsText)
             }
+            if let subtitle = block.subtitle, !subtitle.isEmpty, subtitle != block.title {
+                Text(verbatim: subtitle).font(.dsBodySm).foregroundStyle(Color.dsTextSecondary)
+            }
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,7 +131,12 @@ struct ExplanationBlockView: View {
         case .summary:       ExplanationSummaryView(text: block.text, action: block.action, tone: block.tone)
         case .equation:      ExplanationEquationView(terms: block.terms)
         case .contributions: ExplanationContributionsView(items: block.items, scale: block.scale)
-        case .changes:       ExplanationChangesView(items: block.items)
+        case .changes:
+            if let scale = block.scale, scale > 0, block.items.contains(where: { $0.value != nil }) {
+                ExplanationContributionsView(items: block.items, scale: scale)
+            } else {
+                ExplanationChangesView(items: block.items)
+            }
         case .facts:         ExplanationFactsView(items: block.items)
         case .notes:         ExplanationNotesView(items: block.items, blockTone: block.tone)
         case .text:
@@ -282,15 +290,20 @@ private struct ExplanationFactsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
-                    if let label = item.label, !label.isEmpty {
-                        Text(verbatim: label).font(.dsBodySm).foregroundStyle(Color.dsTextSecondary)
+                VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                    DSAdaptiveRow(alignment: .firstTextBaseline, spacing: .dsSpacingSm) {
+                        if let label = item.label, !label.isEmpty {
+                            Text(verbatim: label).font(.dsBodySm).foregroundStyle(Color.dsTextSecondary)
+                        }
+                    } trailing: {
+                        Text(verbatim: item.text)
+                            .font(.dsBodySm.weight(.medium))
+                            .foregroundStyle(Color.dsText)
+                            .multilineTextAlignment(.trailing)
                     }
-                    Spacer(minLength: .dsSpacingSm)
-                    Text(verbatim: item.text)
-                        .font(.dsBodySm.weight(.medium))
-                        .foregroundStyle(Color.dsText)
-                        .multilineTextAlignment(.trailing)
+                    if let detail = item.detail, !detail.isEmpty {
+                        Text(verbatim: detail).font(.dsCaption).foregroundStyle(Color.dsTextSecondary)
+                    }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -390,14 +403,17 @@ final class ExplanationLoader {
 struct ExplanationContent: View {
     @State private var loader: ExplanationLoader
 
-    init(key: String, date: String? = nil) {
+    let embedded: ExplanationResponse?
+
+    init(key: String, date: String? = nil, embedded: ExplanationResponse? = nil) {
+        self.embedded = embedded
         _loader = State(initialValue: ExplanationLoader(key: key, date: date))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
-                switch loader.phase {
+                switch embedded.map(ExplanationLoader.Phase.loaded) ?? loader.phase {
                 case .loading:
                     ProgressView().accessibilityLabel("Loading").frame(maxWidth: .infinity).padding(.top, 60)
                 case .failed:
@@ -415,10 +431,10 @@ struct ExplanationContent: View {
             }
             .padding(.dsSpacing)
         }
-        .environment(\.explanationDate, loader.date)
+        .environment(\.explanationDate, embedded?.date ?? loader.date)
         .background(Color.dsBackground)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loader.load() }
+        .task { if embedded == nil { await loader.load() } }
     }
 
     @ViewBuilder
@@ -429,7 +445,9 @@ struct ExplanationContent: View {
                     .font(.system(.title2, design: .rounded).weight(.bold))
                     .foregroundStyle(Color.dsText)
             }
-            if let value = response.value, !value.text.isEmpty {
+            // Embedded score titles already state the value and scale.
+            if let value = response.value, !value.text.isEmpty,
+               embedded == nil || !response.title.contains(value.text) {
                 Text(verbatim: value.text)
                     .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .foregroundStyle(Color.dsText)
@@ -454,21 +472,24 @@ struct ExplanationSheet: View {
     let key: String
     var date: String?
 
-    init(key: String, date: String? = nil) {
+    let embedded: ExplanationResponse?
+
+    init(key: String, date: String? = nil, embedded: ExplanationResponse? = nil) {
+        self.embedded = embedded
         self.key = key
         self.date = date
     }
 
     var body: some View {
         NavigationStack {
-            ExplanationContent(key: key, date: date)
+            ExplanationContent(key: key, date: date, embedded: embedded)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { dismiss() }.accessibilityIdentifier("explanation-done")
                     }
                 }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(embedded == nil ? [.medium, .large] : [.large])
         .accessibilityIdentifier("explanation-sheet")
     }
 }
@@ -483,6 +504,7 @@ struct ExplanationWhyButton: View {
     var subject: String?
     /// Icon-only form for tight spots such as under the Today rings.
     var compact = false
+    var embedded: ExplanationResponse?
     @State private var isPresented = false
 
     var body: some View {
@@ -513,7 +535,7 @@ struct ExplanationWhyButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(subject.map { "\(String(localized: "Why?")) \($0)" } ?? String(localized: "Why?"))
         .accessibilityIdentifier("explanation-why-\(key)")
-        .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date) }
+        .sheet(isPresented: $isPresented) { ExplanationSheet(key: key, date: date, embedded: embedded) }
     }
 }
 

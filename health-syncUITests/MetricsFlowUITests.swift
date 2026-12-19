@@ -4,6 +4,67 @@ final class MetricsFlowUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
+    func testMetricScreenOpensLatestAvailableRange() throws {
+        let app = XCUIApplication()
+        let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -400, to: Date()))
+        let last = date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateSeparator(.dash))
+        app.launchEnvironment["TEST_METRIC_SCREEN"] = """
+        {"key":"metric","title":"Energy","enabled":true,"catalog":7,"date":"\(last)",
+         "params":{"metric":"active_energy","days":"30"},
+         "range":{"param":"days","selected":30,"options":[7,30,90]},
+         "blocks":[{"id":"s","type":"metric_series","metric_series":{"unit":"kcal","coverage":"0/30",
+             "from":"2099-01-01","to":"2099-01-30","kind":"bar","points":[],"last_available":"\(last)"}}]}
+        """
+        app.launchArguments = ["--ui-test-mode", "--metrics-fixture", "--metrics-history-fixture",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en"]
+        launchTestApplication(app)
+        let tab = app.tabBars.buttons["Metrics"]
+        tab.tap()
+        let row = app.buttons["metric-row-active_energy"]
+        if !row.waitForExistence(timeout: 3), !tab.isSelected { tab.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reveal(row, app)
+        row.tap()
+        let link = app.buttons["metric-latest-records"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No records are available for these dates."].exists)
+        link.tap()
+        XCTAssertTrue(app.staticTexts["metric-chart-dates"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["414 kcal"].exists)
+        app.terminate()
+    }
+
+    @MainActor
+    func testMetricScreen() throws {
+        let app = XCUIApplication()
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "metric_steps_ru", withExtension: "json"))
+        app.launchEnvironment["TEST_METRIC_SCREEN"] = try String(contentsOf: file, encoding: .utf8)
+        app.launchArguments = ["--ui-test-mode", "--metrics-fixture", "--metrics-slow-range", "--ui-test-force-light-mode",
+                               "-AppleLanguages", "(ru)", "-AppleLocale", "ru"]
+        launchTestApplication(app)
+        let tab = app.tabBars.buttons["Метрики"]
+        tab.tap()
+        let row = app.buttons["metric-row-step_count"]
+        if !row.waitForExistence(timeout: 3), !tab.isSelected { tab.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reveal(row, app)
+        row.tap()
+        XCTAssertTrue(app.staticTexts["metric-series-value"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Личный ориентир"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["metric-analysis"].waitForExistence(timeout: 5))
+        capture("Metric steps v6", app)
+        app.buttons["metric-analysis"].tap()
+        XCTAssertTrue(app.scrollViews["metric-detail-step_count"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["metric-series-value"].waitForExistence(timeout: 5))
+        // The fixture only supplies 30 days. Reject the mismatched response and keep the native picker.
+        app.segmentedControls.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.scrollViews["metric-detail-step_count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["metric-series-value"].exists)
+        app.terminate()
+    }
+
+    @MainActor
     func testKnownUnitsAndBothServerVariantsReachTheirOwnDetail() throws {
         let app = launch()
         for name in ["six_min_walk_distance", "six_minute_walking_test_distance"] {
