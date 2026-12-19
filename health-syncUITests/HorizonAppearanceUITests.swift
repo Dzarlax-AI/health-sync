@@ -5,37 +5,39 @@ final class HorizonAppearanceUITests: XCTestCase {
 
     @MainActor
     func testRussianScreensInBothThemes() throws {
-        for dark in [false, true] {
-            let app = XCUIApplication()
-            app.launchArguments = ["--ui-test-mode", "--insights-fixture", "--charts-fixture",
-                                   dark ? "--ui-test-force-dark-mode" : "--ui-test-force-light-mode",
-                                   "-AppleLanguages", "(ru)", "-AppleLocale", "ru"]
-            launchTestApplication(app)
-            XCTAssertTrue(app.scrollViews["today-scroll"].waitForExistence(timeout: 5))
-            let sleepGauge = app.buttons["today-ring-sleep"]
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-test-mode", "--insights-fixture", "--charts-fixture",
+                               "-AppleLanguages", "(ru)", "-AppleLocale", "ru"]
+        launchTestApplication(app)
+        XCTAssertTrue(app.scrollViews["today-scroll"].appears(timeout: 5))
+        let sleepGauge = app.buttons["today-ring-sleep"]
+        inBothThemes { theme in
             // Without a sleep score the ring shows the latest night, dated (#59).
             XCTAssertTrue(sleepGauge.label.hasPrefix("Сон за ночь"), sleepGauge.label)
             XCTAssertEqual(sleepGauge.value as? String, "8 ч 20 мин")
             XCTAssertEqual(app.staticTexts["today-ring-caption-sleep"].label, "Сон за ночь · 25 сент.")
-            capture("Horizon Today \(dark ? "dark" : "light")", app)
-            app.tabBars.buttons["Сон"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["domain-hero-sleep"].firstMatch.waitForExistence(timeout: 5))
-            capture("Horizon Sleep \(dark ? "dark" : "light")", app)
-            let structure = app.staticTexts["Структура сна"].firstMatch
-            scrollToElement(structure, in: app, scrollView: app.scrollViews["sleep-scroll"])
+            capture("Horizon Today \(theme)", app)
+        }
+        app.tabBars.buttons["Сон"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["domain-hero-sleep"].firstMatch.appears(timeout: 5))
+        inBothThemes { capture("Horizon Sleep \($0)", app) }
+        let structure = app.staticTexts["Структура сна"].firstMatch
+        scrollToElement(structure, in: app, scrollView: app.scrollViews["sleep-scroll"])
+        inBothThemes { theme in
             XCTAssertTrue(structure.isHittable)
-            capture("Horizon Sleep structure \(dark ? "dark" : "light")", app)
-            app.tabBars.buttons["Тренды"].tap()
-            let summary = app.staticTexts["readiness-summary-title"]
-            XCTAssertTrue(summary.waitForExistence(timeout: 5))
-            capture("Horizon Trends \(dark ? "dark" : "light")", app)
-            let lastRow = app.staticTexts["Кардио"].firstMatch
-            scrollToElement(lastRow, in: app, scrollView: app.scrollViews["trends-scroll"], fullyVisible: true)
+            capture("Horizon Sleep structure \(theme)", app)
+        }
+        app.tabBars.buttons["Тренды"].tap()
+        XCTAssertTrue(app.staticTexts["readiness-summary-title"].appears(timeout: 5))
+        inBothThemes { capture("Horizon Trends \($0)", app) }
+        let lastRow = app.staticTexts["Кардио"].firstMatch
+        scrollToElement(lastRow, in: app, scrollView: app.scrollViews["trends-scroll"], fullyVisible: true)
+        inBothThemes { theme in
             XCTAssertTrue(lastRow.isHittable)
             XCTAssertLessThanOrEqual(lastRow.frame.maxY, app.tabBars.firstMatch.frame.minY)
-            capture("Horizon Trends bottom \(dark ? "dark" : "light")", app)
-            app.terminate()
+            capture("Horizon Trends bottom \(theme)", app)
         }
+        app.terminate()
     }
 
     @MainActor

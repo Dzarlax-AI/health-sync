@@ -154,6 +154,21 @@ struct MetricRangeSelectionTests {
         #expect(controller.availableRange == nil)
     }
 
+    /// Without usable bounds the metric screen offers no "latest records" button.
+    @Test(arguments: ["failed request", "empty", "malformed"])
+    func unusableBoundsOfferNoHistoricalWindow(bounds: String) async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))
+        let controller = MetricDetailController(data: { metric, _, _ in Self.response(metric) }, range: { _ in
+            switch bounds {
+            case "empty": return MetricDateRange(min: "", max: "")
+            case "malformed": return MetricDateRange(min: "2026-02-30", max: "not-a-date")
+            default: throw URLError(.notConnectedToInternet)
+            }
+        }, context: { "account" })
+        await controller.load(metric: "steps", window: window)
+        #expect(controller.availableRange == nil)
+    }
+
     @Test func populatedChartUsesServerAggregationBeforeHistoryLookupFinishes() async throws {
         let gate = MetricDataGate()
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 30))

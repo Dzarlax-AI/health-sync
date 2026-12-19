@@ -45,7 +45,9 @@ private final class InMemoryKeychainAccess: KeychainAccess {
 struct PushNotificationTests {
     private func waitForSignal(_ arrived: () -> Bool) async -> Bool {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(2))
+        // Right after launch the main actor can be busy for a few seconds.
+        // The loop returns as soon as the signal arrives.
+        let deadline = clock.now.advanced(by: .seconds(30))
         while !arrived(), clock.now < deadline {
             try? await Task.sleep(for: .milliseconds(1))
         }

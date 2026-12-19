@@ -16,7 +16,11 @@ struct HealthSyncApp: App {
         return nil
     }
 
-    init() { PostSyncFixture.start() }
+    init() {
+        // UI tests wait for every transition to finish; skip the animations.
+        if ProcessInfo.processInfo.arguments.contains("--ui-test-mode") { UIView.setAnimationsEnabled(false) }
+        PostSyncFixture.start()
+    }
 
     var body: some Scene {
         WindowGroup {

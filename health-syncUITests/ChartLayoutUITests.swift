@@ -7,15 +7,28 @@ final class ChartLayoutUITests: XCTestCase {
     func testRussianSleepRanges() throws { checkSleep(large: false) }
 
     @MainActor
-    func testRussianSleepLargeText() throws { checkSleep(large: true) }
+    func testRussianSleepAndSectionChartsLargeText() throws { checkSleep(large: true) }
 
     @MainActor
-    func testTrendsAndSectionCharts() throws {
+    func testChartsHaveVoiceOverSummariesAndRanges() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-mode", "--insights-fixture", "--charts-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en"]
         launchTestApplication(app)
+        app.tabBars.buttons["Sleep"].tap()
+        let sleep = app.descendants(matching: .any)["sleep-trend-chart"].firstMatch
+        scrollToElement(sleep, in: app)
+        XCTAssertEqual(sleep.label, "Trend")
+        let sleepSummary = sleep.value as? String ?? ""
+        XCTAssertTrue(sleepSummary.contains(" to "), sleepSummary)
+        XCTAssertTrue(sleepSummary.contains("Deep"), sleepSummary)
+        capture("Sleep chart", app)
+
         app.tabBars.buttons["Trends"].tap()
-        XCTAssertTrue(app.buttons["90d"].waitForExistence(timeout: 5))
+        let readiness = app.descendants(matching: .any)["readiness-history-chart"].firstMatch
+        scrollToElement(readiness, in: app)
+        XCTAssertEqual(readiness.label, "Recovery history")
+        XCTAssertTrue((readiness.value as? String ?? "").contains("latest"))
+        XCTAssertTrue(app.buttons["90d"].appears(timeout: 5))
         app.buttons["90d"].tap()
         capture("Readiness 90 days", app)
         // The score above also reads "Recovery" to VoiceOver (since #56):
@@ -23,7 +36,7 @@ final class ChartLayoutUITests: XCTestCase {
         let recovery = app.buttons["trends-section-recovery"]
         reveal(recovery, in: app)
         recovery.tap()
-        XCTAssertTrue(app.buttons["90d"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["90d"].appears(timeout: 5))
         app.buttons["90d"].tap()
         reveal(app.staticTexts["Sleep stages"], in: app)
         capture("Section sleep chart", app)
@@ -60,7 +73,25 @@ final class ChartLayoutUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(awake.frame.minX, 30)
         XCTAssertLessThanOrEqual(awake.frame.maxX, app.frame.width - 30)
         capture("Sleep legend \(large ? "large" : "normal")", app)
+        if large { checkSectionCharts(app) }
         app.terminate()
+    }
+
+    @MainActor
+    private func checkSectionCharts(_ app: XCUIApplication) {
+        let sleep = app.descendants(matching: .any)["sleep-trend-chart"].firstMatch
+        XCTAssertTrue((sleep.value as? String ?? "").contains("Глубокий"), "Series names follow the UI language")
+        app.tabBars.buttons["Тренды"].tap()
+        let recovery = app.buttons["trends-section-recovery"]
+        scrollToElement(recovery, in: app)
+        recovery.tap()
+        // The chart fixtures lie in late September; 90 days reaches them.
+        XCTAssertTrue(app.buttons["90д"].appears(timeout: 5))
+        app.buttons["90д"].tap()
+        let steps = app.descendants(matching: .any)["section-chart-step_count"].firstMatch
+        scrollToElement(steps, in: app)
+        XCTAssertLessThanOrEqual(steps.frame.maxX, app.frame.width)
+        capture("Section charts XXXL ru", app)
     }
 
     @MainActor
