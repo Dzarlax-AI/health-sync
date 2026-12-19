@@ -1,5 +1,14 @@
 import XCTest
 
+extension XCUIElement {
+    /// `waitForExistence` polls once a second and never returns in less than
+    /// one, even for an element that is already there. Check first.
+    @MainActor
+    func appears(timeout: TimeInterval) -> Bool {
+        exists || waitForExistence(timeout: timeout)
+    }
+}
+
 extension XCTestCase {
     @MainActor
     func launchTestApplication(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
@@ -18,6 +27,18 @@ extension XCTestCase {
                       "Test application did not reach the foreground", file: file, line: line)
     }
 
+    /// Runs `body` in the light and dark appearance of the same launch, instead
+    /// of launching once per theme. The app must not be pinned to a theme.
+    @MainActor
+    func inBothThemes(_ body: (_ theme: String) throws -> Void) rethrows {
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.appearance = .light } }
+        // Each switch takes about two seconds: start from the current one.
+        let dark = XCUIDevice.shared.appearance == .dark
+        try body(dark ? "dark" : "light")
+        XCUIDevice.shared.appearance = dark ? .light : .dark
+        try body(dark ? "light" : "dark")
+    }
+
     /// Keep gestures inside content, and recover when a previous gesture moved
     /// the target above the viewport. Whole-app swipes can start on fixed chrome.
     @MainActor @discardableResult
@@ -26,7 +47,7 @@ extension XCTestCase {
                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let scroll = scrollView ?? app.scrollViews.allElementsBoundByIndex.first(where: { $0.isHittable })
             ?? app.scrollViews.firstMatch
-        guard scroll.waitForExistence(timeout: 5) else {
+        guard scroll.appears(timeout: 5) else {
             XCTFail("Missing scroll view for \(element)", file: file, line: line)
             return element
         }
@@ -68,7 +89,12 @@ extension XCTestCase {
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let start = origin.withOffset(CGVector(dx: viewport.midX, dy: startY))
             let end = origin.withOffset(CGVector(dx: viewport.midX, dy: endY))
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            // Above about 500 points a second the list coasts on, and the test
+            // waits two more seconds for it. Coasting pays off only when the
+            // target is screens away.
+            let far = hasFrame && abs(frame.midY - viewport.midY) > viewport.height * 1.5
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: far ? 3_000 : 400,
+                        thenHoldForDuration: far ? 0 : 0.1)
         }
         XCTFail("Cannot reach \(element)", file: file, line: line)
         return element
@@ -81,7 +107,7 @@ extension XCTestCase {
     func openSettingsDestination(_ identifier: String, in app: XCUIApplication,
                                  file: StaticString = #filePath, line: UInt = #line) {
         let link = app.buttons[identifier]
-        XCTAssertTrue(link.waitForExistence(timeout: 5), "Missing \(identifier)", file: file, line: line)
+        XCTAssertTrue(link.appears(timeout: 5), "Missing \(identifier)", file: file, line: line)
         scrollToElement(link, in: app)
         link.tap()
     }

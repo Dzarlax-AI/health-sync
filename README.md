@@ -84,10 +84,13 @@ xcodebuild -scheme health-sync \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -only-testing:health-syncTests test
 
-# Dashboard appearance and domain navigation tests
-xcodebuild -scheme health-sync \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:health-syncUITests/InsightParityUITests test
+# Unit tests and a short UI pass over every screen
+xcodebuild -scheme health-sync -testPlan Smoke \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+
+# Every UI check, before a release
+xcodebuild -scheme health-sync -testPlan Full \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 ```
 
 UI tests use `--ui-test-mode` with fixtures such as `--insights-fixture` to exercise dashboard states without real HealthKit access or production network requests. These runs verify rendering and interaction, not delivery of real health data.

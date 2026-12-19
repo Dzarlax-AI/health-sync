@@ -22,7 +22,7 @@ final class SettingsScreenshotUITests: XCTestCase {
                                    "--settings-open", "reports"]
             launchTestApplication(app)
             app.tabBars.buttons.element(boundBy: 4).tap()
-            XCTAssertTrue(app.buttons["report-timezone-link"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["report-timezone-link"].appears(timeout: 5))
             Thread.sleep(forTimeInterval: 1)
             shot("reports-\(locale)", app)
             app.buttons["report-timezone-link"].tap()
@@ -46,7 +46,7 @@ final class SettingsScreenshotUITests: XCTestCase {
             }
             launchTestApplication(app)
             app.tabBars.buttons[settings].tap()
-            XCTAssertTrue(app.buttons["settings-account-link"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["settings-account-link"].appears(timeout: 5))
             shot("\(locale)-\(state)-main-top", app)
 
             let version = app.descendants(matching: .any)["settings-version"].firstMatch
@@ -67,7 +67,7 @@ final class SettingsScreenshotUITests: XCTestCase {
                     shot("\(locale)-\(state)-\(name)-bottom", app)
                 }
                 app.navigationBars.buttons.firstMatch.tap()
-                XCTAssertTrue(app.buttons["settings-account-link"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["settings-account-link"].appears(timeout: 5))
             }
             app.terminate()
         }

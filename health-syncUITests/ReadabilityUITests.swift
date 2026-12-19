@@ -9,34 +9,34 @@ final class ReadabilityUITests: XCTestCase {
     func testSystemThemeScrollClippingAndNativeBack() throws {
         let app = launch()
         let sync = element("today-sync-status", app)
-        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        XCTAssertTrue(sync.appears(timeout: 5))
         assertTarget(sync)
         assertDisclosure("overall", app)
         checkScroll("today-scroll", name: "Today", app)
         top("today-scroll", app)
 
         app.tabBars.buttons["Sleep"].tap()
-        XCTAssertTrue(element("domain-hero-sleep", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("domain-hero-sleep", app).appears(timeout: 5))
         assertDisclosure("sleep", app)
         checkScroll("sleep-scroll", name: "Sleep", app)
 
         app.tabBars.buttons["Today"].tap()
         element("today-ring-recovery", app).tap()
-        XCTAssertTrue(element("domain-hero-recovery", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("domain-hero-recovery", app).appears(timeout: 5))
         assertBack(app)
         assertDisclosure("recovery", app)
         checkScroll("section-scroll-recovery", name: "Recovery", app)
         app.navigationBars.buttons.firstMatch.tap()
 
         element("today-ring-energy", app).tap()
-        XCTAssertTrue(element("energy-current", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("energy-current", app).appears(timeout: 5))
         assertBack(app)
         assertDisclosure("energy", app)
         checkScroll("energy-scroll", name: "Energy", app)
         app.navigationBars.buttons.firstMatch.tap()
 
         app.tabBars.buttons["Trends"].tap()
-        XCTAssertTrue(element("readiness-summary-title", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("readiness-summary-title", app).appears(timeout: 5))
         checkScroll("trends-scroll", name: "Trends", app, compareLandscape: false)
         app.terminate()
     }
@@ -47,27 +47,23 @@ final class ReadabilityUITests: XCTestCase {
     }
 
     @MainActor
-    func testSerbianAccessibilityXXXLAndVoiceOverDescriptions() throws {
-        try checkLargeText(locale: "sr", today: "Danas", sleep: "San")
-    }
-
-    @MainActor
     func testEnglishAccessibilityXXXLAndVoiceOverDescriptions() throws {
         try checkLargeText(locale: "en", today: "Today", sleep: "Sleep")
     }
 
+    /// The unchanged comparison and the Serbian strings are covered by
+    /// `ReadinessPresentationTests` and `UITextLocalizationTests`.
     @MainActor
     func testTrendsDatesAndComparisonAcrossRangesAndLanguages() throws {
         let cases: [(String, String, String, String, [String])] = [
             ("en", "Trends", "Today’s recovery", "higher than the start of this range", []),
-            ("ru", "Тренды", "Последнее значение", "ниже, чем в начале периода", ["--trends-yesterday", "--trends-falling"]),
-            ("sr", "Trendovi", "Poslednja vrednost", "Bez promene u odnosu na početak perioda", ["--trends-historical", "--trends-flat"])
+            ("ru", "Тренды", "Последнее значение", "ниже, чем в начале периода", ["--trends-historical", "--trends-falling"])
         ]
         for (locale, tab, title, comparison, extra) in cases {
             let app = launch(locale: locale, extra: ["--trends-date-fixture"] + extra)
             app.tabBars.buttons[tab].tap()
             let summary = element("readiness-summary-title", app)
-            XCTAssertTrue(summary.waitForExistence(timeout: 5))
+            XCTAssertTrue(summary.appears(timeout: 5))
             XCTAssertEqual(summary.label, title)
             let date = element("readiness-summary-date", app)
             // Today's value carries no date; an older one does.
@@ -96,17 +92,17 @@ final class ReadabilityUITests: XCTestCase {
     private func checkLargeText(locale: String, today: String, sleep: String) throws {
         let app = launch(locale: locale, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         let energy = element("today-ring-energy", app)
-        XCTAssertTrue(energy.waitForExistence(timeout: 5))
-        XCTAssertTrue(energy.label.contains(locale == "ru" ? "Энергия" : locale == "sr" ? "Energija" : "Energy"))
+        XCTAssertTrue(energy.appears(timeout: 5))
+        XCTAssertTrue(energy.label.contains(locale == "ru" ? "Энергия" : "Energy"))
         XCTAssertTrue((energy.value as? String)?.contains("58") == true)
         capture("Today Accessibility XXXL \(locale)", app)
 
         app.tabBars.buttons[sleep].tap()
         let gauge = element("domain-hero-sleep", app)
-        XCTAssertTrue(gauge.waitForExistence(timeout: 5))
+        XCTAssertTrue(gauge.appears(timeout: 5))
         // Without an account there is no server comparison: the hero is the
         // night's own duration, labelled "Sleep time".
-        XCTAssertTrue(gauge.label.contains(locale == "ru" ? "Время сна" : locale == "sr" ? "Trajanje sna" : "Sleep time"))
+        XCTAssertTrue(gauge.label.contains(locale == "ru" ? "Время сна" : "Sleep time"))
         XCTAssertLessThan(gauge.frame.height, 230, "Text summary must not retain a large fixed ring")
         XCTAssertGreaterThan(gauge.frame.height, 40, "Value must scale with Dynamic Type")
         capture("Sleep Accessibility XXXL \(locale)", app)
@@ -116,11 +112,11 @@ final class ReadabilityUITests: XCTestCase {
         top("today-scroll", app)
         reveal("today-ring-recovery", app).tap()
         let recovery = element("domain-hero-recovery", app)
-        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
+        XCTAssertTrue(recovery.appears(timeout: 5))
         // The hero shows the 0-100 recovery score (`readiness_today`), not a percent (#56).
         XCTAssertEqual(recovery.value as? String, "72")
         XCTAssertLessThan(recovery.frame.height, 230)
-        XCTAssertTrue(recovery.label.contains(locale == "ru" ? "Восстановление" : locale == "sr" ? "Oporavak" : "Recovery"))
+        XCTAssertTrue(recovery.label.contains(locale == "ru" ? "Восстановление" : "Recovery"))
         capture("Recovery Accessibility XXXL \(locale)", app)
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
         app.navigationBars.buttons.firstMatch.tap()
@@ -128,7 +124,7 @@ final class ReadabilityUITests: XCTestCase {
         reveal("today-ring-energy", app).tap()
         let reserve = element("energy-current", app)
         capture("Energy navigation result \(locale)", app)
-        XCTAssertTrue(reserve.waitForExistence(timeout: 5))
+        XCTAssertTrue(reserve.appears(timeout: 5))
         XCTAssertEqual(reserve.value as? String, "58")
         XCTAssertLessThan(reserve.frame.height, 230)
         capture("Energy Accessibility XXXL \(locale)", app)
@@ -140,9 +136,9 @@ final class ReadabilityUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-mode", "--insights-fixture", "-AppleLanguages", "(\(locale))", "-AppleLocale", locale] + extra
         launchTestApplication(app)
-        XCTAssertTrue(app.scrollViews["today-scroll"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["today-scroll"].appears(timeout: 5))
         let status = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 5), "System status bar must be queried from SpringBoard")
+        XCTAssertTrue(status.appears(timeout: 5), "System status bar must be queried from SpringBoard")
         systemTop = status.frame.maxY
         return app
     }

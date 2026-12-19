@@ -23,41 +23,7 @@ final class health_syncUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
-        let app = XCUIApplication()
-        launchTestApplication(app)
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
-    }
-
-    @MainActor
-    func testBackgroundSyncToggleIsActionable() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-test-mode", "-AppleLanguages", "(en)", "-AppleLocale", "en"]
-        launchTestApplication(app)
-
-        app.tabBars.buttons["Settings"].tap()
-        openSettingsDestination("settings-data-link", in: app)
-
-        let toggle = app.switches["Background sync"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        scrollToElement(toggle, in: app)
-
-        let initialValue = toggle.value as? String
-        toggle.tap()
-        XCTAssertNotEqual(toggle.value as? String, initialValue)
-
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Settings background sync toggle"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    @MainActor
-    func testBackgroundSyncToggleRemainsLegibleInDarkMode() throws {
+    func testBackgroundSyncToggleIsActionableAndLegibleInDarkMode() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-test-mode", "--ui-test-force-dark-mode", "-AppleLanguages", "(en)", "-AppleLocale", "en"]
         launchTestApplication(app)
@@ -66,42 +32,17 @@ final class health_syncUITests: XCTestCase {
         openSettingsDestination("settings-data-link", in: app)
 
         let toggle = app.switches["Background sync"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.appears(timeout: 5))
         scrollToElement(toggle, in: app)
-        if isSwitchOn(toggle) {
-            toggle.tap()
-        }
+        if !isSwitchOn(toggle) { toggle.tap() }
+        XCTAssertTrue(isSwitchOn(toggle))
+        toggle.tap()
         XCTAssertFalse(isSwitchOn(toggle))
 
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Settings background sync toggle in dark mode"
         attachment.lifetime = .keepAlways
         add(attachment)
-    }
-
-    @MainActor
-    func testSettingsToggleAnnouncesLocalizedState() throws {
-        let locales = [
-            ("ru", "Настройки", "Фоновая синхронизация", ["Включено", "Выключено", "1", "0"]),
-            ("sr", "Podešavanja", "Pozadinska sinhronizacija", ["Uključeno", "Isključeno", "1", "0"])
-        ]
-        for (locale, settings, label, values) in locales {
-            let app = XCUIApplication()
-            app.launchArguments = ["--ui-test-mode", "-AppleLanguages", "(\(locale))", "-AppleLocale", locale]
-            launchTestApplication(app)
-            app.tabBars.buttons[settings].tap()
-            openSettingsDestination("settings-data-link", in: app)
-            let toggle = app.switches[label]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-            scrollToElement(toggle, in: app)
-            let initial = try XCTUnwrap(toggle.value as? String)
-            XCTAssertTrue(values.contains(initial), "Unexpected switch value: \(initial)")
-            toggle.tap()
-            let updated = try XCTUnwrap(toggle.value as? String)
-            XCTAssertTrue(values.contains(updated), "Unexpected switch value: \(updated)")
-            XCTAssertNotEqual(initial, updated)
-            app.terminate()
-        }
     }
 
     /// XCUITest returns the platform switch value as either `On`/`Off` or

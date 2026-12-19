@@ -1,0 +1,52 @@
+{
+  "configurations": [
+    {
+      "id": "4B8E6C10-6A0E-4C2B-9B61-5E0C3D6F1A01",
+      "name": "Default",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "targetForVariableExpansion": {
+      "containerPath": "container:health-sync.xcodeproj",
+      "identifier": "DDF293F82F9659B2001E78E5",
+      "name": "health-sync"
+    }
+  },
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:health-sync.xcodeproj",
+        "identifier": "DDF294072F9659B3001E78E5",
+        "name": "health-syncTests"
+      }
+    },
+    {
+      "parallelizable": false,
+      "selectedTests": [
+        "ChartLayoutUITests/testChartsHaveVoiceOverSummariesAndRanges()",
+        "InsightParityUITests/testInsightDestinationsAndEnergyHistory()",
+        "InsightParityUITests/testMissingMetricsAndAIStates()",
+        "InsightParityUITests/testRussianLargeTextInBothThemes()",
+        "LayoutAccessibilityUITests",
+        "MetricsFlowUITests/testCatalogueUnitsVariantsAndSearch()",
+        "MetricsFlowUITests/testHistoricalRecordsAndReturnToCurrentPeriod()",
+        "MetricsFlowUITests/testMetricScreen()",
+        "MetricsFlowUITests/testMissingConfigurationOpensConnectionFieldsAndNetworkCanRetry()",
+        "PostSyncRefreshUITests",
+        "ScreenFixturesUITests",
+        "SettingsScreenUITests/testConnectedMainScreenAndEverySubScreen()",
+        "SettingsScreenUITests/testUnconnectedMainScreenNotificationsAndDiagnostics()",
+        "SettingsScreenUITests/testViewOnlyHidesUploadsAndAsksBeforeTurningOff()",
+        "SyncStatusUITests/testDetailLeadsToSettingsExplanation()",
+        "TrendsScreenUITests/testTrendsScreenRuInBothThemes()"
+      ],
+      "target": {
+        "containerPath": "container:health-sync.xcodeproj",
+        "identifier": "DDF294112F9659B3001E78E5",
+        "name": "health-syncUITests"
+      }
+    }
+  ],
+  "version": 1
+}

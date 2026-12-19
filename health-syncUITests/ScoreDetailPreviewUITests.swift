@@ -12,7 +12,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
             app.launchArguments = ["--ui-test-mode", "--score-preview", "--ui-test-force-light-mode",
                                    "-AppleLanguages", "(ru)", "-AppleLocale", "ru"]
             launchTestApplication(app)
-            XCTAssertTrue(app.staticTexts["score-headline"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["score-headline"].appears(timeout: 5))
             capture(name, app)
             let gauge = app.descendants(matching: .any)["score-gauge"]
             let original = gauge.label
@@ -33,7 +33,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
             let key = name == "energy" ? "energy" : "readiness"
             app.buttons["explanation-why-" + key].firstMatch.tap()
             let done = app.buttons["explanation-done"]
-            XCTAssertTrue(done.waitForExistence(timeout: 3))
+            XCTAssertTrue(done.appears(timeout: 3))
             XCTAssertTrue(app.descendants(matching: .any)["explanation-summary"].firstMatch.exists)
             capture(name + "-why", app)
             done.tap()
@@ -58,7 +58,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
                                    "-AppleLanguages", "(ru)", "-AppleLocale", "ru"]
             launchTestApplication(app)
             if name == "activity", panels.isEmpty {
-                XCTAssertTrue(app.descendants(matching: .any)["section-reading"].firstMatch.waitForExistence(timeout: 5))
+                XCTAssertTrue(app.descendants(matching: .any)["section-reading"].firstMatch.appears(timeout: 5))
                 capture(name, app)
                 app.terminate()
                 continue
@@ -67,7 +67,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
             for (index, panel) in panels.enumerated() {
                 let key = try XCTUnwrap(panel["key"] as? String)
                 let why = app.buttons["explanation-why-" + key].firstMatch
-                XCTAssertTrue(why.waitForExistence(timeout: 5))
+                XCTAssertTrue(why.appears(timeout: 5))
                 if index == 0 { capture(name, app) }
                 if !why.isHittable || why.frame.midY > app.frame.height * 0.73 {
                     let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.14, dy: 0.77))
@@ -77,7 +77,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
                 if name == "energy" { capture(name + "-" + key + "-detail", app) }
                 why.tap()
                 let done = app.buttons["explanation-done"]
-                XCTAssertTrue(done.waitForExistence(timeout: 3))
+                XCTAssertTrue(done.appears(timeout: 3))
                 XCTAssertTrue(app.descendants(matching: .any)["explanation-summary"].firstMatch.exists)
                 capture((index == 0 ? name : name + "-" + key) + "-why", app)
                 done.tap()
@@ -92,7 +92,7 @@ final class ScoreDetailPreviewUITests: XCTestCase {
                 origin.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.4)))
                 capture("activity-workouts", app)
                 app.descendants(matching: .any)["workout-toggle-1"].firstMatch.tap()
-                XCTAssertTrue(second.waitForExistence(timeout: 2))
+                XCTAssertTrue(second.appears(timeout: 2))
                 XCTAssertFalse(first.exists)
                 capture("activity-earlier", app)
             }

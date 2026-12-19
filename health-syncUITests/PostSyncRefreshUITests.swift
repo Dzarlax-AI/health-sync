@@ -17,7 +17,7 @@ final class PostSyncRefreshUITests: XCTestCase {
 
         app.tabBars.buttons["Today"].tap()
         let energy = app.descendants(matching: .any)["today-ring-energy"].firstMatch
-        XCTAssertTrue(energy.waitForExistence(timeout: 10))
+        XCTAssertTrue(energy.appears(timeout: 10))
         energy.tap()
         syncAndExpectNewFigures(after: 1, app)
 
@@ -25,11 +25,11 @@ final class PostSyncRefreshUITests: XCTestCase {
         let activity = app.buttons["trends-section-activity"]
         scrollToElement(activity, in: app, scrollView: app.scrollViews["trends-scroll"])
         activity.tap()
-        XCTAssertTrue(figures(2, app).waitForExistence(timeout: 10))
+        XCTAssertTrue(figures(2, app).appears(timeout: 10))
         let week = app.segmentedControls.buttons["7d"]
-        XCTAssertTrue(week.waitForExistence(timeout: 5))
+        XCTAssertTrue(week.appears(timeout: 5))
         week.tap()
-        XCTAssertTrue(figures(2, app).waitForExistence(timeout: 10))
+        XCTAssertTrue(figures(2, app).appears(timeout: 10))
         // The period and the scroll position survive the refresh.
         let scroll = app.scrollViews["section-scroll-activity"]
         scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.7))
@@ -48,9 +48,9 @@ final class PostSyncRefreshUITests: XCTestCase {
 
     @MainActor
     private func syncAndExpectNewFigures(after count: Int, _ app: XCUIApplication) {
-        XCTAssertTrue(figures(count, app).waitForExistence(timeout: 10))
+        XCTAssertTrue(figures(count, app).appears(timeout: 10))
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                              CFNotificationName("com.dzarlax.health-sync.ui-test.sync" as CFString), nil, nil, true)
-        XCTAssertTrue(figures(count + 1, app).waitForExistence(timeout: 30))
+        XCTAssertTrue(figures(count + 1, app).appears(timeout: 30))
     }
 }
