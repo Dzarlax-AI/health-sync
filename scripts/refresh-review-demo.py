@@ -30,6 +30,11 @@ def require_review(identity, metadata):
         raise RuntimeError("Refusing to write: review notifications are configured")
 
 
+def operation_id(anchor):
+    # Change the version when the generated samples change: the server keeps one receipt per id.
+    return "review-synthetic-" + anchor + "-v2"
+
+
 def make_payload(anchor, days=120):
     if not 30 <= days <= 120:
         raise ValueError("History length must be between 30 and 120 days")
@@ -40,7 +45,7 @@ def make_payload(anchor, days=120):
     series = defaultdict(list)
     units = {}
     nights, periods, episodes = [], [], []
-    generation = "review-synthetic-" + anchor + "-v1"
+    generation = operation_id(anchor)
     for index in range(days):
         date = end - timedelta(days=days - index - 1)
         midnight = datetime.combine(date, day_time(), zone)
@@ -76,7 +81,6 @@ def make_payload(anchor, days=120):
         add("blood_oxygen_saturation", "%", 97.2 + .4 * math.cos(phase), morning)
         add("respiratory_rate", "br/min", 15.8 + .3 * math.sin(weekly), morning)
         add("vo2_max", "ml/kg/min", 42 + 1.5 * math.sin(phase))
-        add("wrist_temperature", "degC", .08 * math.sin(weekly), morning)
         add("walking_heart_rate_average", "count/min", rhr + 28)
         period = {"wake_date": date.isoformat(), "source_epoch": "ReviewSeed.synthetic.v1",
                   "capture_completeness": "complete", "sync_generation": generation,
@@ -86,7 +90,20 @@ def make_payload(anchor, days=120):
         nights.append({**period, "metric_date": midnight.strftime("%Y-%m-%d %H:%M:%S %z"),
                        "source": "ReviewSeed Apple Watch"})
         finish = midnight.replace(hour=7)
-        episodes.append({"wake_date": date.isoformat(), "start": (finish - timedelta(hours=total)).isoformat(),
+        start = finish - timedelta(hours=total)
+        # The server reads night values only from samples inside the sleep episode. Heart rate needs
+        # 24 of them spread over the night and HRV needs 3, or 4 for full quality. The wrist temperature is absolute.
+        for minute in range(5, int(total * 60), 12):
+            part = minute / (total * 60)
+            add("heart_rate", "count/min", rhr + 2 - 5 * math.sin(math.pi * part) + 1.5 * math.sin(minute / 17),
+                start + timedelta(minutes=minute))
+        for step in range(6):
+            stamp = start + timedelta(minutes=30 + step * 65)
+            add("heart_rate_variability", "ms", hrv + 4 * math.sin(step * 1.9 + index), stamp)
+            add("respiratory_rate", "br/min", 14.6 + .3 * math.sin(weekly) + .4 * math.sin(step + index), stamp)
+            add("blood_oxygen_saturation", "%", 96.6 + .4 * math.cos(phase) + .5 * math.sin(step * 1.3 + index), stamp)
+        add("wrist_temperature", "degC", 35.6 + .12 * math.sin(weekly), start + timedelta(minutes=10))
+        episodes.append({"wake_date": date.isoformat(), "start": start.isoformat(),
                          "end": finish.isoformat(), "source": "ReviewSeed Apple Watch",
                          "source_epoch": period["source_epoch"], "sync_generation": generation})
     return {"data": {"metrics": [{"name": name, "units": units[name], "data": points}
@@ -149,7 +166,7 @@ def remote_apply(anchor, days):
                        for metric in payload["data"]["metrics"] for point in metric["data"])
     if latest_stamp > datetime.now(latest_stamp.tzinfo):
         raise RuntimeError("Generated samples must not be in the future")
-    operation = "review-synthetic-" + anchor + "-v1"
+    operation = operation_id(anchor)
     existing = sql("SELECT coalesce(json_agg(json_build_object('id',id,'state',processing_status)),'[]'::json) "
                    "FROM health_review.health_records WHERE automation_id='" + operation + "';")
     if existing:
