@@ -28,8 +28,56 @@ open health-sync.xcodeproj
 # Build from CLI (simulator)
 xcodebuild -scheme health-sync -destination 'platform=iOS Simulator,name=iPhone 16' build
 
-# Run tests
-xcodebuild -scheme health-sync -destination 'platform=iOS Simulator,name=iPhone 16' test
+# Run tests (iPhone 17 Pro simulator; see "Test plans" for which plan to use)
+xcodebuild test -scheme health-sync -testPlan Smoke -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
+### Test plans
+
+GitHub CI does not run the iOS tests, so run them locally. The plans are in
+`TestPlans/`:
+
+| Plan | When | What |
+|---|---|---|
+| `Smoke` | every fix, before a commit or PR | all unit tests and a short UI pass over every screen |
+| `Full` (default) | before a release, or after a change to navigation, layout or fixtures | all unit tests and every UI check |
+| `Capture` | when you need new screenshots or the launch time | App Store and Settings screenshots, score previews, `testLaunchPerformance` |
+
+```bash
+# Full plan, before a release
+xcodebuild test -scheme health-sync -testPlan Full -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+
+# Screenshots; they are attachments in the result bundle
+xcodebuild test -scheme health-sync -testPlan Capture -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -resultBundlePath /tmp/capture.xcresult
+xcrun xcresulttool export attachments --path /tmp/capture.xcresult --output-path /tmp/capture
+
+# One suite while working on a screen
+xcodebuild test -scheme health-sync -testPlan Full -only-testing:health-syncUITests/SettingsScreenUITests -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
+A new UI test joins `Full` by itself; add it to `Smoke.xctestplan` only if it
+guards a main path. Keep UI tests fast:
+
+- Use `element.appears(timeout:)`, not `waitForExistence`: the system call
+  takes at least one second even when the element is already there.
+- Each app launch costs several seconds. Check several things in one launch and
+  use `inBothThemes` for light and dark.
+- Check texts, translations and state rules in unit tests
+  (`UITextLocalizationTests`), not with one launch per language.
+- `--ui-test-mode` turns animations off.
+- Drag at 400 points a second, as `scrollToElement` does. Above about 500 the
+  list coasts and the test waits two more seconds.
+
+Measured on 2026-12-19, with the simulator start: `Smoke` about 6 minutes,
+`Full` 14, `Capture` 3.5. Run one UI test session at a time: simulators of two
+sessions exhaust the memory and slow each other down.
+
+Two simulators cut `Full` to 8-9 minutes, and all UI checks passed in both runs.
+This is off by default because it takes several GB more memory. When nothing
+else runs, add:
+
+```bash
+-parallel-testing-enabled YES -parallel-testing-worker-count 2
 ```
 
 ## Architecture
