@@ -73,13 +73,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     private func refreshPushRegistrationIfEnabled(_ application: UIApplication) {
         Task { await PushRegistrationManager.shared.drainPendingDeregistrations() }
-        guard UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey) else {
+        guard ViewerMode.pushEnabled else {
             return
         }
         Task {
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()
-            guard UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey),
+            guard ViewerMode.pushEnabled,
                   settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
             else { return }
             application.registerForRemoteNotifications()

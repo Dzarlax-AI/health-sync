@@ -209,6 +209,13 @@ struct ScreenValueChartView: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let coverage = block.coverageText, !coverage.isEmpty {
+                Text(verbatim: coverage)
+                    .font(.dsCaption)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("chart-coverage")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(block.compact ? .dsSpacingSm : .dsSpacing)
@@ -268,10 +275,15 @@ struct ScreenValueChartView: View {
         let scaled = Group {
             if let domain { styled.chartYScale(domain: domain) } else { styled }
         }
+        let xScaled = Group {
+            if !isBar, let xDomain = ScreenBlockPresentation.paddedDateDomain(dates) {
+                scaled.chartXScale(domain: xDomain)
+            } else { scaled }
+        }
         if block.compact {
-            scaled.chartXAxis(.hidden).chartYAxis(.hidden)
+            xScaled.chartXAxis(.hidden).chartYAxis(.hidden)
         } else {
-            scaled
+            xScaled
                 .chartYAxis {
                     AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine().foregroundStyle(Color.dsHorizonBorder)
@@ -482,16 +494,10 @@ struct ScreenTileView: View {
 
     var body: some View {
         let tone = ScreenBlockPresentation.tileTone(tile.tone)
-        let asOf = ScreenBlockPresentation.asOfText(tile.asOf, screenDate: response.date)
+        let asOf = ScreenBlockPresentation.tileAsOfText(tile, screenDate: response.date, lang: response.lang)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Label {
-                    Text(verbatim: tile.title)
-                } icon: {
-                    if let symbol = ScreenBlockPresentation.symbol(tile.icon) { Image(systemName: symbol) }
-                }
-                .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                MonitorTileLabel(title: tile.title, symbol: ScreenBlockPresentation.symbol(tile.icon))
                 Spacer(minLength: 0)
                 if let action = tile.action {
                     ScreenWhyButton(action: action, subject: tile.title, compact: true, onAction: onAction)
@@ -518,7 +524,7 @@ struct ScreenTileView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = ScreenBlockPresentation.tileNote(tile) {
-                Text(verbatim: note)
+                Text(verbatim: DisplayFormat.keepingUnits(note))
                     .font(.caption2)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -535,5 +541,194 @@ struct ScreenTileView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.tileAccessibilityText(tile)))
         .accessibilityIdentifier("screen-tile-\(tile.id)")
+    }
+}
+
+
+// MARK: - Comparison (catalog v10)
+
+/// Period comparison: one row per metric, "now / before" values, the change,
+/// a status capsule and day coverage. Every string comes from the server.
+struct ScreenComparisonView: View {
+    let block: ScreenComparisonBlock
+    let response: ScreenResponse
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
+            let headline = groups.cards.isEmpty ? ScreenBlockPresentation.steadyHeadline(response) : nil
+            if headline == nil {
+                ScreenBlockHeader(common: block.common, response: response)
+            } else {
+                ScreenCaptionLine(asOf: ScreenBlockPresentation.asOfText(block.common.asOf, screenDate: response.date),
+                                  preliminary: ScreenBlockPresentation.preliminaryText(state: block.common.state, labels: response.labels))
+            }
+            VStack(spacing: .dsSpacingSm) {
+                ForEach(groups.cards, id: \.id) { row in
+                    ScreenTap(navigation: row.navigation) {
+                        ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize)
+                    }
+                }
+                if let first = groups.steady.first {
+                    ScreenComparisonSteadyGroup(title: headline?.title ?? first.statusText,
+                                                detail: headline?.body,
+                                                subtitle: headline == nil ? nil : block.common.title,
+                                                isHeadline: headline != nil, rows: groups.steady)
+                }
+            }
+            // Which days are compared is a footnote, not a second heading.
+            Text(verbatim: [block.periodText, block.note].compactMap { $0 }.joined(separator: " · "))
+                .font(.dsCaption)
+                .foregroundStyle(Color.dsHorizonTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("screen-comparison")
+    }
+}
+
+/// Metrics that did not noticeably change: one line each instead of a card.
+struct ScreenComparisonSteadyGroup: View {
+    let title: String
+    /// The headline's own explanation.
+    var detail: String?
+    var subtitle: String?
+    /// The title is the conclusion of the whole period, not a group label.
+    var isHeadline = false
+    let rows: [ScreenComparisonRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(isHeadline ? .system(.title3, design: .rounded).weight(.semibold) : .dsCaption.weight(.semibold))
+                    .foregroundStyle(isHeadline ? Color.dsHorizonText : Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.dsBodySm)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, isHeadline ? 8 : 4)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Divider() }
+                ScreenTap(navigation: row.navigation) { line(row) }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .horizonSurface(cornerRadius: 18)
+    }
+
+    private func line(_ row: ScreenComparisonRow) -> some View {
+        let baseline = [row.baselineLabel, row.baselineText].compactMap { $0 }.joined(separator: " ")
+        let details = [row.baselineText == nil ? nil : baseline, ScreenBlockPresentation.visibleCoverage(row)]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 1) {
+            DSAdaptiveRow {
+                Text(verbatim: row.label)
+                    .font(.dsBodySm)
+                    .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                if let value = row.valueText {
+                    Text(verbatim: value)
+                        .font(.dsBodySm.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(Color.dsHorizonText)
+                }
+            }
+            if !details.isEmpty {
+                Text(verbatim: details)
+                    .font(.caption2).monospacedDigit()
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.comparisonAccessibilityText(row)))
+        .accessibilityIdentifier("screen-comparison-\(row.id)")
+    }
+}
+
+struct ScreenComparisonRowView: View {
+    let row: ScreenComparisonRow
+    let stacked: Bool
+
+    /// A number with its optional small caption underneath.
+    private func comparisonCell(_ text: String, caption: String?, font: Font, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: text)
+                .font(font)
+                .foregroundStyle(color).monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+            if let caption {
+                Text(verbatim: caption)
+                    .font(.caption2)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    var body: some View {
+        let color = ScreenBlockPresentation.comparisonColor(row)
+        VStack(alignment: .leading, spacing: 6) {
+            DSAdaptiveRow {
+                Text(verbatim: row.label)
+                    .font(.dsBody.weight(.semibold))
+                    .foregroundStyle(Color.dsHorizonText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                Text(verbatim: row.statusText)
+                    .font(.dsCaption.weight(.semibold))
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(color.opacity(0.15)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if row.valueText != nil || row.baselineText != nil || row.changeText != nil {
+                let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                layout {
+                    if let value = row.valueText {
+                        comparisonCell(value, caption: row.valueLabel,
+                                       font: .system(.title3, design: .rounded).weight(.semibold),
+                                       color: Color.dsHorizonText)
+                    }
+                    if let baseline = row.baselineText {
+                        comparisonCell(baseline, caption: row.baselineLabel, font: .dsBodySm,
+                                       color: Color.dsHorizonTextSecondary)
+                    }
+                    if let change = row.changeText {
+                        comparisonCell(change, caption: row.changeLabel, font: .dsBodySm.weight(.semibold), color: color)
+                    }
+                }
+            }
+            if let coverage = ScreenBlockPresentation.visibleCoverage(row) {
+                Text(verbatim: coverage)
+                    .font(.caption2)
+                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .horizonSurface(cornerRadius: 18)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.comparisonAccessibilityText(row)))
+        .accessibilityIdentifier("screen-comparison-\(row.id)")
     }
 }

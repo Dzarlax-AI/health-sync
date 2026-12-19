@@ -199,6 +199,9 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     }
 
     private func send(_ request: URLRequest) async throws -> (object: JSONObject, http: HTTPURLResponse) {
+        // Every upload ends here, so a run that started before view only was
+        // turned on stops too. Cancelled keeps its data pending for later.
+        guard ViewerMode.allows(method: request.httpMethod) else { throw SyncTransportError.cancelled }
         let (data, response) = try await data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SyncTransportError.network }
         guard !(300..<400).contains(http.statusCode) else { throw SyncTransportError.redirected }

@@ -15,6 +15,24 @@ nonisolated struct WorkoutFeed: Decodable, Equatable, Sendable {
     let title, empty: String
     let sessions: [Session]
 
+    func initialSelection(_ target: String?) -> String? {
+        if let target, sessions.contains(where: { $0.id == target }) { return target }
+        return sessions.first?.id
+    }
+
+    /// Selection after a refresh changed the first session. A session the user
+    /// opened, or closing all of them, stays; only a removed one is replaced.
+    func selectionAfterRefresh(_ expanded: String?, previousFirst: String?, target: String?, userChose: Bool) -> String? {
+        guard let expanded else { return userChose ? nil : initialSelection(target) }
+        if !contains(expanded) { return initialSelection(target) }
+        return expanded == previousFirst && !userChose ? initialSelection(target) : expanded
+    }
+
+    func contains(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return sessions.contains { $0.id == id }
+    }
+
     func focused(_ id: String?) -> [Session] {
         guard let id, let target = sessions.first(where: { $0.id == id }) else { return sessions }
         return [target] + sessions.filter { $0.id != id }
@@ -93,22 +111,23 @@ struct WorkoutHistoryView: View {
     let feed: WorkoutFeed
     let target: String?
     @State private var expanded: String?
+    @State private var userChose = false
 
     init(feed: WorkoutFeed, target: String?) {
         self.feed = feed
         self.target = target
-        _expanded = State(initialValue: target)
+        _expanded = State(initialValue: feed.initialSelection(target))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             Text(feed.title).font(.headline).accessibilityAddTraits(.isHeader)
             if feed.sessions.isEmpty { Text(feed.empty).font(.dsBodySm) }
-            ForEach(feed.focused(target)) { session in
+            ForEach(Array(feed.focused(target).enumerated()), id: \.element.id) { index, session in
                 Divider()
                 DisclosureGroup(isExpanded: Binding(
                     get: { expanded == session.id },
-                    set: { expanded = $0 ? session.id : nil }
+                    set: { userChose = true; expanded = $0 ? session.id : nil }
                 )) {
                     VStack(alignment: .leading, spacing: .dsSpacingSm) {
                         if let analysis = session.analysis {
@@ -122,6 +141,7 @@ struct WorkoutHistoryView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)
+                    .accessibilityIdentifier("workout-details-\(index)")
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
@@ -132,6 +152,7 @@ struct WorkoutHistoryView: View {
                         Spacer()
                         Text(session.duration).fontWeight(.semibold)
                     }
+                    .accessibilityIdentifier("workout-toggle-\(index)")
                 }
                 .font(.dsBodySm)
             }
@@ -139,5 +160,14 @@ struct WorkoutHistoryView: View {
         .padding(.dsSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .horizonSurface()
+        .onChange(of: target) { userChose = false; expanded = feed.initialSelection(target) }
+        .onChange(of: feed.contains(target)) { _, available in
+            // A requested workout that arrives on a later refresh opens, unless
+            // the user has already picked another one.
+            if available, !userChose { expanded = feed.initialSelection(target) }
+        }
+        .onChange(of: feed.sessions.first?.id) { old, _ in
+            expanded = feed.selectionAfterRefresh(expanded, previousFirst: old, target: target, userChose: userChose)
+        }
     }
 }

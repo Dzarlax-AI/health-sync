@@ -313,6 +313,21 @@ struct HealthSyncTransportTests {
         return data
     }
 
+    @Test func viewerModeBlocksUploadsButNotTheConnectionTest() async throws {
+        let packet = try syntheticSleepCandidatePacket()
+        let transport = makeTransport()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"], body: Data(#"{"status":"ok","id":1}"#.utf8))
+        try await ViewerMode.$override.withValue(true) {
+            await #expect(throws: SyncTransportError.cancelled) {
+                try await transport.uploadSleepCandidates(packet, configuration: testConfiguration())
+            }
+            #expect(StubURLProtocol.lastRequest() == nil)
+            try await transport.validate(configuration: testConfiguration())
+        }
+        #expect(StubURLProtocol.lastRequest()?.httpMethod == "GET")
+    }
+
     private func makeTransport() -> URLSessionSyncTransport {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]

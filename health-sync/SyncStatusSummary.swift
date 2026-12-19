@@ -35,9 +35,11 @@ struct SyncStatusSummary: Equatable {
     let lastAcceptedAt: Date?
     let primaryAction: SyncPrimaryAction
     let canSync: Bool
+    let viewerOnly: Bool
 
-    init(state: SyncUIState) {
+    init(state: SyncUIState, viewerOnly: Bool = ViewerMode.isOn) {
         status = state.status
+        self.viewerOnly = viewerOnly && state.status == .disabled
         primaryAction = state.primaryAction
         canSync = state.canSync
         // A disabled channel keeps its saved retry and failure, but the engine
@@ -125,6 +127,7 @@ struct SyncStatusSummary: Equatable {
 
     /// One short line for the Today pill.
     func pillText(now: Date = .now) -> String {
+        if viewerOnly { return String(localized: "View only") }
         switch status {
         case .accepted: return String(localized: "Updated")
         case .noData: return String(localized: "No new Health data")
@@ -171,6 +174,7 @@ struct SyncStatusSummary: Equatable {
 
     /// Headline of the detail sheet.
     var headline: String {
+        if viewerOnly { return String(localized: "View only") }
         if let cause { return Self.headline(for: cause) }
         switch status {
         case .accepted: return String(localized: "Everything is sent")
@@ -201,6 +205,7 @@ struct SyncStatusSummary: Equatable {
 
     /// What happened, in one or two plain sentences.
     var explanation: String {
+        if viewerOnly { return String(localized: "This device shows the dashboard. It does not read Apple Health or send data.") }
         if let cause { return Self.explanation(for: cause) }
         switch status {
         case .accepted: return String(localized: "Your Health data reached the server.")
@@ -239,6 +244,7 @@ struct SyncStatusSummary: Equatable {
 
     /// Answers "do I need to do anything?".
     var whatToDo: String {
+        if viewerOnly { return String(localized: "Nothing. To send data from this device, turn off view only in Account & server.") }
         if status == .notConfigured || primaryAction == .configure || cause == .serverSettings {
             return String(localized: "Yes: open the server settings and check the address and key.")
         }

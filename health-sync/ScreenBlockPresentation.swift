@@ -9,8 +9,36 @@ enum ScreenBlockPresentation {
     static func renderedBlocks(_ response: ScreenResponse) -> [ScreenBlock] {
         var out: [ScreenBlock] = []
         if let hero = response.hero, hero.isRenderable { out.append(hero) }
-        out.append(contentsOf: response.renderableBlocks)
+        let promoted = energyVerdict(response)?.common.id ?? steadyHeadline(response)?.common.id
+        out.append(contentsOf: response.renderableBlocks.filter { $0.id != promoted })
         return out
+    }
+
+    /// "No noticeable changes" above a list where nothing changed says the same
+    /// twice: the list takes it as its own title.
+    static func steadyHeadline(_ response: ScreenResponse) -> ScreenCalloutBlock? {
+        guard case .callout(let headline) = response.renderableBlocks.first(where: { $0.id == "trends.headline" }),
+              headline.navigation == nil, headline.action == nil, headline.common.navigation == nil,
+              headline.common.action == nil, headline.lines.isEmpty, headline.badge == nil, headline.note == nil,
+              headline.common.state == .ready, headline.common.asOf == nil,
+              response.renderableBlocks.contains(where: {
+                  guard case .comparison(let block) = $0 else { return false }
+                  let groups = comparisonGroups(block.rows)
+                  return groups.cards.isEmpty && !groups.steady.isEmpty
+              }) else { return nil }
+        return headline
+    }
+
+    /// Only a plain verdict can move into the hero. Rich or linked callouts
+    /// must keep their normal renderer and navigation targets.
+    static func energyVerdict(_ response: ScreenResponse) -> ScreenCalloutBlock? {
+        guard response.explanation?.key == "energy",
+              case .callout(let verdict) = response.renderableBlocks.first(where: { $0.id == "energy.verdict" }),
+              verdict.navigation == nil, verdict.action == nil, verdict.common.navigation == nil,
+              verdict.common.action == nil, verdict.lines.isEmpty, verdict.badge == nil,
+              verdict.note == nil, verdict.common.title == nil,
+              verdict.common.state == .ready, verdict.common.asOf == nil else { return nil }
+        return verdict
     }
 
     static func renderedIDs(_ response: ScreenResponse) -> [String] {
@@ -33,10 +61,12 @@ enum ScreenBlockPresentation {
         case .ringRow: "ring_row"
         case .chartLine: "chart_line"
         case .chartBar: "chart_bar"
+        case .metricSeries: "metric_series"
         case .text: "text"
         case .stat: "stat"
         case .callout: "callout"
         case .tileGrid: "tile_grid"
+        case .comparison: "comparison"
         case .unsupported: "unsupported"
         }
     }
@@ -93,6 +123,21 @@ enum ScreenBlockPresentation {
     /// readable and differs from the screen's own date.
     static func asOfText(_ asOf: String?, screenDate: String?) -> String? {
         LatestDating.shortDate(asOf, today: screenDate)
+    }
+
+    /// The tile's date, unless its state line already names that day
+    /// («данные за 17 дек» / «17 дек.»).
+    /// The state is in the content language, which may differ from the app's.
+    static func tileAsOfText(_ tile: ScreenTile, screenDate: String?, lang: String?) -> String? {
+        guard let date = asOfText(tile.asOf, screenDate: screenDate) else { return nil }
+        let content = lang.flatMap {
+            LatestDating.shortDate(tile.asOf, today: screenDate, locale: DisplayFormat.formattingLocale(for: Locale(identifier: $0)))
+        }
+        let named = [date, content].compactMap { $0 }.contains {
+            let day = $0.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return tile.stateText?.localizedCaseInsensitiveContains(day) == true
+        }
+        return named ? nil : date
     }
 
     /// The quiet «preliminary» caption, only for a preliminary block and
@@ -273,6 +318,39 @@ extension ScreenBlockPresentation {
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// VoiceOver text of a comparison row: the strings the server sent, in reading order.
+    static func comparisonAccessibilityText(_ row: ScreenComparisonRow) -> String {
+        func labelled(_ label: String?, _ text: String?) -> String? {
+            guard let text, !text.isEmpty else { return nil }
+            guard let label, !label.isEmpty else { return text }
+            return "\(label) \(text)"
+        }
+        return [row.label, labelled(row.valueLabel, row.valueText), labelled(row.baselineLabel, row.baselineText),
+                labelled(row.changeLabel, row.changeText), row.statusText, row.coverageText]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Rows without a noticeable change share one compact group under the
+    /// server's own status text; everything else keeps its card and order.
+    static func comparisonGroups(_ rows: [ScreenComparisonRow]) -> (cards: [ScreenComparisonRow], steady: [ScreenComparisonRow]) {
+        guard let title = rows.first(where: { $0.status == .stable && $0.statusKnown })?.statusText else { return (rows, []) }
+        let isSteady = { (row: ScreenComparisonRow) in
+            row.status == .stable && row.statusKnown && row.statusText == title && row.valueText != nil
+        }
+        let steady = rows.filter(isSteady)
+        guard steady.count > 1 else { return (rows, []) }
+        return (rows.filter { !isSteady($0) }, steady)
+    }
+
+    /// Day coverage matters only when days are missing.
+    static func visibleCoverage(_ row: ScreenComparisonRow) -> String? {
+        if let days = row.days, let withData = row.daysWithData, withData >= days { return nil }
+        return row.coverageText
+    }
+
+    /// Status capsule colour: the row's tone, neutral when the server sent none.
+    static func comparisonColor(_ row: ScreenComparisonRow) -> Color { toneColor(row.tone) }
+
     /// VoiceOver value of a ring item.
     static func ringAccessibilityValue(_ item: ScreenRingItem) -> String {
         [item.valueText, item.caption].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
@@ -338,10 +416,16 @@ extension ScreenBlockPresentation {
         }.sorted { $0.0 < $1.0 }
         var run = Dictionary(uniqueKeysWithValues: series.map { ($0.id, 0) })
         var open = Set<String>()
+        var lastDate: [String: Date] = [:]
         var marks: [ValueMark] = []
         for (date, point) in dated {
             for s in series {
                 if let v = point.values[s.id], v.isFinite {
+                    // A missing calendar day is a gap by contract: the run ends.
+                    if open.contains(s.id), let last = lastDate[s.id], date.timeIntervalSince(last) > 1.5 * 86_400 {
+                        run[s.id, default: 0] += 1
+                    }
+                    lastDate[s.id] = date
                     open.insert(s.id)
                     marks.append(ValueMark(series: s.id, date: date, value: v, run: run[s.id] ?? 0))
                 } else if open.remove(s.id) != nil {
@@ -350,6 +434,27 @@ extension ScreenBlockPresentation {
             }
         }
         return marks
+    }
+
+    /// Run index per date for one series' dates: a new run starts where two
+    /// consecutive dates are more than one calendar day apart.
+    static func segmentIDs(_ dates: [Date]) -> [Int] {
+        var ids: [Int] = []
+        var run = 0
+        var previous: Date?
+        for date in dates.sorted() {
+            if let p = previous, date.timeIntervalSince(p) > 1.5 * 86_400 { run += 1 }
+            ids.append(run)
+            previous = date
+        }
+        return ids
+    }
+
+    /// X domain for line charts: the date span padded by half a day on each
+    /// side so edge points are not clipped by the plot edge.
+    static func paddedDateDomain(_ dates: [Date]) -> ClosedRange<Date>? {
+        guard let first = dates.min(), let last = dates.max() else { return nil }
+        return first.addingTimeInterval(-43_200)...last.addingTimeInterval(43_200)
     }
 
     /// Marks that stand alone in their run (a line cannot show them, so they

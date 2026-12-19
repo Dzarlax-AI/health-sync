@@ -244,7 +244,7 @@ struct SleepView: View {
                             }
                         }
                         .frame(width: contentWidth, alignment: .leading)
-                        .padding(.top, .dsSpacingXl)
+                        .padding(.top, .dsSpacing)
                         .padding(.bottom, .dsTabBarClearance)
                         .frame(maxWidth: .infinity)
                     }
@@ -255,6 +255,11 @@ struct SleepView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 async let content: Void = screen.refresh(builtIn: builtInLoads, load: load)
+                async let insights: Void = todayInsights.refresh()
+                _ = await (content, insights)
+            }
+            .refreshAfterSync {
+                async let content: Void = screen.refresh(builtIn: builtInLoads, fresh: true, load: load)
                 async let insights: Void = todayInsights.refresh()
                 _ = await (content, insights)
             }
@@ -288,7 +293,7 @@ struct SleepView: View {
                 Task { await screen.refresh() }
             }
         }
-        if response.renderableBlocks.isEmpty && !response.hasRenderableHero {
+        if response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.panels.isEmpty {
             DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
             DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
         }
@@ -589,12 +594,12 @@ extension SleepScreenController {
     /// the screen request so the built-in content is not held up; when a
     /// shown server screen goes away on refresh, they run after it. A refresh
     /// that skips them marks the built-in data as needing a refresh.
-    func refresh(builtIn: SleepBuiltInLoads, load: @escaping @MainActor () async -> Void) async {
+    func refresh(builtIn: SleepBuiltInLoads, fresh: Bool = false, load: @escaping @MainActor () async -> Void) async {
         if isShowingServerScreen {
             await refresh()
-            if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(load) }
+            if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(fresh: fresh, load) }
         } else {
-            async let content: Void = builtIn.run(load)
+            async let content: Void = builtIn.run(fresh: fresh, load)
             await refresh()
             await content
         }
@@ -620,10 +625,16 @@ final class SleepBuiltInLoads {
     private(set) var needsRefresh = true
     private var inFlight: Task<Void, Never>?
 
-    func run(_ load: @escaping @MainActor () async -> Void) async {
-        if let inFlight {
-            await inFlight.value
-            return
+    /// Joins a running load. `fresh` asks for data newer than this call, so it
+    /// waits for the running load and then loads again.
+    func run(fresh: Bool = false, _ load: @escaping @MainActor () async -> Void) async {
+        if let running = inFlight {
+            await running.value
+            guard fresh, !Task.isCancelled else { return }
+            if let newer = inFlight, newer != running {
+                await newer.value
+                return
+            }
         }
         let task = Task { await load() }
         inFlight = task

@@ -397,6 +397,31 @@ private struct TodayMonitorTileLink: View {
     }
 }
 
+/// Tile name with its symbol. A slightly long name shrinks to stay on one line
+/// before it wraps, so it leaves no gap under its neighbour's name.
+struct MonitorTileLabel: View {
+    let title: String
+    let symbol: String?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            label(.dsCaption).fixedSize()
+            label(.caption2).fixedSize()
+            label(.dsCaption).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(Color.dsHorizonTextSecondary)
+    }
+
+    private func label(_ font: Font) -> some View {
+        Label {
+            Text(verbatim: title)
+        } icon: {
+            if let symbol { Image(systemName: symbol) }
+        }
+        .font(font)
+    }
+}
+
 /// A compact card in the `DomainValueCard` family: a plain label line
 /// (icon, label, "?") without a tinted band, then the value, the
 /// personal-range bar, the status word and the server's range caption.
@@ -410,9 +435,7 @@ struct TodayMonitorTileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Label { Text(verbatim: tile.label) } icon: { Image(systemName: icon) }
-                    .font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                MonitorTileLabel(title: tile.label, symbol: icon)
                 Spacer(minLength: 0)
                 if let key = tile.explanationKey {
                     ExplanationWhyButton(key: key, date: date, subject: tile.label, compact: true)
@@ -458,7 +481,7 @@ struct TodayMonitorTileView: View {
 
     private var noteLine: String? {
         let parts = [tile.rangeText, tile.note].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : DisplayFormat.keepingUnits(parts.joined(separator: " · "))
     }
 
     private var accessibilityText: String {

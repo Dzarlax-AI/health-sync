@@ -79,9 +79,9 @@ struct MetricsView: View {
                     }
                 }
             }
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .navigationTitle("Metrics")
-            .navigationBarTitleDisplayMode(.large)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
             .refreshable { await load() }
             .task { await load() }
@@ -98,13 +98,14 @@ struct MetricsView: View {
         NavigationLink(destination: MetricDetailView(
             metric: metric.name,
             displayName: metric.displayName,
-            unit: metric.units,
+            // Already in the content language when the server names it.
+            unit: metric.unitMetadata.displayUnit ?? metric.units,
             unitStatus: metric.unitStatus,
             variantLabel: metric.variantDescription(hasNameCollision: hasNameCollision),
             catalogAxis: DashboardChartScale.AxisHint(min: metric.axisMin, max: metric.axisMax).nonEmpty
         )) {
             HStack(spacing: .dsSpacing) {
-                Image(systemName: "waveform.path.ecg")
+                Image(systemName: MetricSymbol.name(for: metric.name))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.dsAccent)
                     .frame(width: 38, height: 38)

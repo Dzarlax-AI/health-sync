@@ -24,6 +24,7 @@ nonisolated enum SummedSampleDedup {
         let start: Date
         let end: Date
         let value: Double
+        var device: MetricSource? = nil
     }
 
     /// One hour interval of the statistics collection, with the source the
@@ -46,6 +47,29 @@ nonisolated enum SummedSampleDedup {
         let date: Date
         let value: Double
         let source: String
+    }
+
+    /// The devices behind the hours that are sent: samples of the chosen app,
+    /// or of every app where HealthKit's merged sum is used.
+    static func devices(buckets: [Bucket], samples: [Sample]) -> Set<MetricSource> {
+        let buckets = buckets.sorted { $0.start < $1.start }
+        var found: Set<MetricSource> = []
+        for sample in samples {
+            guard let device = sample.device, !found.contains(device) else { continue }
+            var low = 0, high = buckets.count
+            while low < high {
+                let middle = (low + high) / 2
+                if buckets[middle].end <= sample.start { low = middle + 1 } else { high = middle }
+            }
+            while low < buckets.count, buckets[low].start < sample.end || buckets[low].start == sample.start {
+                if buckets[low].isMergedSum || buckets[low].sourceBundle == sample.sourceBundle {
+                    found.insert(device)
+                    break
+                }
+                low += 1
+            }
+        }
+        return found
     }
 
     // MARK: Source choice (Apple Health rule: Watch first, then iPhone)

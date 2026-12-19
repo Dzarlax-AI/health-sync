@@ -153,11 +153,15 @@ struct AccountServerView: View {
     let onTestConnection: () -> Void
     let onCommit: () -> Void
 
+    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
     @State private var confirmSignOut = false
+    @State private var confirmViewerOff = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
+                // Before the key, so the choice is made before the first sync.
+                deviceRoleCard
                 serverCard
                 accountCard
                 reportsCard
@@ -170,6 +174,12 @@ struct AccountServerView: View {
         .background(Color.dsHorizonBackground)
         .navigationTitle("Account & server")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Turn off view only?", isPresented: $confirmViewerOff) {
+            Button("Turn off") { ViewerMode.set(false) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own.")
+        }
         .alert("Sign out?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 let signedOut = SignOutAction.perform(deleteKey: { try KeychainStore.shared.write("") }) {
@@ -186,12 +196,60 @@ struct AccountServerView: View {
         }
     }
 
+    private var deviceRoleCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "What is this device for?")
+                .padding(.bottom, .dsSpacingSm)
+            roleOption("Send and view data",
+                       text: "Reads Apple Health here and sends it to your server. Choose this on the iPhone that collects your data.",
+                       selected: !viewerMode, id: "device-role-sync") {
+                if viewerMode { confirmViewerOff = true }
+            }
+            Divider().padding(.leading, .dsSpacing)
+            roleOption("View only",
+                       text: "Shows what is already on your server. Choose this on a second device. It does not read Apple Health, send data, answer questions or get push notifications.",
+                       selected: viewerMode, id: "device-role-viewer") {
+                if !viewerMode { ViewerMode.set(true) }
+            }
+        }
+        .dsCard()
+    }
+
+    private func roleOption(_ title: LocalizedStringKey, text: LocalizedStringKey, selected: Bool,
+                            id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: .dsSpacing) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.dsAccent : Color.dsHorizonTextSecondary)
+                    .frame(minWidth: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: .dsSpacingXs) {
+                    Text(title)
+                        .font(.dsBody)
+                        .foregroundStyle(Color.dsHorizonText)
+                    Text(text)
+                        .font(.dsCaption)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, .dsSpacing)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
     private var serverCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: "Server connection")
 
             VStack(alignment: .leading, spacing: .dsSpacing) {
-                ServerSummaryRow(serverURL: serverURL, apiKey: apiKey, state: connectionState)
+                ServerSummaryRow(serverURL: serverURL, apiKey: apiKey, state: connectionState,
+                                 accountName: account?.username)
 
                 Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
                     .font(.dsCaption)

@@ -6,7 +6,7 @@ import SwiftUI
 /// it carries no health or business rules.
 struct DashboardError: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case missingConfig, invalidURL, configurationChanged
+        case missingConfig, invalidURL, configurationChanged, viewerOnly
         case unauthorized, offline, serverUnavailable, unreachable
         case unexpectedResponse, other
     }
@@ -55,6 +55,8 @@ struct DashboardError: Equatable, Sendable {
             return .init(kind: .configurationChanged,
                          message: String(localized: "Server configuration changed while the request was in flight"),
                          detail: nil)
+        case .viewerOnly:
+            return .init(kind: .viewerOnly, message: error.localizedDescription, detail: nil)
         case .redirected:
             return .init(kind: .unauthorized, message: authMessage, detail: "HTTP redirect")
         case .http(let code, let body):

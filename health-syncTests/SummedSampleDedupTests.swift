@@ -33,6 +33,25 @@ struct SummedSampleDedupTests {
         S(uuid: uuid, sourceBundle: bundle, start: start, end: end, value: value)
     }
 
+    /// An app that shares the chosen source's name but gave no value is not named.
+    @Test func onlyContributingAppsNameTheirDevice() {
+        func s(_ bundle: String, _ model: String, _ start: Double, _ end: Double) -> S {
+            S(uuid: "\(bundle)\(start)", sourceBundle: bundle, start: h(start), end: h(end), value: 1,
+              device: MetricSource(source: "Shared", bundle: bundle, productType: model))
+        }
+        func b(_ hour: Int, merged: Bool = false) -> B {
+            B(start: h(Double(hour)), end: h(Double(hour + 1)), sourceName: "Shared", sourceBundle: "app.a",
+              value: 1, isMergedSum: merged)
+        }
+        let samples = [s("app.a", "Model1", 0.5, 2.5), s("app.b", "Model2", 1, 1), s("app.a", "Model3", 5, 6)]
+        func models(_ buckets: [B]) -> Set<String?> {
+            Set(SummedSampleDedup.devices(buckets: buckets, samples: samples).map(\.productType))
+        }
+        #expect(models([b(1), b(0), b(2)]) == ["Model1"])
+        #expect(models([b(0), b(1, merged: true)]) == ["Model1", "Model2"])
+        #expect(models([b(3), b(4)]) == [])
+    }
+
     @Test func threeIdenticalDailySamplesCountOnce() {
         // Withings daily basal written three times: same source, start, end.
         let day = (0..<3).map { sample("UUID-\($0)", withings, h(0), h(24), 1_968) }

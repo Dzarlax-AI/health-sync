@@ -1,6 +1,402 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "What is this device for?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is this device for?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для чего это устройство?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čemu služi ovaj uređaj?"
+          }
+        }
+      }
+    },
+    "Send and view data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send and view data"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлять и смотреть данные"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slanje i pregled podataka"
+          }
+        }
+      }
+    },
+    "Reads Apple Health here and sends it to your server. Choose this on the iPhone that collects your data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reads Apple Health here and sends it to your server. Choose this on the iPhone that collects your data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читает «Здоровье» на этом устройстве и отправляет данные на ваш сервер. Выберите на iPhone, который собирает ваши данные."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čita Apple Health na ovom uređaju i šalje podatke na vaš server. Izaberite na iPhone-u koji prikuplja vaše podatke."
+          }
+        }
+      }
+    },
+    "Shows what is already on your server. Choose this on a second device. It does not read Apple Health, send data, answer questions or get push notifications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows what is already on your server. Choose this on a second device. It does not read Apple Health, send data, answer questions or get push notifications."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает то, что уже есть на сервере. Выберите на втором устройстве. Оно не читает «Здоровье», не отправляет данные и ответы на вопросы, не получает push-уведомления."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikazuje ono što je već na serveru. Izaberite na drugom uređaju. On ne čita Apple Health, ne šalje podatke ni odgovore na pitanja i ne prima push obaveštenja."
+          }
+        }
+      }
+    },
+    "Use a second device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a second device"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Второе устройство"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drugi uređaj"
+          }
+        }
+      }
+    },
+    "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы смотреть данные на другом устройстве, откройте на нём «Аккаунт и сервер» и выберите «Только просмотр» до ввода API-ключа. Устройство покажет то, что уже есть на сервере. На iPhone, который собирает данные, оставьте «Отправлять и смотреть данные»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste podatke gledali na drugom uređaju, otvorite na njemu „Nalog i server” i izaberite „Samo pregled” pre unosa API ključa. Uređaj prikazuje ono što je već na serveru. Na iPhone-u koji prikuplja podatke ostavite „Slanje i pregled podataka”."
+          }
+        }
+      }
+    },
+    "View only is on. Answer on the device that sends your data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only is on. Answer on the device that sends your data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр». Ответьте на устройстве, которое отправляет данные."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”. Odgovorite na uređaju koji šalje podatke."
+          }
+        }
+      }
+    },
+    "View only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только просмотр"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samo pregled"
+          }
+        }
+      }
+    },
+    "This device is in view only mode, so it cannot change anything on the server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is in view only mode, so it cannot change anything on the server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр»: это устройство ничего не меняет на сервере."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”: ovaj uređaj ništa ne menja na serveru."
+          }
+        }
+      }
+    },
+    "This device shows the dashboard. It does not read Apple Health or send data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device shows the dashboard. It does not read Apple Health or send data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это устройство только показывает данные: не читает «Здоровье» и ничего не отправляет."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovaj uređaj samo prikazuje podatke: ne čita Apple Health i ništa ne šalje."
+          }
+        }
+      }
+    },
+    "Nothing. To send data from this device, turn off view only in Account & server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing. To send data from this device, turn off view only in Account & server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего. Чтобы отправлять данные с этого устройства, выключите «Только просмотр» в разделе «Аккаунт и сервер»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ništa. Da biste slali podatke sa ovog uređaja, isključite „Samo pregled” u odeljku „Nalog i server”."
+          }
+        }
+      }
+    },
+    "View only is on. These settings can be changed on another device or on the web.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View only is on. These settings can be changed on another device or on the web."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включён режим «Только просмотр». Изменить эти настройки можно на другом устройстве или в веб-версии."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključen je režim „Samo pregled”. Ova podešavanja možete promeniti na drugom uređaju ili na vebu."
+          }
+        }
+      }
+    },
+    "Turn off view only?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off view only?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить «Только просмотр»?"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isključiti „Samo pregled”?"
+          }
+        }
+      }
+    },
+    "Turn off": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isključi"
+          }
+        }
+      }
+    },
+    "This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device will read Apple Health and send its data to the server. Keep view only on if this device has no Health data of its own."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устройство начнёт читать «Здоровье» и отправлять данные на сервер. Если своих данных о здоровье на нём нет, оставьте режим включённым."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uređaj će čitati Apple Health i slati podatke na server. Ako na njemu nema sopstvenih zdravstvenih podataka, ostavite režim uključen."
+          }
+        }
+      }
+    },
+    "Sleep quality": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sleep quality"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Качество сна"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvalitet sna"
+          }
+        }
+      }
+    },
+    "Sleep duration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sleep duration"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Длительность сна"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajanje sna"
+          }
+        }
+      }
+    },
+    "Energy throughout the day": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energy throughout the day"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Энергия в течение дня"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energija tokom dana"
+          }
+        }
+      }
+    },
     "Incomplete insight data": {
       "localizations": {
         "en": {
@@ -110,6 +506,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "San tokom noći"
+          }
+        }
+      }
+    },
+    "What changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What changed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что изменилось"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šta se promenilo"
           }
         }
       }
@@ -8922,24 +9340,24 @@
         }
       }
     },
-    "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting.": {
+    "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates, source labels, and the app and device model behind each source. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates and source labels. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting."
+            "value": "Selected health and workout data is uploaded to the server URL you configure using its API key. Uploads include measurement dates, source labels, and the app and device model behind each source. The app retrieves dashboard records, scores and explanations from that server. Choose a server and operator you trust before connecting."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выбранные данные здоровья и тренировок отправляются на указанный вами сервер с использованием его API-ключа. Передаются в том числе даты измерений и названия источников. С этого же сервера приложение получает записи, оценки и пояснения для дашборда. Перед подключением выберите сервер и оператора, которым доверяете."
+            "value": "Выбранные данные здоровья и тренировок отправляются на указанный вами сервер с использованием его API-ключа. Передаются в том числе даты измерений, названия источников, а также программа и модель устройства каждого источника. С этого же сервера приложение получает записи, оценки и пояснения для дашборда. Перед подключением выберите сервер и оператора, которым доверяете."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Izabrani podaci o zdravlju i treninzima šalju se na server koji podesite, uz njegov API ključ. Prenose se i datumi merenja i nazivi izvora. Aplikacija sa tog servera preuzima zapise, ocene i objašnjenja za pregled podataka. Pre povezivanja izaberite server i operatera kojima verujete."
+            "value": "Izabrani podaci o zdravlju i treninzima šalju se na server koji podesite, uz njegov API ključ. Prenose se i datumi merenja, nazivi izvora, kao i aplikacija i model uređaja za svaki izvor. Aplikacija sa tog servera preuzima zapise, ocene i objašnjenja za pregled podataka. Pre povezivanja izaberite server i operatera kojima verujete."
           }
         }
       }

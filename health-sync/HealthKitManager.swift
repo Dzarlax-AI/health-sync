@@ -767,9 +767,11 @@ actor HealthKitManager: HealthDataFetching {
 
         guard !samples.isEmpty else { return nil }
 
+        var sources: Set<MetricSource> = []
         let data: [MetricSample] = samples.compactMap { s in
             guard options.owns(s.startDate, since: since, until: until),
                   let val = self.scaledValue(s.quantity, def: def) else { return nil }
+            if let device = MetricSource(s.sourceRevision) { sources.insert(device) }
             let src  = s.sourceRevision.source.name
             let date = serverDate(s.startDate, in: options.zone)
             return def.useAvgField
@@ -777,7 +779,7 @@ actor HealthKitManager: HealthDataFetching {
                 : .qty(date: date, value: val, source: src)
         }
         guard !data.isEmpty else { return nil }
-        return MetricData(name: def.name, units: def.serverUnits, data: data)
+        return MetricData(name: def.name, units: def.serverUnits, data: data, sources: sources)
     }
 
     // MARK: - SUM metrics (hourly)
@@ -849,6 +851,7 @@ actor HealthKitManager: HealthDataFetching {
         // extra copies HealthKit summed can be taken back out of their hours.
         // Read only when the hours hold data; bounded by the read window
         // (≤ 30 days in history, the sync delta otherwise).
+        // The same samples name the devices, which the statistics do not.
         let samples: [SummedSampleDedup.Sample] = try await runQuery { completion in
             HKSampleQuery(
                 sampleType: HKQuantityType(def.identifier),
@@ -860,7 +863,8 @@ actor HealthKitManager: HealthDataFetching {
                     return .init(uuid: s.uuid.uuidString,
                                  sourceBundle: s.sourceRevision.source.bundleIdentifier,
                                  start: s.startDate, end: s.endDate,
-                                 value: s.quantity.doubleValue(for: unit))
+                                 value: s.quantity.doubleValue(for: unit),
+                                 device: MetricSource(s.sourceRevision))
                 }
                 completion(.success(out))
             }
@@ -870,11 +874,13 @@ actor HealthKitManager: HealthDataFetching {
         // Format dates in actor-isolated context, after the await. In history
         // mode a bucket belongs to the chunk containing its hour start (the
         // predicate stays an overlap one, so every bucket sees all its samples).
-        let data = rawPoints
-            .filter { options.ownsBucket($0.date, since: since, until: until) }
+        let owned = rawPoints.filter { options.ownsBucket($0.date, since: since, until: until) }
+        let sentHours = Set(owned.map(\.date))
+        let sources = SummedSampleDedup.devices(buckets: buckets.filter { sentHours.contains($0.start) }, samples: samples)
+        let data = owned
             .map { p in MetricSample.qty(date: serverDate(p.date, in: options.zone), value: p.value, source: p.source) }
         guard !data.isEmpty else { return nil }
-        return MetricData(name: def.name, units: def.serverUnits, data: data)
+        return MetricData(name: def.name, units: def.serverUnits, data: data, sources: sources)
     }
 
     // MARK: - Category events
@@ -897,6 +903,7 @@ actor HealthKitManager: HealthDataFetching {
 
     private struct CategoryRaw: Sendable {
         let value: Int; let start: Date; let end: Date; let source: String; let cycleStarted: Bool
+        let device: MetricSource?
     }
 
     private func fetchCategoryEvent(_ def: CategoryEventDef, since: Date, until: Date? = nil,
@@ -916,7 +923,8 @@ actor HealthKitManager: HealthDataFetching {
                 let mapped = ((raw as? [HKCategorySample]) ?? []).map {
                     CategoryRaw(value: $0.value, start: $0.startDate, end: $0.endDate,
                                 source: $0.sourceRevision.source.name,
-                                cycleStarted: def.cycleStartFlag(in: $0.metadata))
+                                cycleStarted: def.cycleStartFlag(in: $0.metadata),
+                                device: MetricSource($0.sourceRevision))
                 }
                 completion(.success(mapped))
             }
@@ -935,8 +943,9 @@ actor HealthKitManager: HealthDataFetching {
                 )
             }
         }
+        let sources = Set(samples.filter { options.owns($0.start, since: since, until: until) }.compactMap(\.device))
         return order.compactMap { name in
-            grouped[name].map { MetricData(name: name, units: units[name] ?? "count", data: $0) }
+            grouped[name].map { MetricData(name: name, units: units[name] ?? "count", data: $0, sources: sources) }
         }
     }
 
@@ -957,7 +966,8 @@ actor HealthKitManager: HealthDataFetching {
                         kind: $0.kind == .dailyMood ? .dailyMood : .momentaryEmotion,
                         valence: $0.valence,
                         date: $0.startDate,
-                        source: $0.sourceRevision.source.name
+                        source: $0.sourceRevision.source.name,
+                        device: MetricSource($0.sourceRevision)
                     )
                 }
                 completion(.success(mapped))
@@ -1058,7 +1068,10 @@ actor HealthKitManager: HealthDataFetching {
         let build = Self.buildSleep(records: records, windowStart: window.start, queryEnd: window.end,
                                     calendar: calendar, emitEmptyPeriods: emitEmptyPeriods,
                                     publishWakeDates: publishWakeDates)
-        return SleepFetch(metrics: build.metrics, nightSleepCoverage: build.nightSleepCoverage,
+        let sources = Set(samples.compactMap { MetricSource($0.sourceRevision) })
+        return SleepFetch(metrics: build.metrics.map {
+                              MetricData(name: $0.name, units: $0.units, data: $0.data, sources: sources)
+                          }, nightSleepCoverage: build.nightSleepCoverage,
                           sleepPeriodCoverage: build.sleepPeriodCoverage,
                           completedSleepEpisodes: build.completedSleepEpisodes,
                           candidateCapture: candidateCapture)

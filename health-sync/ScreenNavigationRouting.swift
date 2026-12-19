@@ -88,6 +88,36 @@ extension EnvironmentValues {
 
 // MARK: - Views
 
+private struct ScreenRoutesRegisteredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True below a `ScreenContentView`, which already registers the
+    /// `ScreenRoute` destination of its navigation stack.
+    var screenRoutesRegistered: Bool {
+        get { self[ScreenRoutesRegisteredKey.self] }
+        set { self[ScreenRoutesRegisteredKey.self] = newValue }
+    }
+}
+
+/// Registers the `ScreenRoute` destination for screens that render server
+/// blocks outside `ScreenContentView`, unless an ancestor already did (a
+/// duplicate registration on one stack is ignored with a warning).
+struct ScreenRoutesDestinationModifier: ViewModifier {
+    @Environment(\.screenRoutesRegistered) private var registered
+
+    func body(content: Content) -> some View {
+        if registered {
+            content
+        } else {
+            content
+                .navigationDestination(for: ScreenRoute.self) { ScreenRouteDestination(route: $0) }
+                .environment(\.screenRoutesRegistered, true)
+        }
+    }
+}
+
 /// The pushed screen of a route.
 struct ScreenRouteDestination: View {
     let route: ScreenRoute

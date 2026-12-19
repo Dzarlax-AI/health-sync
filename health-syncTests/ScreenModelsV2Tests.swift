@@ -58,6 +58,28 @@ nonisolated struct ScreenModelsV2Tests {
         #expect(grid.tiles[1].navigation == nil && grid.tiles[1].action?.key == "hrv")
     }
 
+    /// The server's current Today (catalog 5): three rings, the stress pill and the night card
+    /// reach the app through blocks it already knows.
+    @Test func todayWithLoadRingStressAndNightUsesKnownBlocks() throws {
+        let r = try ScreenFixture.response("v5_today_composed")
+        #expect(r.key == "today" && r.catalog == 5 && r.hasRenderableHero)
+        guard case .ringRow(let hero) = try #require(r.hero) else { Issue.record("hero is not a ring_row"); return }
+        #expect(hero.items.map(\.id) == ["energy", "activity", "sleep"])
+        // A load above a usual day keeps its percent; only the arc is full.
+        #expect(hero.items.map(\.valueText) == ["62", "146%", "82"])
+        #expect(hero.items.map(\.fraction) == [0.62, 1, 0.82])
+        #expect(ScreenBlockPresentation.ringAppearance(id: "activity") == .activity)
+        #expect(r.renderableBlocks.count == r.wireBlockCount)
+        #expect(Array(r.renderableBlocks.map(\.id).prefix(4)) == ["today.stress", "today.verdict", "today.insight", "today.night"])
+        guard case .callout(let stress) = r.blocks[0] else { Issue.record("not a callout"); return }
+        #expect(stress.badge?.text == "Выше обычного")
+        guard case .list(let night) = r.blocks[3] else { Issue.record("not a list"); return }
+        #expect(night.rows.map(\.valueText) == ["72 из 100", "7 ч 12 мин", "45 мс", "52 уд/мин"])
+        #expect(night.rows[1].navigation?.target == .screen(key: "sleep", params: [:]))
+        #expect(night.rows[0].navigation?.target == .screen(key: "section", params: ["section": "recovery"]))
+        #expect(night.rows.allSatisfy { $0.icon != nil })
+    }
+
     @Test func unknownV2PartsAreSkippedAndTheRestKeepsOrder() throws {
         let r = try ScreenFixture.response("client_v2_unknown_parts")
         #expect(r.catalog == 7 && r.wireBlockCount == 4)

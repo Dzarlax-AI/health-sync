@@ -45,7 +45,7 @@ struct HistoryUploadView: View {
             .padding(.dsSpacing)
         }
         .background(Color.dsHorizonBackground)
-        .scrollEdgeEffectStyle(.hard, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationTitle("Upload data again")
         .navigationBarTitleDisplayMode(.inline)
         .task { engine.refreshConfiguration() }
