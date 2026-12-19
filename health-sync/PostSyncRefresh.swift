@@ -24,7 +24,7 @@ enum SyncCalculation: Equatable {
 struct PostSyncRefresh {
     /// The late re-read when the server does not report the calculation.
     static let fallbackDelay: TimeInterval = 45
-    /// The server reports a calculation for at most three minutes.
+    /// No poll starts after this; the last one and its pause may end later. The server reports at most three minutes.
     static let waitLimit: TimeInterval = 195
     static let retryRange: ClosedRange<TimeInterval> = 10...60
     static let defaultRetry: TimeInterval = 15
