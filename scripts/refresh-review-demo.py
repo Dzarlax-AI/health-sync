@@ -92,7 +92,7 @@ def make_payload(anchor, days=120):
         finish = midnight.replace(hour=7)
         start = finish - timedelta(hours=total)
         # The server reads night values only from samples inside the sleep episode. Heart rate needs
-        # 24 of them spread over the night and HRV needs 4. The wrist temperature is absolute.
+        # 24 of them spread over the night and HRV needs 3, or 4 for full quality. The wrist temperature is absolute.
         for minute in range(5, int(total * 60), 12):
             part = minute / (total * 60)
             add("heart_rate", "count/min", rhr + 2 - 5 * math.sin(math.pi * part) + 1.5 * math.sin(minute / 17),
