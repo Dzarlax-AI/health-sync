@@ -115,6 +115,8 @@ extension HealthKitManager {
             }
             out += records
         }
+        // It may also have been turned on during the last query.
+        guard !ViewerMode.isOn else { throw CancellationError() }
         return out
     }
 }

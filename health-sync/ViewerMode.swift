@@ -35,7 +35,9 @@ nonisolated enum ViewerMode {
         UserDefaults.standard.set(on, forKey: defaultsKey)
         SyncEngine.shared.viewerModeChanged()
         BackgroundSyncManager.shared.applyConfiguration()
-        guard on, UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey) else { return }
+        // Turning the mode off clears what an interrupted switch left on, so
+        // push comes back only when it is chosen again.
+        guard UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey) else { return }
         // Removing this device's own push registration is the one server
         // change view only still makes: without it the pushes would go on.
         UserDefaults.standard.set(false, forKey: PushNotificationConstants.enabledDefaultsKey)

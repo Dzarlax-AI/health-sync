@@ -767,9 +767,11 @@ actor HealthKitManager: HealthDataFetching {
 
         guard !samples.isEmpty else { return nil }
 
+        var sources: Set<MetricSource> = []
         let data: [MetricSample] = samples.compactMap { s in
             guard options.owns(s.startDate, since: since, until: until),
                   let val = self.scaledValue(s.quantity, def: def) else { return nil }
+            if let device = MetricSource(s.sourceRevision) { sources.insert(device) }
             let src  = s.sourceRevision.source.name
             let date = serverDate(s.startDate, in: options.zone)
             return def.useAvgField
@@ -777,8 +779,7 @@ actor HealthKitManager: HealthDataFetching {
                 : .qty(date: date, value: val, source: src)
         }
         guard !data.isEmpty else { return nil }
-        return MetricData(name: def.name, units: def.serverUnits, data: data,
-                          sources: Set(samples.compactMap { MetricSource($0.sourceRevision) }))
+        return MetricData(name: def.name, units: def.serverUnits, data: data, sources: sources)
     }
 
     // MARK: - SUM metrics (hourly)
@@ -851,7 +852,7 @@ actor HealthKitManager: HealthDataFetching {
         // Read only when the hours hold data; bounded by the read window
         // (≤ 30 days in history, the sync delta otherwise).
         // The same samples name the devices, which the statistics do not.
-        let (samples, sources): ([SummedSampleDedup.Sample], Set<MetricSource>) = try await runQuery { completion in
+        let samples: [SummedSampleDedup.Sample] = try await runQuery { completion in
             HKSampleQuery(
                 sampleType: HKQuantityType(def.identifier),
                 predicate: pred, limit: HKObjectQueryNoLimit, sortDescriptors: nil
@@ -862,9 +863,10 @@ actor HealthKitManager: HealthDataFetching {
                     return .init(uuid: s.uuid.uuidString,
                                  sourceBundle: s.sourceRevision.source.bundleIdentifier,
                                  start: s.startDate, end: s.endDate,
-                                 value: s.quantity.doubleValue(for: unit))
+                                 value: s.quantity.doubleValue(for: unit),
+                                 device: MetricSource(s.sourceRevision))
                 }
-                completion(.success((out, Set((raw ?? []).compactMap { MetricSource($0.sourceRevision) }))))
+                completion(.success(out))
             }
         }
 
@@ -872,8 +874,10 @@ actor HealthKitManager: HealthDataFetching {
         // Format dates in actor-isolated context, after the await. In history
         // mode a bucket belongs to the chunk containing its hour start (the
         // predicate stays an overlap one, so every bucket sees all its samples).
-        let data = rawPoints
-            .filter { options.ownsBucket($0.date, since: since, until: until) }
+        let owned = rawPoints.filter { options.ownsBucket($0.date, since: since, until: until) }
+        let sentHours = Set(owned.map(\.date))
+        let sources = SummedSampleDedup.devices(buckets: buckets.filter { sentHours.contains($0.start) }, samples: samples)
+        let data = owned
             .map { p in MetricSample.qty(date: serverDate(p.date, in: options.zone), value: p.value, source: p.source) }
         guard !data.isEmpty else { return nil }
         return MetricData(name: def.name, units: def.serverUnits, data: data, sources: sources)
@@ -939,7 +943,7 @@ actor HealthKitManager: HealthDataFetching {
                 )
             }
         }
-        let sources = Set(samples.compactMap(\.device))
+        let sources = Set(samples.filter { options.owns($0.start, since: since, until: until) }.compactMap(\.device))
         return order.compactMap { name in
             grouped[name].map { MetricData(name: name, units: units[name] ?? "count", data: $0, sources: sources) }
         }

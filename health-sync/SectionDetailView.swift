@@ -433,6 +433,10 @@ struct SectionDetailView: View {
         do {
             let s = try await ServerClient.shared.section(sectionKey)
             guard !Task.isCancelled, requestGeneration == chartLoadGeneration else { return }
+            if quiet {
+                pointsByChart = SectionChart.carry(pointsByChart, to: s.charts)
+                axisByChart = SectionChart.carry(axisByChart, to: s.charts)
+            }
             self.section = s
             lastLoadedAt = Date()
             await loadCharts(for: s, days: days, generation: requestGeneration, quiet: quiet)
@@ -488,6 +492,7 @@ struct SectionDetailView: View {
         // "The last N days" is resolved by the server in the account time
         // zone (`days=N`, health_dashboard #350), not from the device date.
         await withTaskGroup(of: ChartChunk?.self) { group in
+            var quietError: DashboardError?
             for chart in s.charts {
                 if chart.virtual == true {
                     group.addTask {
@@ -525,14 +530,21 @@ struct SectionDetailView: View {
                 case .metric(let chart, let resp):
                     pointsByChart[chart] = resp.points ?? []
                     axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
-                case .failed(let error):            if let error, !quiet { chartError = error }
+                case .failed(let error):            if quiet { quietError = error ?? quietError } else if let error { chartError = error }
                 case .none:                         break
                 }
             }
+            // Shown charts outlive a failed quiet refresh; one with nothing to
+            // show still needs its error and Retry.
+            if let quietError, s.charts.contains(where: hasNoData) { chartError = quietError }
         }
     }
 
-
+    private func hasNoData(_ chart: SectionChart) -> Bool {
+        if chart.virtual == true { return readinessHistory.isEmpty }
+        if chart.stacked == true { return sleepNights.isEmpty }
+        return chart.metric != nil && pointsByChart[chart] == nil
+    }
 
     // MARK: - Helpers
 

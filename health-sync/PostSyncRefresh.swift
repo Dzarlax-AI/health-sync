@@ -32,6 +32,7 @@ struct PostSyncRefresh {
     var status: @MainActor () async -> SyncCalculation = { await ServerClient.shared.syncCalculation() }
     var account: @MainActor () -> String? = { ServerClient.shared.screenAccountKey() }
     var sleep: @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    var now: @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
 
     /// Returns false when the cycle was cut short (cancelled, another account).
     func run(refreshNow: Bool, refresh: @MainActor () async -> Void) async -> Bool {
@@ -42,9 +43,10 @@ struct PostSyncRefresh {
             await refresh()
             guard isCurrent() else { return false }
         }
-        var waited: TimeInterval = 0
+        let started = now()
         var wasRunning = false
-        while waited < Self.waitLimit {
+        // Slow answers count too, not only the pauses between them.
+        while now() - started < .seconds(Self.waitLimit) {
             let answer = await status()
             guard isCurrent() else { return false }
             if answer == .finished, wasRunning { break }
@@ -59,7 +61,6 @@ struct PostSyncRefresh {
             do { try await sleep(delay) } catch { return false }
             guard isCurrent() else { return false }
             if !wasRunning { break }
-            waited += delay
         }
         await refresh()
         return isCurrent()

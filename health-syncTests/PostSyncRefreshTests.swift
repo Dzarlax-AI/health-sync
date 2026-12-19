@@ -9,6 +9,9 @@ struct PostSyncRefreshTests {
         var account: String? = "a"
         var statuses = 0, refreshes = 0
         var sleeps: [TimeInterval] = []
+        var clock = ContinuousClock.now
+        /// How long each status answer takes.
+        var statusTime: TimeInterval = 0
         var onSleep: (@MainActor () async throws -> Void)?
         init(_ answers: [SyncCalculation]) { self.answers = answers }
     }
@@ -16,8 +19,13 @@ struct PostSyncRefreshTests {
     private func cycle(_ log: Log) -> PostSyncRefresh {
         PostSyncRefresh(status: {
             log.statuses += 1
+            log.clock += .seconds(log.statusTime)
             return log.answers.count > 1 ? log.answers.removeFirst() : log.answers[0]
-        }, account: { log.account }, sleep: { log.sleeps.append($0); try await log.onSleep?() })
+        }, account: { log.account }, sleep: {
+            log.sleeps.append($0)
+            log.clock += .seconds($0)
+            try await log.onSleep?()
+        }, now: { log.clock })
     }
 
     @Test func rereadsWhenTheCalculationEnds() async {
@@ -51,6 +59,24 @@ struct PostSyncRefreshTests {
         #expect(log.statuses <= 20)
         #expect(log.sleeps.allSatisfy { PostSyncRefresh.retryRange.contains($0) })
         #expect(log.sleeps.reduce(0, +) < PostSyncRefresh.waitLimit + PostSyncRefresh.retryRange.upperBound)
+    }
+
+    @Test func slowAnswersCountTowardsTheLimit() async {
+        let log = Log([.running(retryAfter: 15)])
+        log.statusTime = 30
+        #expect(await cycle(log).run(refreshNow: false) { log.refreshes += 1 })
+        #expect(log.statuses == 5 && log.refreshes == 1)
+    }
+
+    @Test func aRenamedChartKeepsItsValues() throws {
+        func chart(_ json: String) throws -> SectionChart { try JSONDecoder().decode(SectionChart.self, from: Data(json.utf8)) }
+        let old = try chart(#"{"metric":"step_count","agg":"sum","label":"Steps","unit":"steps"}"#)
+        let renamed = try chart(#"{"metric":"step_count","agg":"sum","label":"Daily steps","unit":"steps"}"#)
+        let other = try chart(#"{"metric":"step_count","agg":"avg","label":"Steps","unit":"steps"}"#)
+        let values = SectionChart.carry([old: 7], to: [renamed, other])
+        #expect(values[renamed] == 7)
+        #expect(values[other] == nil)
+        #expect(SectionChart.carry([old: 7, renamed: 9], to: [renamed])[renamed] == 9)
     }
 
     @Test func anotherAccountEndsTheCycle() async {
