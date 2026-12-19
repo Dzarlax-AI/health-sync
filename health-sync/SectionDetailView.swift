@@ -35,6 +35,8 @@ struct SectionDetailView: View {
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var chartError: DashboardError?
+    /// Charts a quiet refresh left with nothing to show; the others stay.
+    @State private var failedCharts: [SectionChart: DashboardError] = [:]
     @State private var lastLoadedAt: Date?
     @State private var chartLoadGeneration = UUID()
 
@@ -119,7 +121,13 @@ struct SectionDetailView: View {
                     }
                 } else {
                     ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
-                        chartBlock(chart)
+                        if let error = failedCharts[chart] {
+                            DashboardErrorBlock(error: error, minHeight: 160) {
+                                Task { await loadChartsForSelectedRange() }
+                            }
+                        } else {
+                            chartBlock(chart)
+                        }
                     }
                 }
             }
@@ -463,6 +471,7 @@ struct SectionDetailView: View {
         isLoading = true
         defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
         chartError = nil
+        failedCharts = [:]
         pointsByChart = [:]
         axisByChart = [:]
         sleepNights = []
@@ -536,7 +545,9 @@ struct SectionDetailView: View {
             }
             // Shown charts outlive a failed quiet refresh; one with nothing to
             // show still needs its error and Retry.
-            if let quietError, s.charts.contains(where: hasNoData) { chartError = quietError }
+            failedCharts = quietError.map { error in
+                Dictionary(s.charts.filter(hasNoData).map { ($0, error) }, uniquingKeysWith: { first, _ in first })
+            } ?? [:]
         }
     }
 

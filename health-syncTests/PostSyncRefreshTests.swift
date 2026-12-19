@@ -76,6 +76,7 @@ struct PostSyncRefreshTests {
         let values = SectionChart.carry([old: 7], to: [renamed, other])
         #expect(values[renamed] == 7)
         #expect(values[other] == nil)
+        #expect(values[old] == nil)
         #expect(SectionChart.carry([old: 7, renamed: 9], to: [renamed])[renamed] == 9)
     }
 

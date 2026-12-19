@@ -1163,12 +1163,13 @@ struct SectionChart: Decodable, Sendable, Hashable {
         case colorToken = "color_token"
     }
 
-    /// Adds entries for charts that only changed their look (label, colour):
-    /// the values already shown stay theirs until new ones arrive.
+    /// The values for `charts`. A chart that only changed its look (label,
+    /// colour) keeps the ones already shown until new ones arrive; values of
+    /// charts that are gone are dropped.
     static func carry<Value>(_ values: [SectionChart: Value], to charts: [SectionChart]) -> [SectionChart: Value] {
-        var result = values
-        for chart in charts where result[chart] == nil && chart.metric != nil {
-            result[chart] = values.first {
+        var result: [SectionChart: Value] = [:]
+        for chart in charts where chart.metric != nil {
+            result[chart] = values[chart] ?? values.first {
                 $0.key.metric == chart.metric && $0.key.agg == chart.agg && $0.key.unit == chart.unit
             }?.value
         }
