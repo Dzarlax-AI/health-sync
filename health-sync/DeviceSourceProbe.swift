@@ -83,6 +83,7 @@ nonisolated enum DeviceSourceProbe {
 extension HealthKitManager {
     /// Reads only what the report needs; nothing is stored or uploaded.
     func deviceSourceProbe(days: Int, now: Date = Date()) async throws -> [DeviceSourceProbe.Record] {
+        guard !ViewerMode.isOn else { throw CancellationError() }
         let types: [(String, HKSampleType)] = [
             ("heart_rate", HKQuantityType(.heartRate)),
             ("heart_rate_variability", HKQuantityType(.heartRateVariabilitySDNN)),

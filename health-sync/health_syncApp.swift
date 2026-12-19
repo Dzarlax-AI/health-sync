@@ -36,7 +36,7 @@ struct HealthSyncApp: App {
                                         settings.authorizationStatus == .provisional
                                 else { return }
                                 DispatchQueue.main.async {
-                                    guard UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey) else { return }
+                                    guard ViewerMode.pushEnabled else { return }
                                     UIApplication.shared.registerForRemoteNotifications()
                                 }
                             }

@@ -560,6 +560,9 @@ struct ScreenComparisonView: View {
             let headline = groups.cards.isEmpty ? ScreenBlockPresentation.steadyHeadline(response) : nil
             if headline == nil {
                 ScreenBlockHeader(common: block.common, response: response)
+            } else {
+                ScreenCaptionLine(asOf: ScreenBlockPresentation.asOfText(block.common.asOf, screenDate: response.date),
+                                  preliminary: ScreenBlockPresentation.preliminaryText(state: block.common.state, labels: response.labels))
             }
             VStack(spacing: .dsSpacingSm) {
                 ForEach(groups.cards, id: \.id) { row in
@@ -569,6 +572,7 @@ struct ScreenComparisonView: View {
                 }
                 if let first = groups.steady.first {
                     ScreenComparisonSteadyGroup(title: headline?.title ?? first.statusText,
+                                                detail: headline?.body,
                                                 subtitle: headline == nil ? nil : block.common.title,
                                                 isHeadline: headline != nil, rows: groups.steady)
                 }
@@ -587,6 +591,8 @@ struct ScreenComparisonView: View {
 /// Metrics that did not noticeably change: one line each instead of a card.
 struct ScreenComparisonSteadyGroup: View {
     let title: String
+    /// The headline's own explanation.
+    var detail: String?
     var subtitle: String?
     /// The title is the conclusion of the whole period, not a group label.
     var isHeadline = false
@@ -600,6 +606,12 @@ struct ScreenComparisonSteadyGroup: View {
                     .foregroundStyle(isHeadline ? Color.dsHorizonText : Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.dsBodySm)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let subtitle {
                     Text(verbatim: subtitle)
                         .font(.dsCaption)

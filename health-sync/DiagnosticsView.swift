@@ -20,7 +20,7 @@ struct DiagnosticsView: View {
                 actions
                 historyExport
                 #if DEBUG
-                DeviceSourceProbeView()
+                DeviceSourceProbeView().disabled(ViewerMode.isOn)
                 #endif
                 if let input {
                     ForEach(DiagnosticsReportBuilder.sections(input), id: \.title) { section in

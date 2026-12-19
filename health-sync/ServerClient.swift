@@ -638,6 +638,8 @@ final class ServerClient {
             return ScreenPayload(response: response, data: data,
                                  account: ScreenCache.accountKey(forFingerprint: snapshot.fingerprint),
                                  requestParams: params)
+        } catch let error as ServerError {
+            throw error
         } catch {
             throw ServerError.decode(prettyDecodeError(error), sample: sample(from: data))
         }

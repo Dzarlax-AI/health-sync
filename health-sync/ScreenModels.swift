@@ -427,6 +427,8 @@ nonisolated struct ScreenComparisonRow: Sendable, Equatable {
     var changeLabel: String? = nil
     let status: ScreenComparisonStatus
     let statusText: String
+    /// False for a status this version does not know; it is shown neutrally as `.stable`.
+    var statusKnown = true
     let tone: ScreenTone
     let trend: ScreenTrend?
     let days: Int?
@@ -520,6 +522,8 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
     /// Number of JSON elements in `blocks` before validation.
     let wireBlockCount: Int
     private(set) var panels: [ExplanationResponse] = []
+    /// Panels were sent, but none could be shown.
+    private(set) var panelsRejected = false
     private(set) var explanation: ExplanationResponse?
     private(set) var timeline: [ScoreDetail.Day]?
     var workouts: WorkoutFeed? = nil
@@ -617,6 +621,9 @@ nonisolated struct ScreenResponse: Decodable, Sendable, Equatable {
                 return seen.insert(id).inserted
             }
         }
+        if enabled, catalog == 9, panels.isEmpty, c.contains(.panels), (try? c.decodeNil(forKey: .panels)) == false {
+            panelsRejected = (try? c.decode([ScreenWire.Lossy<ExplanationResponse>].self, forKey: .panels))?.isEmpty != true
+        }
         // Keep the ordinary ring if the extra explanation is missing or stale.
         if enabled, catalog == 8 || catalog == 9, case .ring(let ring) = hero,
            let detail = try? c.decode(ExplanationResponse.self, forKey: .explanation),
@@ -686,7 +693,7 @@ nonisolated enum ScreenOutcome: Sendable, Equatable {
     static func classify(_ response: ScreenResponse, expectedKey: String) -> ScreenOutcome {
         guard response.key == expectedKey else { return .failed }
         if !response.renderableBlocks.isEmpty || response.hasRenderableHero || response.workouts != nil || !response.panels.isEmpty { return .success(response) }
-        if response.wireBlockCount == 0 && !response.heroOnWire { return .empty(response) }
+        if response.wireBlockCount == 0 && !response.heroOnWire && !response.panelsRejected { return .empty(response) }
         return .failed
     }
 }
@@ -1324,7 +1331,7 @@ nonisolated enum ScreenWire {
                         valueLabel: ScreenWire.clean(r.value_label) ?? ScreenWire.clean(c.value_label),
                         baselineLabel: ScreenWire.clean(r.baseline_label) ?? ScreenWire.clean(c.baseline_label),
                         changeLabel: ScreenWire.clean(r.change_label) ?? ScreenWire.clean(c.change_label),
-                        status: ScreenComparisonStatus(raw: r.status), statusText: statusText,
+                        status: ScreenComparisonStatus(raw: r.status), statusText: statusText, statusKnown: knownStatus,
                         tone: knownStatus ? ScreenTone(raw: r.tone) : .neutral, trend: r.trend.flatMap(ScreenTrend.init(rawValue:)),
                         days: r.days, daysWithData: r.days_with_data, previousDaysWithData: r.previous_days_with_data,
                         coverageText: ScreenWire.clean(r.coverage_text), navigation: ScreenWire.navigation(r.navigation))

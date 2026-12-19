@@ -116,6 +116,44 @@ import Testing
         #expect(try JSONDecoder().decode(ScreenResponse.self, from: Data(activity.utf8)).panels.isEmpty)
     }
 
+    @Test func rejectedPanelsAreAFailureAndNoPanelsAreEmpty() throws {
+        func outcome(_ panels: String) throws -> ScreenOutcome {
+            let json = """
+            {"catalog":9,"enabled":true,"lang":"en","key":"section","date":"2026-01-01","params":{"section":"cardio"},
+            "blocks":[],"panels":\(panels)}
+            """
+            return .classify(try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8)), expectedKey: "section")
+        }
+        let panel = #"[{"key":"cardio","title":"Cardio","date":"2025-12-18","lang":"LANG","blocks":[{"type":"summary","text":"Last"}]}]"#
+        #expect(try outcome(panel.replacingOccurrences(of: "LANG", with: "sr")) == .failed)
+        if case .success = try outcome(panel.replacingOccurrences(of: "LANG", with: "en")) {} else { Issue.record("valid panel") }
+        for empty in ["[]", "null"] {
+            if case .empty = try outcome(empty) {} else { Issue.record("empty panels") }
+        }
+    }
+
+    @Test func energyPanelsKeepThePreliminaryStateOfTheirTiles() throws {
+        func screen(group: String, item: String) throws -> ScreenResponse {
+            let json = """
+            {"catalog":9,"enabled":true,"lang":"en","key":"energy","date":"2026-01-01",
+             "hero":{"id":"energy.hero","type":"ring","as_of":"2026-01-01","ring":{"value_text":"60","caption":"Energy"}},
+             "blocks":[{"id":"energy.load","type":"value_cards","as_of":"2026-01-01","state":"\(group)","value_cards":{"items":[
+               {"title":"Load","value_text":"40","icon":"activity","state":"\(item)"},
+               {"title":"Stress","value_text":"20","icon":"waveform"}]}}],
+             "panels":[
+               {"key":"strain","title":"Load","date":"2026-01-01","lang":"en","value":{"text":"40"},"blocks":[{"type":"summary","text":"L"}]},
+               {"key":"stress","title":"Stress","date":"2026-01-01","lang":"en","value":{"text":"20"},"blocks":[{"type":"summary","text":"S"}]}]}
+            """
+            return try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        }
+        let ready = try screen(group: "ready", item: "ready")
+        #expect(ready.renderableBlocks.first.map(ready.panelReplaces) == true)
+        #expect(ready.panelState("strain") == .ready && ready.panelState("stress") == .ready)
+        let item = try screen(group: "ready", item: "preliminary")
+        #expect(item.panelState("strain") == .preliminary && item.panelState("stress") == .ready)
+        #expect(try screen(group: "preliminary", item: "ready").panelState("stress") == .preliminary)
+    }
+
     @Test func workoutSelectionAndMissingFocus() throws {
         let json = """
         {"title":"Workouts","empty":"None","sessions":[

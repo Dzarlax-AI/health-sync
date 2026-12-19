@@ -54,6 +54,17 @@ import SwiftUI
         return hasRenderableHero ? 1 : 0
     }
 
+    /// A panel keeps the "preliminary" state of the ring or tile it replaces.
+    func panelState(_ key: String?) -> ScreenState {
+        if key == "sleep_duration" { return .ready }
+        if let ring = sectionReading { return ring.common.state }
+        guard let block = renderableBlocks.first(where: { $0.id == "energy.load" }), panelReplaces(block),
+              case .valueCards(let group) = block else { return .ready }
+        let icon: ScreenIcon = key == "strain" ? .activity : .waveform
+        let item = group.items.first { $0.icon == icon }
+        return group.common.state == .ready ? item?.state ?? .ready : group.common.state
+    }
+
     func panelReplaces(_ block: ScreenBlock) -> Bool {
         if block.id == sleepDurationRing?.common.id || block.id == sectionReading?.common.id { return true }
         guard key == "energy", block.id == "energy.load", case .valueCards(let group) = block,
@@ -82,7 +93,7 @@ struct ScreenPanels: View {
         }
         ForEach(response.cardPanels, id: \.key) { panel in
             PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? nil : response.sectionReading,
-                      labels: response.labels)
+                      state: response.panelState(panel.key), labels: response.labels)
         }
     }
 }
@@ -131,6 +142,7 @@ private struct PanelBlock: View {
 private struct PanelCard: View {
     let panel: ExplanationResponse
     let ring: ScreenRingBlock?
+    let state: ScreenState
     let labels: ScreenLabels?
 
     private var heading: String {
@@ -154,7 +166,7 @@ private struct PanelCard: View {
     }
 
     private var dateLine: some View {
-        let preliminary = ring.flatMap { ScreenBlockPresentation.preliminaryText(state: $0.common.state, labels: labels) }
+        let preliminary = ScreenBlockPresentation.preliminaryText(state: state, labels: labels)
         return ScreenCaptionLine(asOf: panel.date.map { DisplayFormat.day($0) }, preliminary: preliminary)
     }
 

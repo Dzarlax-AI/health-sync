@@ -23,6 +23,12 @@ nonisolated enum ViewerMode {
         return ["GET", "HEAD"].contains(method?.uppercased() ?? "GET")
     }
 
+    /// Push as this device may use it: view only wins over a push preference
+    /// left on by an interrupted switch.
+    @MainActor static var pushEnabled: Bool {
+        !isOn && UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey)
+    }
+
     /// Saves the choice and stops, or allows again, everything that writes.
     @MainActor
     static func set(_ on: Bool) {

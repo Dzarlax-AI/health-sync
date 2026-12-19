@@ -49,6 +49,65 @@ struct ViewerModeTests {
         #expect(transport.metricUploadCount > 0)
     }
 
+    @Test func healthAccessIsNotRequestedWithoutAnAccountOrAfterALateSwitch() async throws {
+        let health = EmptyTestHealthData(), provider = TestSyncConfiguration()
+        health.authorizationNeeded = true
+        let engine = try makeTestSyncEngine(health: health, provider: provider)
+        provider.value.viewerOnly = true
+        provider.readError = .locked
+        await engine.prepareHealthAccessIfNeeded()
+        #expect(health.authorizationRequests == 0)
+
+        // Turned on while the authorization status is being read.
+        provider.value.viewerOnly = false
+        health.onAuthorizationStatus = { @MainActor in provider.value.viewerOnly = true }
+        await engine.prepareHealthAccessIfNeeded()
+        #expect(health.authorizationRequests == 0)
+
+        // Off: Diagnostics still asks, account or not.
+        health.onAuthorizationStatus = nil
+        provider.value.viewerOnly = false
+        await engine.prepareHealthAccessIfNeeded()
+        #expect(health.authorizationRequests == 1)
+    }
+
+    @Test func historyDiscoveryStopsWhenTheModeTurnsOnDuringAuthorization() async throws {
+        let health = EmptyTestHealthData(), provider = TestSyncConfiguration()
+        let engine = try makeTestSyncEngine(health: health, provider: provider)
+        health.onAuthorization = { @MainActor in provider.value.viewerOnly = true }
+        await engine.startHistoryUpload(depth: .all)
+        #expect(health.authorizationRequests == 1)
+        #expect(health.earliestScopes.isEmpty)
+    }
+
+    @Test func modeKeepsAnUnfinishedResyncAndTheChosenGroups() throws {
+        let state = InMemoryTestSyncState(), provider = TestSyncConfiguration()
+        let engine = try makeTestSyncEngine(state: state, provider: provider)
+        engine.refreshConfiguration()
+        let start = Date(timeIntervalSince1970: 0), next = Date(timeIntervalSince1970: 500)
+        state.value.fullResyncStart = start
+        state.value.fullResyncProgress = .init(start: start, nextDay: next, sleepUploadedThrough: nil,
+                                               request: nil, scannedBefore: nil)
+        let normal = provider.value
+        let groups = normal.metricGroups
+        // As `UserDefaultsSyncConfiguration` builds it: the mode masks every group.
+        provider.value = SyncConfiguration(endpoint: normal.endpoint, apiKey: normal.apiKey, fingerprint: normal.fingerprint,
+                                           metricGroups: [], workoutsEnabled: false, backgroundEnabled: false,
+                                           syncOnLaunch: false, interval: normal.interval,
+                                           workoutHRTimeline: normal.workoutHRTimeline, viewerOnly: true)
+        engine.viewerModeChanged()
+        #expect(state.value.enabledMetricGroups == groups)
+        provider.value = normal
+        engine.viewerModeChanged()
+        #expect(state.value.fullResyncProgress?.nextDay == next)
+        #expect(state.value.deferredMetricGroupSince == nil)
+        engine.stopForegroundTimer()
+    }
+
+    @Test func modeWinsOverALeftoverPushPreference() {
+        ViewerMode.$override.withValue(true) { #expect(!ViewerMode.pushEnabled) }
+    }
+
     @Test func onlyReadsMayLeaveTheDevice() {
         ViewerMode.$override.withValue(true) {
             #expect(ViewerMode.allows(method: "GET") && ViewerMode.allows(method: nil))

@@ -6,6 +6,7 @@ import SwiftData
 final class TestSyncConfiguration: SyncConfigurationProviding {
     var value = SyncConfiguration(endpoint: URL(string: "https://example.test")!, apiKey: "test-key", fingerprint: "test-account", metricGroups: [.vitals], workoutsEnabled: false, backgroundEnabled: true, syncOnLaunch: false, interval: 60, workoutHRTimeline: false)
     var readError: APIKeyError?
+    var viewerOnly: Bool { value.viewerOnly }
     func snapshot() throws -> SyncConfiguration { if let readError { throw readError }; return value }
 }
 
@@ -79,7 +80,8 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     /// Simulates HealthKit before read access: no samples, no error.
     var requiresAuthorization = false
     var authorizationRequests = 0
-    func requestAuthorization() async throws { authorizationRequests += 1 }
+    var onAuthorization: (() async -> Void)?
+    func requestAuthorization() async throws { authorizationRequests += 1; await onAuthorization?() }
     /// The sleep census of the export manifest.
     var sleepCensus: [String: [String: [String: Int]]] = [:]
     func sleepSourceCensus(since: Date, until: Date, timeZone: TimeZone) async throws -> [String: [String: [String: Int]]] {
@@ -87,7 +89,8 @@ final class EmptyTestHealthData: HealthDataFetching, @unchecked Sendable {
     }
     /// Whether HealthKit would still show its prompt (`authorizationRequestNeeded`).
     var authorizationNeeded = false
-    func authorizationRequestNeeded() async -> Bool { authorizationNeeded }
+    var onAuthorizationStatus: (() async -> Void)?
+    func authorizationRequestNeeded() async -> Bool { await onAuthorizationStatus?(); return authorizationNeeded }
     /// Builds the `fetchMetrics` payload per call; the fixed fields by default.
     var metricsPayload: ((Set<MetricGroup>, Date, Date?) -> HealthPayload)?
     func fetchMetrics(groups: Set<MetricGroup>, since: Date, until: Date?) async throws -> HealthPayload {

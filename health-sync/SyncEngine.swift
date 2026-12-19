@@ -202,7 +202,7 @@ final class SyncEngine {
     /// Stops uploads in flight when view only is turned on. The saved cursors
     /// stay, so turning it off later continues where the last upload ended.
     func viewerModeChanged() {
-        if (try? configuration.snapshot())?.viewerOnly == true {
+        if configuration.viewerOnly {
             pauseHistoryUpload()
             cancelHistoryExport()
             cancelCurrentSync()
@@ -901,7 +901,8 @@ final class SyncEngine {
         // persist it immediately so A → B → A cannot revive A's pending work.
         try stateStore.save(loaded)
         let now = clock()
-        let oldGroups = loaded.enabledMetricGroups ?? []
+        // View only pauses every group without changing which ones are chosen.
+        let oldGroups = config.viewerOnly ? config.metricGroups : loaded.enabledMetricGroups ?? []
         let disabledGroups = oldGroups.subtracting(config.metricGroups)
         if !disabledGroups.isEmpty {
             // A shared metrics cursor keeps moving while another group is
@@ -945,7 +946,7 @@ final class SyncEngine {
             }
             loaded.deferredMetricGroupSince = deferred.isEmpty ? nil : deferred
         }
-        if (loaded.workoutsEnabled == false && config.workoutsEnabled) ||
+        if !config.viewerOnly, (loaded.workoutsEnabled == false && config.workoutsEnabled) ||
             (loaded.workoutHRTimeline == false && config.workoutHRTimeline) {
             loaded.workouts.pendingSince = earlier(loaded.workouts.pendingSince, now.addingTimeInterval(-7 * 86400))
         }
@@ -953,9 +954,11 @@ final class SyncEngine {
             // Types synced by the previous release must not be fetched again.
             loaded.backfilledTypes = HealthKitBackfill.preexistingKeys
         }
-        loaded.enabledMetricGroups = config.metricGroups
-        loaded.workoutsEnabled = config.workoutsEnabled
-        loaded.workoutHRTimeline = config.workoutHRTimeline
+        if !config.viewerOnly {
+            loaded.enabledMetricGroups = config.metricGroups
+            loaded.workoutsEnabled = config.workoutsEnabled
+            loaded.workoutHRTimeline = config.workoutHRTimeline
+        }
         try stateStore.save(loaded)
         if !defaults.bool(forKey: migrationKey), let old = defaults.object(forKey: legacyDateKey) as? Date {
             loaded.metrics.acceptedAt = old; loaded.metrics.scannedThrough = old
@@ -1198,6 +1201,12 @@ extension SyncEngine {
             // Read access first, as regular sync does: without it HealthKit
             // returns no samples instead of an error.
             try await health.requestAuthorization()
+            // Discovery reads samples: not after a stop or a switch to view only.
+            guard pendingHistoryStart == token, isCurrent(config) else {
+                isStartingHistory = false
+                pendingHistoryStart = nil
+                return
+            }
             job = try await makeHistoryJob(depth: depth, config: config)
         } catch {
             // A failed discovery must not start a shorter run silently.
@@ -1407,8 +1416,9 @@ extension SyncEngine {
     /// (not from inside the sheet), so the system prompt has a presenter.
     func prepareHealthAccessIfNeeded() async {
         if productionComposition && SyncRuntime.isTestMode { return }
-        guard (try? configuration.snapshot())?.viewerOnly != true else { return }
-        guard await health.authorizationRequestNeeded() else { return }
+        guard !configuration.viewerOnly else { return }
+        // View only may be turned on while the status is being read.
+        guard await health.authorizationRequestNeeded(), !configuration.viewerOnly else { return }
         try? await health.requestAuthorization()
     }
 

@@ -69,6 +69,25 @@ struct InterfaceReviewTests {
         #expect(single.steady.isEmpty && single.cards.map(\.id) == ["b", "a"])
     }
 
+    @Test func unknownStatusesKeepTheirCards() throws {
+        let json = """
+        {"catalog":10,"enabled":true,"lang":"en","date":"2026-01-01","key":"trends","blocks":[
+         {"id":"trends.compare","type":"comparison","comparison":{"period_text":"P","rows":[
+          {"id":"a","label":"A","status":"new","status_text":"Same","value_text":"1"},
+          {"id":"b","label":"B","status":"new","status_text":"Same","value_text":"2"}]}}]}
+        """
+        let response = try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        guard case .comparison(let block) = response.renderableBlocks.first else { Issue.record("no comparison"); return }
+        let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
+        #expect(groups.steady.isEmpty && groups.cards.map(\.id) == ["a", "b"])
+    }
+
+    @Test func failedMetricRequestIsNotAnEmptySeries() {
+        #expect(MetricSeries.failure(ServerError.http(500, nil)) != nil)
+        #expect(MetricSeries.failure(URLError(.notConnectedToInternet)) != nil)
+        #expect(MetricSeries.failure(ServerError.http(404, nil)) == nil)
+    }
+
     @Test func onlyIncompleteCoverageIsShown() {
         #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable)) == nil)
         #expect(ScreenBlockPresentation.visibleCoverage(comparison("a", .stable, withData: 29)) == "coverage")

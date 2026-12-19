@@ -68,6 +68,15 @@ nonisolated struct MetricSeries: Decodable, Equatable, Sendable {
     }
 }
 
+extension MetricSeries {
+    /// A failed request is not an empty series. A server without this screen
+    /// answers 404: there is nothing to retry.
+    @MainActor static func failure(_ error: Error) -> DashboardError? {
+        if case ServerError.http(404, _) = error { return nil }
+        return DashboardError.make(error)
+    }
+}
+
 extension ScreenResponse {
     @MainActor func matchesMetric(_ metric: String, days: Int) -> Bool {
         guard enabled, key == "metric", title?.isEmpty == false, let catalog, [6, 7].contains(catalog), params?["metric"] == metric,
@@ -92,6 +101,7 @@ struct MetricScreenView<Legacy: View>: View {
     @ViewBuilder let legacy: (String?) -> Legacy
     @State private var response: ScreenResponse?
     @State private var fallback = false
+    @State private var failure: DashboardError?
     @State private var generation = UUID()
     @State private var selection: String?
     @State private var explanation: ScreenExplanationTarget?
@@ -102,8 +112,12 @@ struct MetricScreenView<Legacy: View>: View {
                 if metric == "night_heart_rate" {
                     ScrollView {
                         ScreenRangeControl(range: ScreenRange(param: "days", options: [7, 30, 90], selected: days),
-                                           selected: days, appearance: .cardio) { days = $0; fallback = false }
-                        DashboardEmptyBlock(message: "No data in this range.", symbol: "chart.xyaxis.line", minHeight: 200)
+                                           selected: days, appearance: .cardio) { days = $0; retry() }
+                        if let failure {
+                            DashboardErrorBlock(error: failure, minHeight: 200, retry: retry)
+                        } else {
+                            DashboardEmptyBlock(message: "No data in this range.", symbol: "chart.xyaxis.line", minHeight: 200)
+                        }
                     }
                     .padding(.dsSpacing)
                     .navigationTitle(Text(verbatim: title))
@@ -206,14 +220,28 @@ struct MetricScreenView<Legacy: View>: View {
             guard generation == request, days == period else { return }
             generation = UUID()
             response = nil
+            failure = DashboardError.make(URLError(.timedOut))
             fallback = true
         }
         defer { timeout.cancel() }
-        let result = try? await ServerClient.shared.metricScreen(metric: metric, days: period)
+        var result: ScreenResponse?
+        var failed: DashboardError?
+        do {
+            result = try await ServerClient.shared.metricScreen(metric: metric, days: period)
+        } catch {
+            failed = MetricSeries.failure(error)
+        }
         guard !Task.isCancelled, request == generation, period == days else { return }
         selection = nil
         response = result
+        failure = failed
         fallback = result == nil
+    }
+
+    /// Leaving the fallback starts the normal load again.
+    private func retry() {
+        failure = nil
+        fallback = false
     }
 }
 

@@ -18,6 +18,8 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
                            interval: TimeInterval(max(1, defaults.object(forKey: "syncIntervalMinutes") as? Int ?? 15) * 60))
     }
 
+    var viewerOnly: Bool { ViewerMode.isOn(in: defaults) }
+
     func snapshot() throws -> SyncConfiguration {
         let rawURL = defaults.string(forKey: "serverURL") ?? ""
         let key = try readAPIKey()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -25,7 +27,7 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
             throw SyncTransportError.configuration
         }
 
-        let viewerOnly = ViewerMode.isOn(in: defaults)
+        let viewerOnly = viewerOnly
         var groups = Set<MetricGroup>()
         if !viewerOnly {
             if bool("syncVitals", defaultValue: true) { groups.insert(.vitals) }

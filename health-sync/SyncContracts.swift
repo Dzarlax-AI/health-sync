@@ -133,6 +133,8 @@ struct SyncConfiguration: Sendable, Equatable {
 @MainActor
 protocol SyncConfigurationProviding: AnyObject {
     func snapshot() throws -> SyncConfiguration
+    /// Known even while the account is incomplete or the key is unreadable.
+    var viewerOnly: Bool { get }
 }
 
 protocol HealthDataFetching: Sendable {

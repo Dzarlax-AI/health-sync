@@ -333,9 +333,9 @@ extension ScreenBlockPresentation {
     /// Rows without a noticeable change share one compact group under the
     /// server's own status text; everything else keeps its card and order.
     static func comparisonGroups(_ rows: [ScreenComparisonRow]) -> (cards: [ScreenComparisonRow], steady: [ScreenComparisonRow]) {
-        guard let title = rows.first(where: { $0.status == .stable })?.statusText else { return (rows, []) }
+        guard let title = rows.first(where: { $0.status == .stable && $0.statusKnown })?.statusText else { return (rows, []) }
         let isSteady = { (row: ScreenComparisonRow) in
-            row.status == .stable && row.statusText == title && row.valueText != nil
+            row.status == .stable && row.statusKnown && row.statusText == title && row.valueText != nil
         }
         let steady = rows.filter(isSteady)
         guard steady.count > 1 else { return (rows, []) }
