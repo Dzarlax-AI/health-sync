@@ -20,7 +20,7 @@ enum ServerSummary {
     static func subtitle(serverURL: String, apiKey: String) -> String {
         if SettingsFixtures.connected { return "health.example.com · " + String(localized: "API key saved") }
         guard !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return String(localized: "Add the server URL and API key to read dashboard data.")
+            return String(localized: "Enter the server address and sign in.")
         }
         guard let endpoint = UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL) else {
             return String(localized: "Invalid server URL")
@@ -133,29 +133,21 @@ struct SettingsLinkRow: View {
     }
 }
 
-/// Sign out deletes the saved key first and clears the fields only after
-/// that succeeds, so a failed deletion leaves Sign out available to retry.
-enum SignOutAction {
-    @MainActor
-    static func perform(deleteKey: () throws -> Void, clear: () -> Void) -> Bool {
-        do { try deleteKey() } catch { return false }
-        clear()
-        return true
-    }
-}
-
 /// Server URL, API key, connection test, account identity and sign out.
 struct AccountServerView: View {
-    @Binding var serverURL: String
-    @Binding var apiKey: String
+    /// The saved pair. The fields edit a draft of it.
+    let serverURL: String
+    let apiKey: String
     @Binding var showDetails: Bool
     @Binding var connectionState: ServerConnectionState
-    @Binding var account: UserSettings?
+    let account: UserSettings?
     let onTestConnection: () -> Void
-    let onCommit: () -> Void
+    let onSave: (_ url: String, _ key: String) -> Bool
     let onSignedIn: (DeviceSignIn.Outcome) -> Void
 
     @Environment(\.webAuthenticationSession) private var webAuthentication
+    @State private var draftURL = ""
+    @State private var draftKey = ""
     @State private var isSigningIn = false
     @State private var isSigningOut = false
     @State private var signInError: String?
@@ -216,28 +208,41 @@ struct AccountServerView: View {
         } message: {
             Text("The server could not be reached. To disconnect this device there too, remove it under Devices on the website.")
         }
-        .task { await checkMethods() }
-        .onChange(of: serverURL) { _, _ in
+        .onChange(of: serverURL, initial: true) { _, saved in draftURL = saved }
+        .onChange(of: apiKey, initial: true) { _, saved in draftKey = saved }
+        .task { await checkMethods(serverURL) }
+        .onChange(of: draftURL) { _, _ in
             offersBrowser = true
             signInError = nil
+        }
+        .onDisappear {
+            // A typed key is kept without the test, as before. A changed
+            // address alone is not: the saved key belongs to the old server.
+            if draftKey != apiKey, !draftKey.isEmpty { _ = saveDraft() }
         }
     }
 
     // MARK: - Sign in
 
-    private var endpoint: URL? { UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL) }
+    private var draftEndpoint: URL? { UserDefaultsSyncConfiguration.normalizedEndpoint(draftURL) }
+
+    private func saveDraft() -> Bool {
+        if onSave(draftURL, draftKey) { return true }
+        connectionState = .failed(String(localized: "Unable to save API key"))
+        return false
+    }
 
     private var currentAccess: String? {
-        guard let endpoint, !apiKey.isEmpty else { return nil }
+        guard let endpoint = UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL), !apiKey.isEmpty else { return nil }
         return try? AccountRecordStore.shared
             .record(for: UserDefaultsSyncConfiguration.fingerprint(endpoint: endpoint, apiKey: apiKey))?.access
     }
 
     /// Asks only about an address that was saved or submitted, never about one
     /// still being typed.
-    private func checkMethods() async {
-        guard let asked = endpoint, let methods = try? await ServerClient.shared.authMethods(endpoint: asked),
-              asked == endpoint else { return }
+    private func checkMethods(_ url: String) async {
+        guard let asked = UserDefaultsSyncConfiguration.normalizedEndpoint(url), let methods = try? await ServerClient.shared.authMethods(endpoint: asked),
+              asked == draftEndpoint else { return }
         offersBrowser = methods.contains("browser")
         if !offersBrowser { showDetails = true }
     }
@@ -245,7 +250,7 @@ struct AccountServerView: View {
     private func signIn(access: String, then completion: @escaping () -> Void = {}) {
         guard !isSigningIn else { return }
         signInError = nil
-        guard let endpoint else {
+        guard let endpoint = draftEndpoint else {
             signInError = DeviceSignInError.invalidURL.errorDescription
             return
         }
@@ -281,16 +286,12 @@ struct AccountServerView: View {
         defer { isSigningOut = false }
         let key = apiKey
         var revoked = true
-        if DeviceKey.matches(key), let endpoint {
+        if DeviceKey.matches(key), let endpoint = UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL) {
             do { try await ServerClient.shared.revokeCurrentDevice(endpoint: endpoint, apiKey: key) }
             catch { revoked = false }
         }
         guard key == apiKey else { return }
-        let signedOut = SignOutAction.perform(deleteKey: { try KeychainStore.shared.write("") }) {
-            apiKey = ""
-            account = nil
-        }
-        if !signedOut {
+        if !onSave(serverURL, "") {
             connectionState = .failed(String(localized: "Unable to remove the API key. Try again."))
         } else if !revoked {
             signOutIncomplete = true
@@ -357,14 +358,13 @@ struct AccountServerView: View {
                     .foregroundStyle(Color.dsHorizonTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                DSTextField(label: "URL", placeholder: "https://health.example.com", text: $serverURL)
+                DSTextField(label: "URL", placeholder: "https://health.example.com", text: $draftURL)
                     .padding(.horizontal, -.dsSpacing)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .onSubmit {
-                        onCommit()
-                        Task { await checkMethods() }
+                        Task { await checkMethods(draftURL) }
                     }
                     .accessibilityIdentifier("settings-server-url")
 
@@ -377,7 +377,7 @@ struct AccountServerView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(DSPrimaryButtonStyle())
-                    .disabled(isSigningIn || isSigningOut || endpoint == nil)
+                    .disabled(isSigningIn || isSigningOut || draftEndpoint == nil)
                     .accessibilityIdentifier("settings-browser-sign-in")
                 }
                 if let signInError {
@@ -390,11 +390,11 @@ struct AccountServerView: View {
 
                 DisclosureGroup(isExpanded: $showDetails) {
                     VStack(spacing: .dsSpacingSm) {
-                        DSSecureField(label: "API Key", placeholder: "your-secret-key", text: $apiKey)
+                        DSSecureField(label: "API Key", placeholder: "your-secret-key", text: $draftKey)
                             .accessibilityIdentifier("settings-api-key")
 
                         HStack {
-                            Button(action: onTestConnection) {
+                            Button { if saveDraft() { onTestConnection() } } label: {
                                 Label("Test connection", systemImage: "network")
                             }
                             .buttonStyle(DSSecondaryButtonStyle())

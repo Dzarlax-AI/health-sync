@@ -116,25 +116,21 @@ struct DeviceSignIn {
     var exchange: (URL, String, String) async throws -> DeviceToken = {
         try await ServerClient.shared.exchangeDeviceCode(endpoint: $0, code: $1, verifier: $2)
     }
-    var profile: (URL, String) async throws -> String? = {
-        try await ServerClient.shared.userSettings(endpoint: $0, apiKey: $1).username
+    var profile: (URL, String) async throws -> (username: String?, tenant: String?) = {
+        let settings = try await ServerClient.shared.userSettings(endpoint: $0, apiKey: $1)
+        return (settings.username, settings.tenant)
     }
     var revoke: (URL, String) async throws -> Void = {
         try await ServerClient.shared.revokeCurrentDevice(endpoint: $0, apiKey: $1)
     }
-    var readKey: () throws -> String? = { try KeychainStore.shared.read() }
-    var writeKey: (String) throws -> Void = { try KeychainStore.shared.write($0) }
-    /// The server address in Settings right now; it can change during sign-in.
-    var currentEndpoint: () -> URL? = {
-        UserDefaultsSyncConfiguration.normalizedEndpoint(UserDefaults.standard.string(forKey: "serverURL") ?? "")
-    }
+    var connection = SavedConnection()
     var records: AccountRecordStore = .shared
 
     struct Outcome {
         let apiKey: String
         /// The replaced device key with its server, to be revoked once the app
         /// has switched to the new one. A shared key is never revoked.
-        let replaced: (endpoint: URL, key: String)?
+        var replaced: (endpoint: URL, key: String)?
     }
 
     func run(endpoint: URL, access: String, deviceName: String, language: String,
@@ -149,9 +145,9 @@ struct DeviceSignIn {
         guard available.contains("browser") else { throw DeviceSignInError.unsupported }
 
         let oldKey = try savedKey()
-        let oldHome = try oldKey.flatMap { try home(of: $0, preferring: endpoint) }
-        // A key known to belong to another server is never sent to this one.
-        if let oldKey, oldHome == nil || oldHome == endpoint {
+        let oldEndpoint = connection.endpoint
+        // The key of another server is never sent to this one.
+        if let oldKey, oldEndpoint == endpoint {
             try await learnProfile(of: oldKey, endpoint: endpoint)
         }
 
@@ -165,7 +161,7 @@ struct DeviceSignIn {
         let token: DeviceToken
         do { token = try await exchange(endpoint, code, request.verifier) } catch { throw DeviceSignInError.rejected }
         do {
-            return try await adopt(token, endpoint: endpoint, access: access, oldKey: oldKey, oldHome: oldHome)
+            return try await adopt(token, endpoint: endpoint, access: access, oldKey: oldKey, oldEndpoint: oldEndpoint)
         } catch {
             // The key was issued but will not be used.
             try? await revoke(endpoint, token.apiKey)
@@ -174,59 +170,44 @@ struct DeviceSignIn {
     }
 
     private func adopt(_ token: DeviceToken, endpoint: URL, access: String,
-                       oldKey: String?, oldHome: URL?) async throws -> Outcome {
+                       oldKey: String?, oldEndpoint: URL?) async throws -> Outcome {
         guard DeviceKey.matches(token.apiKey), token.scope == access, !token.username.isEmpty,
               UUID(uuidString: token.deviceID) != nil,
-              let name = try? await profile(endpoint, token.apiKey), name == token.username else {
+              let owner = try? await profile(endpoint, token.apiKey), owner.username == token.username else {
             throw DeviceSignInError.notVerified
         }
         guard !Task.isCancelled else { throw DeviceSignInError.cancelled }
-        guard currentEndpoint() == endpoint, try savedKey() == oldKey else {
+        guard connection.endpoint == oldEndpoint, try savedKey() == oldKey else {
             throw DeviceSignInError.configurationChanged
         }
         let fingerprint = UserDefaultsSyncConfiguration.fingerprint(endpoint: endpoint, apiKey: token.apiKey)
         let previous = oldKey.map { UserDefaultsSyncConfiguration.fingerprint(endpoint: endpoint, apiKey: $0) }
         do {
-            let scope = try records.scope(endpoint: endpoint, username: token.username, replacing: previous)
+            let scope = try records.scope(endpoint: endpoint, username: token.username,
+                                          tenant: owner.tenant, replacing: previous)
             // The record goes first: the new key must never be read without it,
             // or its state would look like a new account's and start empty.
             try records.save(AccountRecord(fingerprint: fingerprint, accountScope: scope ?? fingerprint,
-                                           endpoint: endpoint.absoluteString, username: token.username,
+                                           endpoint: endpoint.absoluteString, username: token.username, tenant: owner.tenant,
                                            deviceID: token.deviceID, access: token.scope))
-            try writeKey(token.apiKey)
+            try connection.replace(url: endpoint.absoluteString, key: token.apiKey)
         } catch { throw DeviceSignInError.notSaved }
-        let replaced = oldKey.flatMap { DeviceKey.matches($0) ? (endpoint: oldHome ?? endpoint, key: $0) : nil }
-        return Outcome(apiKey: token.apiKey, replaced: replaced)
+        var outcome = Outcome(apiKey: token.apiKey, replaced: nil)
+        if let oldKey, let oldEndpoint, DeviceKey.matches(oldKey) { outcome.replaced = (oldEndpoint, oldKey) }
+        return outcome
     }
 
     private func savedKey() throws -> String? {
-        do {
-            let key = try readKey()?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return key?.isEmpty == false ? key : nil
-        } catch { throw DeviceSignInError.notSaved }
-    }
-
-    /// The server a saved key was last used with, if the app has seen it work.
-    private func home(of key: String, preferring endpoint: URL) throws -> URL? {
-        let known: [URL]
-        do {
-            known = try records.all().compactMap { record in
-                guard let url = URL(string: record.endpoint),
-                      UserDefaultsSyncConfiguration.fingerprint(endpoint: url, apiKey: key) == record.fingerprint
-                else { return nil }
-                return url
-            }
-        } catch { throw DeviceSignInError.notSaved }
-        return known.contains(endpoint) ? endpoint : known.last
+        do { return try connection.key() } catch { throw DeviceSignInError.notSaved }
     }
 
     /// Finds out whose state is on this device before its key is replaced. A
     /// refused or unreachable key falls back to what the server said earlier.
     private func learnProfile(of key: String, endpoint: URL) async throws {
         let fingerprint = UserDefaultsSyncConfiguration.fingerprint(endpoint: endpoint, apiKey: key)
-        let name = try? await profile(endpoint, key)
+        let owner = try? await profile(endpoint, key)
         do {
-            try records.noteProfile(name, endpoint: endpoint, fingerprint: fingerprint)
+            try records.noteProfile(owner?.username, tenant: owner?.tenant, endpoint: endpoint, fingerprint: fingerprint)
             guard try records.record(for: fingerprint)?.username != nil else { throw DeviceSignInError.previousProfileUnknown }
         } catch let error as DeviceSignInError { throw error }
         catch { throw DeviceSignInError.notSaved }

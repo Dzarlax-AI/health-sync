@@ -215,16 +215,30 @@ struct ReportSettingsTests {
         #expect(client.cachedServerLanguage.lang == nil)
     }
 
-    /// Sign out clears the fields only after the saved key is deleted.
+    /// The address and key change together or not at all, and the old key is
+    /// never readable next to a new address.
     @Test
-    func signOutStaysRetryableWhenKeyDeletionFails() {
+    func connectionIsSavedAsAPairAndStaysRetryable() throws {
         struct Boom: Error {}
-        var cleared = false
-        #expect(!SignOutAction.perform(deleteKey: { throw Boom() }, clear: { cleared = true }))
-        #expect(!cleared)
-        var order: [String] = []
-        #expect(SignOutAction.perform(deleteKey: { order.append("delete") }, clear: { order.append("clear") }))
-        #expect(order == ["delete", "clear"])
+        let defaults = UserDefaults(suiteName: "connection-\(UUID().uuidString)")!
+        defaults.set("https://a.example.test", forKey: "serverURL")
+        var key = "key-a", refused: String?
+        var pairs: [String] = []
+        let connection = SavedConnection(defaults: defaults, readKey: { key }, writeKey: {
+            if $0 == refused { throw Boom() }
+            key = $0
+            pairs.append("\(defaults.string(forKey: "serverURL")!) \(key)")
+        })
+        refused = "" // Sign out: a failed deletion keeps everything.
+        #expect(throws: Boom.self) { try connection.replace(url: "https://a.example.test", key: "") }
+        #expect(key == "key-a")
+        refused = "key-b"
+        #expect(throws: Boom.self) { try connection.replace(url: "https://b.example.test", key: "key-b") }
+        #expect(key == "key-a" && connection.url == "https://a.example.test")
+        refused = nil
+        try connection.replace(url: "https://b.example.test", key: "key-b")
+        #expect(key == "key-b" && connection.url == "https://b.example.test")
+        #expect(!pairs.contains("https://b.example.test key-a"))
     }
 
     @Test

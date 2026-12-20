@@ -15,7 +15,14 @@ struct DeviceSignInTests {
     private final class Phone {
         let keychain = FakeItems()
         var key: String? = "shared-a"
+        let defaults: UserDefaults = {
+            let defaults = UserDefaults(suiteName: "sign-in-\(UUID().uuidString)")!
+            defaults.set("https://health.example.test", forKey: "serverURL")
+            return defaults
+        }()
+        /// The address typed in Settings; the saved one is in `defaults`.
         var endpoint: URL? = URL(string: "https://health.example.test")!
+        var tenant = "health_anna"
         var methods: Result<[String], Error> = .success(["browser", "manual"])
         /// The profile behind each key; a missing key answers 401.
         var profiles = ["shared-a": "anna", "hdk_new": "anna"]
@@ -43,15 +50,17 @@ struct DeviceSignInTests {
                 profile: { url, key in
                     self.asked.append((url, key))
                     guard let name = self.profiles[key] else { throw ServerError.http(401, nil) }
-                    return name
+                    return (name, self.tenant)
                 },
                 revoke: { _, key in self.revoked.append(key) },
-                readKey: { self.key },
-                writeKey: {
-                    if self.failWrite { throw APIKeyError.failure(errSecIO) }
-                    self.key = $0
-                },
-                currentEndpoint: { self.endpoint }, records: records)
+                connection: connection, records: records)
+        }
+
+        var connection: SavedConnection {
+            SavedConnection(defaults: defaults, readKey: { self.key }, writeKey: {
+                if self.failWrite, $0.hasPrefix("hdk_") { throw APIKeyError.failure(errSecIO) }
+                self.key = $0.isEmpty ? nil : $0
+            })
         }
 
         /// Answers as the server's page would, echoing the state it was given.
@@ -67,9 +76,7 @@ struct DeviceSignInTests {
         }
 
         func snapshot() throws -> SyncConfiguration {
-            let defaults = UserDefaults(suiteName: "sign-in-\(UUID().uuidString)")!
-            defaults.set(endpoint!.absoluteString, forKey: "serverURL")
-            return try UserDefaultsSyncConfiguration(defaults: defaults, records: records, readAPIKey: { self.key }).snapshot()
+            try UserDefaultsSyncConfiguration(defaults: defaults, records: records, readAPIKey: { self.key }).snapshot()
         }
     }
 
@@ -157,16 +164,38 @@ struct DeviceSignInTests {
 
     @Test func keyOfAnotherServerIsNeverSentToANewOne() async throws {
         let phone = Phone(deviceID: deviceID)
-        _ = try await phone.run()
-        phone.asked = []
+        // The app was updated and has no record of the shared key yet.
         phone.endpoint = URL(string: "https://other.example.test")!
         phone.profiles["hdk_other"] = "anna"
         phone.token = DeviceToken(apiKey: "hdk_other", username: "anna", scope: "full", deviceID: deviceID)
-        let outcome = try await phone.run()
+        _ = await error { _ = try await phone.run { _ in throw ASWebAuthenticationSessionError(.canceledLogin) } }
+        #expect(phone.asked.isEmpty && phone.connection.endpoint == server && phone.key == "shared-a")
+        phone.failWrite = true
+        #expect(await error { _ = try await phone.run() } == .notSaved)
+        #expect(phone.connection.endpoint == server && phone.key == "shared-a")
+        phone.failWrite = false
+        phone.asked = []
+        _ = try await phone.run()
         #expect(phone.asked.map(\.1) == ["hdk_other"])
         let config = try phone.snapshot()
+        #expect(config.endpoint == phone.endpoint && config.accountScope == config.fingerprint)
+
+        // Back to the first server: the replaced key is revoked where it was issued.
+        phone.endpoint = server
+        phone.token = DeviceToken(apiKey: "hdk_new", username: "anna", scope: "full", deviceID: deviceID)
+        #expect(try await phone.run().replaced?.endpoint.host() == "other.example.test")
+    }
+
+    @Test func sameNameOfAnotherProfileDoesNotInheritState() async throws {
+        let phone = Phone(deviceID: deviceID)
+        _ = try await phone.run()
+        phone.profiles["hdk_new"] = nil
+        phone.tenant = "health_other"
+        phone.profiles["hdk_b"] = "anna"
+        phone.token = DeviceToken(apiKey: "hdk_b", username: "anna", scope: "full", deviceID: deviceID)
+        _ = try await phone.run()
+        let config = try phone.snapshot()
         #expect(config.accountScope == config.fingerprint)
-        #expect(outcome.replaced?.endpoint == server)
     }
 
     @Test func everyFailureKeepsThePreviousKey() async throws {
@@ -231,7 +260,7 @@ struct DeviceSignInTests {
         // A sync in progress compares whole configurations.
         let phone = Phone(deviceID: deviceID)
         let before = try phone.snapshot()
-        try phone.records.noteProfile("anna", endpoint: server, fingerprint: before.fingerprint)
+        try phone.records.noteProfile("anna", tenant: "health_anna", endpoint: server, fingerprint: before.fingerprint)
         #expect(try phone.snapshot() == before)
     }
 }

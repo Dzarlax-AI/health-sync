@@ -85,7 +85,7 @@ enum SyncFailureReason: Equatable {
     func localizedMessage(bundle: Bundle, locale: Locale) -> String {
         switch self {
         case .configurationMissing:
-            return String(localized: "Add the server URL and API key in Settings.", bundle: bundle, locale: locale)
+            return String(localized: "Sign in to your server in Settings.", bundle: bundle, locale: locale)
         case .testModeDisabled:
             return String(localized: "Connection testing is turned off in test mode.", bundle: bundle, locale: locale)
         case .noAcknowledgement:

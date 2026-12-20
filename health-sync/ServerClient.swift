@@ -511,8 +511,8 @@ final class ServerClient {
         // `get` fails when the configuration changed meanwhile. The name lets a
         // later sign-in recognize this profile even if its key stops working.
         if let requested, (try? config()) == requested {
-            try? AccountRecordStore.shared.noteProfile(settings.username, endpoint: requested.base,
-                                                       fingerprint: requested.fingerprint)
+            try? AccountRecordStore.shared.noteProfile(settings.username, tenant: settings.tenant,
+                                                       endpoint: requested.base, fingerprint: requested.fingerprint)
         }
         return settings
     }

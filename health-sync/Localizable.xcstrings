@@ -3148,46 +3148,46 @@
         }
       }
     },
-    "Add a server URL and API key before reading Health data.": {
+    "Sign in to your server before reading Health data.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a server URL and API key before reading Health data."
+            "value": "Sign in to your server before reading Health data."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавьте адрес сервера и ключ API перед чтением данных из «Здоровья»."
+            "value": "Войдите на свой сервер, прежде чем читать данные из «Здоровья»."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodajte adresu servera i API ključ pre čitanja Health podataka."
+            "value": "Prijavite se na svoj server pre čitanja podataka iz aplikacije Zdravlje."
           }
         }
       }
     },
-    "Add the server URL and API key to read dashboard data.": {
+    "Enter the server address and sign in.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key to read dashboard data."
+            "value": "Enter the server address and sign in."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавьте URL сервера и API-ключ, чтобы читать данные дашборда."
+            "value": "Введите адрес сервера и войдите."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodajte URL servera i API ključ da biste čitali podatke kontrolne table."
+            "value": "Unesite adresu servera i prijavite se."
           }
         }
       }
@@ -10831,25 +10831,24 @@
         }
       }
     },
-    "Add the server URL and API key in Settings.": {
-      "comment": "Sync failure detail shown under the failure title and in sync history.",
+    "Sign in to your server in Settings.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key in Settings."
+            "value": "Sign in to your server in Settings."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Укажите адрес сервера и ключ API в настройках."
+            "value": "Войдите на свой сервер в настройках."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unesite adresu servera i API ključ u podešavanjima."
+            "value": "Prijavite se na svoj server u podešavanjima."
           }
         }
       }
@@ -14151,24 +14150,24 @@
         }
       }
     },
-    "Add the server URL and API key in Account & server to change these settings.": {
+    "Sign in under Account & server to change these settings.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key in Account & server to change these settings."
+            "value": "Sign in under Account & server to change these settings."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Чтобы менять эти настройки, укажите URL сервера и ключ API в разделе «Аккаунт и сервер»."
+            "value": "Чтобы менять эти настройки, войдите на сервер в разделе «Аккаунт и сервер»."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da biste menjali ova podešavanja, unesite URL servera i API ključ u odeljku „Nalog i server“."
+            "value": "Da biste menjali ova podešavanja, prijavite se u odeljku „Nalog i server”."
           }
         }
       }

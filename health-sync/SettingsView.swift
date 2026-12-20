@@ -28,8 +28,6 @@ struct SettingsView: View {
     @State private var account: UserSettings? = SettingsFixtures.account
     @State private var showServerDetails = false
     @State private var connectionProbeID = UUID()
-    @State private var appliedServerEndpoint: String?
-    @State private var pendingSignIn: DeviceSignIn.Outcome?
     @State private var diagnosticsTaps = DiagnosticsTapCounter()
     @State private var showDiagnostics = false
     @State private var diagnosticsOpenCount = 0
@@ -72,13 +70,13 @@ struct SettingsView: View {
                 switch route {
                 case .account:
                     AccountServerView(
-                        serverURL: $serverURL,
-                        apiKey: $apiKey,
+                        serverURL: serverURL,
+                        apiKey: apiKey,
                         showDetails: $showServerDetails,
                         connectionState: $connectionState,
-                        account: $account,
+                        account: account,
                         onTestConnection: testConnection,
-                        onCommit: commitServerConfiguration,
+                        onSave: saveConnection,
                         onSignedIn: adoptSignIn
                     )
                 case .reports:
@@ -96,7 +94,6 @@ struct SettingsView: View {
                 }
             }
             .task {
-                appliedServerEndpoint = normalizedServerURL?.absoluteString
                 if !isServerConfigured { showServerDetails = true }
                 engine.refreshConfiguration()
                 BackgroundSyncManager.shared.applyConfiguration()
@@ -105,21 +102,6 @@ struct SettingsView: View {
             }
             .onChange(of: connectionRequest, initial: true) { _, request in
                 if request != nil { openAccount() }
-            }
-            .onChange(of: serverURL) { _, _ in
-                resetConnectionState()
-            }
-            .onChange(of: apiKey) { _, new in
-                do {
-                    try KeychainStore.shared.write(new)
-                    invalidateConnection()
-                    if let outcome = pendingSignIn, outcome.apiKey == new {
-                        pendingSignIn = nil
-                        finishSignIn(outcome)
-                    }
-                } catch {
-                    connectionState = .failed(String(localized: "Unable to save API key"))
-                }
             }
             .sheet(isPresented: $showDiagnostics) {
                 NavigationStack { DiagnosticsView() }
@@ -556,10 +538,6 @@ struct SettingsView: View {
 
     // MARK: - Connection
 
-    private var normalizedServerURL: URL? {
-        UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL)
-    }
-
     private var isServerConfigured: Bool {
         ServerSummary.isConfigured(serverURL: serverURL, apiKey: apiKey)
     }
@@ -571,22 +549,27 @@ struct SettingsView: View {
         }
     }
 
+    /// Saves an address and key entered by hand (an empty key signs out).
+    private func saveConnection(url: String, key: String) -> Bool {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard url != serverURL || key != apiKey else { return true }
+        do { try SavedConnection().replace(url: url, key: key) } catch { return false }
+        apiKey = key
+        invalidateConnection()
+        return true
+    }
+
     /// The new key is already saved and checked. Every screen and the sync
     /// engine switch to it here, then the key it replaced is revoked.
     private func adoptSignIn(_ outcome: DeviceSignIn.Outcome) {
-        pendingSignIn = outcome
-        appliedServerEndpoint = normalizedServerURL?.absoluteString
-        apiKey = outcome.apiKey // Continues in `onChange(of: apiKey)`.
-    }
-
-    private func finishSignIn(_ outcome: DeviceSignIn.Outcome) {
+        apiKey = outcome.apiKey
+        invalidateConnection()
         testConnection()
         guard let old = outcome.replaced else { return }
         Task { try? await ServerClient.shared.revokeCurrentDevice(endpoint: old.endpoint, apiKey: old.key) }
     }
 
     private func testConnection() {
-        commitServerConfiguration()
         let requestURL = serverURL
         let requestKey = apiKey
         let requestProbeID = connectionProbeID
@@ -624,15 +607,6 @@ struct SettingsView: View {
         connectionState = .idle
         account = SettingsFixtures.account
         connectionProbeID = UUID()
-    }
-
-    /// Reload the app-wide client only when the effective endpoint changes.
-    /// Editing a URL is intentionally local UI state until it is committed.
-    private func commitServerConfiguration() {
-        let endpoint = normalizedServerURL?.absoluteString
-        guard endpoint != appliedServerEndpoint else { return }
-        appliedServerEndpoint = endpoint
-        invalidateConnection()
     }
 }
 

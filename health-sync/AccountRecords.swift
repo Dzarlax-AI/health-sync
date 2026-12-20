@@ -10,6 +10,9 @@ struct AccountRecord: Codable, Equatable {
     var accountScope: String
     let endpoint: String
     var username: String?
+    /// The profile's storage on the server: the same name can be given to
+    /// another profile later.
+    var tenant: String?
     /// The server's id of this device. Only device keys have one, and push
     /// registration with such a key must use it.
     var deviceID: String?
@@ -58,18 +61,21 @@ final class AccountRecordStore {
 
     /// Remembers which profile the server named for a key, so a later sign-in
     /// can tell the same person from another one even if this key is revoked.
-    func noteProfile(_ username: String?, endpoint: URL, fingerprint: String) throws {
+    func noteProfile(_ username: String?, tenant: String?, endpoint: URL, fingerprint: String) throws {
         guard let username, !username.isEmpty else { return }
         var record = try record(for: fingerprint)
             ?? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint, endpoint: endpoint.absoluteString)
         record.username = username
+        record.tenant = tenant
         try save(record)
     }
 
     /// The state a new key of this profile continues: that of the key it
     /// replaces, else that of the profile's most recent key on this device.
-    func scope(endpoint: URL, username: String, replacing fingerprint: String?) throws -> String? {
-        let same = try all().filter { $0.endpoint == endpoint.absoluteString && $0.username == username }
+    func scope(endpoint: URL, username: String, tenant: String?, replacing fingerprint: String?) throws -> String? {
+        let same = try all().filter {
+            $0.endpoint == endpoint.absoluteString && $0.username == username && $0.tenant == tenant
+        }
         return (same.last { $0.fingerprint == fingerprint } ?? same.last)?.accountScope
     }
 }
