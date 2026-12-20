@@ -6,9 +6,16 @@ import Charts
 final class EnergyDataController {
     private(set) var briefing: BriefingResponse?
     private(set) var history: EnergyHistoryResponse?
-    private(set) var historyFailed = false
-    private(set) var briefingFailed = false
-    private var generation: UUID?
+    private var historyError: DashboardError?
+    var historyFailed: Bool { historyError != nil }
+    private var briefingError: DashboardError?
+    var briefingFailed: Bool { briefingError != nil }
+    var refreshError: DashboardError? {
+        if historyError?.needsSettings == true { return historyError }
+        return briefingError ?? historyError
+    }
+
+    private let reads = RefreshGate()
     private var lastAttemptContext: String?
     private let sleep: @MainActor () async throws -> Void
     private let loadBriefing: @MainActor () async throws -> BriefingResponse
@@ -45,49 +52,52 @@ final class EnergyDataController {
     /// `quiet` keeps the shown values of the same day and account until new ones
     /// arrive, also when the request fails.
     func refresh(quiet: Bool = false, automatic: Bool = false) async {
-        guard !Task.isCancelled, !automatic || generation == nil else { return }
-        let id = UUID()
-        generation = id
-        defer { if generation == id { generation = nil } }
+        guard let id = await reads.begin(automatic: automatic) else { return }
+        defer { reads.finish(id) }
         let identity = try? context()
         if !quiet || identity == nil || identity != lastAttemptContext {
             // Do not display a prior day's reserve as the current reserve.
             briefing = nil
             history = nil
-            briefingFailed = false
-            historyFailed = false
+            briefingError = nil
+            historyError = nil
         }
         lastAttemptContext = identity
-        async let a: Void = refreshBriefing(id: id, identity: identity)
-        async let b: Void = refreshHistory(id: id, identity: identity)
+        async let a: Void = refreshBriefing(id: id, identity: identity, quiet: quiet)
+        async let b: Void = refreshHistory(id: id, identity: identity, quiet: quiet)
         _ = await (a, b)
     }
 
     private func isCurrent(_ id: UUID, _ identity: String?) -> Bool {
-        !Task.isCancelled && id == generation && (try? context()) == identity
+        !Task.isCancelled && id == reads.current && (try? context()) == identity
     }
 
-    private func refreshBriefing(id: UUID, identity: String?) async {
+    private func refreshBriefing(id: UUID, identity: String?, quiet: Bool) async {
         do {
             let value = try await loadBriefing()
             guard isCurrent(id, identity) else { return }
             briefing = value
-            briefingFailed = false
+            briefingError = nil
         } catch {
             guard isCurrent(id, identity) else { return }
-            briefingFailed = briefing == nil
+            let hasData = briefing?.displayedEnergyBank != nil || briefing?.standaloneEnergy != nil
+            if DashboardError.shouldPublish(error, quiet: quiet, hasData: hasData) {
+                briefingError = DashboardError.make(error)
+            }
         }
     }
 
-    private func refreshHistory(id: UUID, identity: String?) async {
+    private func refreshHistory(id: UUID, identity: String?, quiet: Bool) async {
         do {
             let value = try await loadHistory()
             guard isCurrent(id, identity) else { return }
             history = value
-            historyFailed = false
+            historyError = nil
         } catch {
             guard isCurrent(id, identity) else { return }
-            historyFailed = history == nil
+            if DashboardError.shouldPublish(error, quiet: quiet, hasData: history?.points.isEmpty == false) {
+                historyError = DashboardError.make(error)
+            }
         }
     }
 }
@@ -196,6 +206,11 @@ struct EnergyView: View {
                     ExplanationWhyButton(key: key, date: session.data.briefing?.date, subject: String(localized: "Energy"))
                 }
             }.domainHero(appearance)
+            if let error = session.data.refreshError {
+                SyncRefreshBanner(message: error.message, detail: error.detail, lastLoadedAt: nil, needsSettings: error.needsSettings) {
+                    Task { await refreshData(quiet: false) }
+                }
+            }
             if let bank = session.data.briefing?.displayedEnergyBank {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(alignment: .top, spacing: .dsSpacingSm))) {
                     if let morning = bank.morningLevel {

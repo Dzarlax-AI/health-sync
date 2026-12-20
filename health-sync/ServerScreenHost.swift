@@ -19,7 +19,7 @@ final class ServerScreenHost {
     let params: [String: String]
 
     private(set) var machine: ScreenLoadMachine
-    @ObservationIgnored private var requestID: UUID?
+    @ObservationIgnored private let reads = RefreshGate()
     @ObservationIgnored private let cache: ScreenCache
     @ObservationIgnored private let fetch: @MainActor ([String: String]) async throws -> ScreenPayload
     @ObservationIgnored private let accountKey: @MainActor () -> String?
@@ -63,6 +63,11 @@ final class ServerScreenHost {
 
     var content: ScreenResponse? { renderable?.0 }
 
+    private var hasData: Bool {
+        guard let content, case .success = ScreenOutcome.classify(content, expectedKey: key) else { return false }
+        return true
+    }
+
     /// Set while the screen shows a stored copy because the latest request failed (the banner state).
     var refreshFailed: Bool { machine.refreshFailed }
     var snapshotDate: Date? { machine.snapshot?.savedAt }
@@ -99,10 +104,8 @@ final class ServerScreenHost {
     }
 
     func refresh(quiet: Bool = false) async {
-        guard !Task.isCancelled, !quiet || requestID == nil else { return }
-        let id = UUID()
-        requestID = id
-        defer { if requestID == id { requestID = nil } }
+        guard let id = await reads.begin(automatic: quiet) else { return }
+        defer { reads.finish(id) }
         await refresh(id: id, retryIfStale: true, quiet: quiet)
     }
 
@@ -128,18 +131,17 @@ final class ServerScreenHost {
         let sequence = cache.beginRequest(account: account, screen: key)
         let generation = machine.beginRequest(quiet: quiet)
         let result: ScreenFetchResult
-        var cancelled = false
+        var failure: Error?
         do {
             if quiet { PostSyncFixture.automaticRead(key) }
             result = .response(try await fetch(params))
-        } catch ServerError.configurationChanged {
-            apply(.accountChanged(to: accountKey()))
-            return
-        } catch ServerError.http(let code, _) {
-            result = .httpError(code)
         } catch {
-            cancelled = Task.isCancelled || DashboardError.isCancellation(error)
-            result = .networkError
+            failure = error
+            if case ServerError.http(let code, _) = error {
+                result = .httpError(code)
+            } else {
+                result = .networkError
+            }
         }
         // Whatever the outcome (cancellation included), it belongs to the account the request
         // was sent for. If the live account moved on meanwhile, purge the old account and show nothing of it.
@@ -148,19 +150,22 @@ final class ServerScreenHost {
             apply(.accountChanged(to: live))
             return
         }
-        guard !cancelled, id == requestID, !quiet || !Task.isCancelled else { return }
+        guard id == reads.current, !quiet || !Task.isCancelled else { return }
+        if let failure {
+            guard !Task.isCancelled, !DashboardError.isCancellation(failure) else { return }
+            if case ServerError.configurationChanged = failure { return }
+            if case ServerError.missingConfig = failure {
+                apply(.accountChanged(to: nil))
+                return
+            }
+        }
         // A purge by any host (this account lost access, this screen disabled)
         // while the request was out makes its answer older than the cache: discard it.
         guard cache.isCurrent(token) else {
             if retryIfStale, !Task.isCancelled { await refresh(id: id, retryIfStale: false, quiet: quiet) }
             return
         }
-        if quiet {
-            switch result {
-            case .networkError, .httpError(408), .httpError(429), .httpError(500...599): return
-            default: break
-            }
-        }
+        if let failure, !DashboardError.shouldPublish(failure, quiet: quiet, hasData: hasData) { return }
         // Only a validated success (renderable or empty, of this screen and account) takes part in the ordering:
         // an older answer must not replace what a newer one already delivered for the same stored identity.
         // Failed or unrenderable outcomes never touch the sequence.

@@ -233,6 +233,56 @@ struct InsightParityTests {
         #expect(waits == [60, 900])
     }
 
+    @Test(arguments: [0, 900])
+    func manualFailureInterruptsOnlyTheCurrentWait(retry: Int) async {
+        var now = ContinuousClock.now
+        var requests = 0
+        var waits: [Int] = []
+        weak var current: TodayInsightsController?
+        let controller = TodayInsightsController(loader: {
+            requests += 1
+            if requests == 2 { throw ServerError.http(503, nil) }
+            return try self.response(state: "ready", retry: retry, preview: true)
+        }, context: { "account" }, prepare: {}, now: { now }, sleep: { seconds in
+            waits.append(seconds)
+            if waits.count == 1 {
+                now += .seconds(15)
+                await current?.refresh()
+                #expect(Task.isCancelled)
+                try Task.checkCancellation()
+            } else if waits.count == 2 {
+                #expect(!Task.isCancelled)
+                #expect(requests == 2)
+                now += .seconds(seconds)
+            } else {
+                throw CancellationError()
+            }
+        })
+        current = controller
+        await controller.run()
+        #expect(waits == [max(120, retry), max(12, retry - 15), max(120, retry)])
+        #expect(requests == 3)
+    }
+
+    @Test func cancellingTodayWhileAsleepDoesNotReschedule() async {
+        var waits = 0
+        var requests = 0
+        var run: Task<Void, Never>?
+        let controller = TodayInsightsController(loader: {
+            requests += 1
+            throw URLError(.timedOut)
+        }, context: { "account" }, prepare: {}, sleep: { _ in
+            waits += 1
+            run?.cancel()
+            #expect(Task.isCancelled)
+            throw CancellationError()
+        })
+        let task = Task { await controller.run() }
+        run = task
+        await task.value
+        #expect(waits == 1 && requests == 1)
+    }
+
     @Test func disabledPollsDoNotSpendGenerationBudget() async throws {
         var requests = 0
         var waits = 0
@@ -408,12 +458,13 @@ struct InsightParityTests {
         #expect(controller.unavailable && controller.response == nil)
     }
 
-    @Test func failedRefreshCannotShortenAnOutstandingServerWindow() async {
+    @Test(arguments: ["ready", "generating"])
+    func failedRefreshCannotShortenAnOutstandingServerWindow(state: String) async {
         var first = true
         var now = ContinuousClock.now
         var waits: [Int] = []
         let controller = TodayInsightsController(loader: {
-            if first { return try self.response(state: "generating", retry: 900) }
+            if first { return try self.response(state: state, retry: 900, preview: true) }
             throw ServerError.http(503, nil)
         }, context: { "account" }, prepare: {}, now: { now }, sleep: { seconds in
             waits.append(seconds)
@@ -478,9 +529,12 @@ struct InsightParityTests {
         #expect(TodayInsightsController.pollDelay(value, attempts: 3) == 60)
     }
 
-    private func response(state: String, retry: Int = 0, fresh: Bool = true, bundled: Bool = false) throws -> TodayInsightsResponse {
+    private func response(state: String, retry: Int = 0, fresh: Bool = true, bundled: Bool = false,
+                          preview: Bool = false) throws -> TodayInsightsResponse {
+        var generation: [String: Any] = ["state": state, "fresh_for_snapshot": fresh, "retry_after_seconds": retry]
+        if preview { generation["narrative_mode"] = "preview" }
         var object: [String: Any] = ["date": "2026-09-26", "decision_id": "test", "snapshot_version": "test",
-            "generation": ["state": state, "fresh_for_snapshot": fresh, "retry_after_seconds": retry],
+            "generation": generation,
             "primary": ["state": "context", "title": "Test", "observation": "Test", "meaning": "", "evidence_ids": [], "fallback": true]]
         if bundled { object["briefing"] = ["date": "2026-09-26"] }
         return try JSONDecoder().decode(TodayInsightsResponse.self, from: JSONSerialization.data(withJSONObject: object))

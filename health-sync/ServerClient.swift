@@ -65,6 +65,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
 @MainActor
 final class ServerClient {
     static let shared = ServerClient()
+    static let requestTimeout: TimeInterval = 30
 
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -128,7 +129,7 @@ final class ServerClient {
         comps.path = (comps.path.isEmpty ? "" : comps.path) + path
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw ServerError.invalidURL }
-        var req = URLRequest(url: url, timeoutInterval: 30)
+        var req = URLRequest(url: url, timeoutInterval: Self.requestTimeout)
         req.httpMethod = "GET"
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
         req.setValue("application/json", forHTTPHeaderField: "Accept")

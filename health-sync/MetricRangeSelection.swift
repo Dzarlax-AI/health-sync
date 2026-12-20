@@ -93,7 +93,7 @@ final class MetricDetailController {
     private(set) var latest: LatestValue?
     private(set) var isLoading = false
     private(set) var loadError: DashboardError?
-    private var requestID: UUID?
+    private let reads = RefreshGate()
     private var appliedIdentity: String?
     /// Loads one window. A non-nil day count asks the server for "the last N
     /// days" in the account time zone instead of the device-computed window.
@@ -119,14 +119,10 @@ final class MetricDetailController {
     /// `currentDays` marks the current period: the server resolves it and
     /// echoes the window it used, which then labels the chart.
     func load(metric: String, window: MetricDateWindow, currentDays: Int? = nil, quiet: Bool = false) async {
-        guard !Task.isCancelled, !quiet || requestID == nil else { return }
-        let id = UUID()
-        requestID = id
+        guard let id = await reads.begin(automatic: quiet) else { return }
         defer {
-            if requestID == id {
-                requestID = nil
-                isLoading = false
-            }
+            if reads.current == id { isLoading = false }
+            reads.finish(id)
         }
         if !quiet {
             isLoading = true
@@ -142,7 +138,7 @@ final class MetricDetailController {
                 appliedIdentity = identity
             }
             func mayPublish() -> Bool {
-                guard requestID == id, !Task.isCancelled else { return false }
+                guard reads.current == id, !Task.isCancelled else { return false }
                 guard (try? context()) == requestedContext else {
                     clearChart()
                     loadError = DashboardError.make(ServerError.configurationChanged)
@@ -155,7 +151,7 @@ final class MetricDetailController {
                 if quiet { PostSyncFixture.automaticRead("metric") }
                 response = try await data(metric, window, currentDays)
             } catch {
-                if mayPublish(), !DashboardError.keepMetricOnFailure(error, quiet: quiet) {
+                if mayPublish(), DashboardError.shouldPublish(error, quiet: quiet, hasData: !points.isEmpty || latest != nil) {
                     availableRange = nil
                     latest = nil
                     loadError = DashboardError.make(error)
@@ -172,15 +168,33 @@ final class MetricDetailController {
             displayedWindow = (currentDays != nil ? response.window : nil) ?? window
             isLoading = false
             // Bounds enrich both the stats card and empty history navigation.
-            let bounds = await readRange(metric)
-            guard mayPublish() else { return }
-            if !quiet || bounds != nil { availableRange = bounds }
+            var bounds: MetricDateWindow?
+            var lookupError: Error?
+            do {
+                let value = try await range(metric)
+                guard mayPublish() else { return }
+                bounds = MetricDateWindow(from: value.min, to: value.max)
+                availableRange = bounds
+            } catch {
+                guard mayPublish(), !DashboardError.isCancellation(error) else { return }
+                lookupError = error
+            }
             if points.isEmpty {
-                let value = await readLatest(metric, bounds: bounds)
-                if mayPublish(), !quiet || value != nil { latest = value }
+                do {
+                    let value = try await readLatest(metric, bounds: bounds)
+                    guard mayPublish() else { return }
+                    latest = value
+                } catch {
+                    guard mayPublish() else { return }
+                    if lookupError == nil || DashboardError.make(error)?.needsSettings == true { lookupError = error }
+                }
+            }
+            if quiet, let lookupError,
+               DashboardError.shouldPublish(lookupError, quiet: quiet, hasData: !points.isEmpty || latest != nil) {
+                loadError = DashboardError.make(lookupError)
             }
         } catch {
-            guard requestID == id, !Task.isCancelled else { return }
+            guard reads.current == id, !Task.isCancelled else { return }
             if let mapped = DashboardError.make(error) {
                 clearChart()
                 loadError = mapped
@@ -201,19 +215,24 @@ final class MetricDetailController {
 
     /// The newest known value: the server's latest lookup, else the day the
     /// server says the data ends on.
-    private func readLatest(_ metric: String, bounds: MetricDateWindow?) async -> LatestValue? {
-        if let value = try? await latestLookup(metric), value.value.isFinite, LatestDating.day(value.date) != nil {
-            return value
+    private func readLatest(_ metric: String, bounds: MetricDateWindow?) async throws -> LatestValue? {
+        var lookupError: Error?
+        do {
+            if let value = try await latestLookup(metric), value.value.isFinite, LatestDating.day(value.date) != nil {
+                return value
+            }
+        } catch {
+            guard let mapped = DashboardError.make(error), !mapped.needsSettings else { throw error }
+            lookupError = error
         }
-        guard let bounds, let one = MetricDateWindow(from: bounds.to, to: bounds.to),
-              let response = try? await data(metric, one, nil),
-              let point = response.points?.last, point.qty.isFinite else { return nil }
-        return LatestValue(metric: metric, value: response.summary?.last ?? point.qty, unit: "", date: point.date)
-    }
-
-    private func readRange(_ metric: String) async -> MetricDateWindow? {
-        guard let value = try? await range(metric) else { return nil }
-        return MetricDateWindow(from: value.min, to: value.max)
+        if let bounds, let one = MetricDateWindow(from: bounds.to, to: bounds.to) {
+            let response = try await data(metric, one, nil)
+            if let point = response.points?.last, point.qty.isFinite {
+                return LatestValue(metric: metric, value: response.summary?.last ?? point.qty, unit: "", date: point.date)
+            }
+        }
+        if let lookupError { throw lookupError }
+        return nil
     }
 }
 

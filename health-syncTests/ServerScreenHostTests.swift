@@ -317,6 +317,31 @@ struct ServerScreenHostTests {
         #expect(box.fetches.count == 3 && screen.state == .accessDenied)
     }
 
+    @Test func quietHostPublishesFailuresWithoutContentAndPermanentFailuresWithContent() async throws {
+        let (cache, dir) = makeCache()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let box = Box()
+        box.account = acct
+        let screen = host(cache, box)
+        await screen.refresh(quiet: true)
+        #expect(screen.state == .error && screen.refreshFailed)
+        let empty = try payload(ScreenFixture.data("sleep_empty"), account: acct)
+        box.next = { _ in empty }
+        await screen.refresh()
+        box.next = { _ in throw URLError(.timedOut) }
+        await screen.refresh(quiet: true)
+        #expect(screen.content == empty.response && screen.refreshFailed)
+        let value = try payload(v2Data(days: nil), account: acct)
+        box.next = { _ in value }
+        await screen.refresh()
+        box.next = { _ in throw ServerError.decode("invalid", sample: "") }
+        await screen.refresh(quiet: true)
+        #expect(screen.content == value.response && screen.refreshFailed)
+        box.next = { _ in throw ServerError.missingConfig }
+        await screen.refresh(quiet: true)
+        #expect(screen.state == .signedOut && screen.content == nil)
+    }
+
     @Test func viewerOwnsTheTimerAndQuietFailuresKeepTheScreen() async throws {
         let (cache, dir) = makeCache()
         defer { try? FileManager.default.removeItem(at: dir) }

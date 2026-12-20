@@ -50,6 +50,20 @@ struct DashboardErrorTests {
         #expect(kind(ServerError.configurationChanged) == .configurationChanged)
     }
 
+    @Test func quietFailuresNeedVisibleDataAndATemporaryCause() {
+        for error in [URLError(.timedOut), ServerError.http(408, nil), ServerError.http(429, nil),
+                      ServerError.http(503, nil)] as [Error] {
+            #expect(!DashboardError.shouldPublish(error, quiet: true, hasData: true))
+            #expect(DashboardError.shouldPublish(error, quiet: true, hasData: false))
+            #expect(DashboardError.shouldPublish(error, quiet: false, hasData: true))
+        }
+        for error in [ServerError.http(401, nil), .http(403, nil), .missingConfig, .decode("invalid", sample: "")] {
+            #expect(DashboardError.shouldPublish(error, quiet: true, hasData: true))
+            #expect(DashboardError.shouldPublish(error, quiet: true, hasData: false))
+        }
+        #expect(!DashboardError.shouldPublish(URLError(.cancelled), quiet: true, hasData: false))
+    }
+
     @Test func cancellationIsNotAnError() {
         #expect(DashboardError.make(CancellationError()) == nil)
         #expect(DashboardError.make(URLError(.cancelled)) == nil)

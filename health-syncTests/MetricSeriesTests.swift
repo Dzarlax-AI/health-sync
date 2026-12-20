@@ -59,9 +59,12 @@ import Testing
         #expect(first.retainedMetricDay("2026-12-04") == "2026-12-04")
         #expect(updated.retainedMetricDay("2026-12-04") == nil)
         #expect(updated.retainedMetricDay("2026-12-10") == "2026-12-10")
-        #expect(DashboardError.keepMetricOnFailure(URLError(.timedOut), quiet: true))
-        #expect(!DashboardError.keepMetricOnFailure(ServerError.http(401, nil), quiet: true))
-        #expect(!DashboardError.keepMetricOnFailure(ServerError.missingConfig, quiet: true))
+    }
+
+    @Test func quietReadsGetTheFullRequestTimeout() {
+        #expect(MetricSeries.waitLimit(quiet: false) == .seconds(3))
+        #expect(MetricSeries.waitLimit(quiet: true) == .seconds(ServerClient.requestTimeout))
+        #expect(MetricSeries.waitLimit(quiet: true) > ServerScreenContainerModel.nativeWaitLimit)
     }
 
     @Test func sparseDataAndInvalidResponses() throws {

@@ -90,10 +90,59 @@ struct PostSyncTrigger {
     mutating func finished(_ sync: Date) { handled = sync }
 }
 
+/// A viewer read can outlive its cancelled task (for example, when joining
+/// Sleep's initial load). Keep one waiter in the new foreground task. A user
+/// request supersedes both the current generation and any queued read.
+@MainActor
+final class RefreshGate {
+    private(set) var current: UUID?
+    private var pending: CheckedContinuation<UUID?, Never>?
+    var hasPendingRead: Bool { pending != nil }
+
+    func begin(automatic: Bool) async -> UUID? {
+        guard !Task.isCancelled else { return nil }
+        if automatic, let active = ViewerRefresh.isCurrent, !active() { return nil }
+        if automatic, current != nil {
+            // Post-sync reads keep their existing skip-when-busy behavior.
+            guard let active = ViewerRefresh.isCurrent else { return nil }
+            let reserved = await withCheckedContinuation { next in
+                pending?.resume(returning: nil)
+                pending = next
+            }
+            guard let reserved, reserved == current else { return nil }
+            guard !Task.isCancelled, active() else {
+                finish(reserved)
+                return nil
+            }
+            return reserved
+        }
+        invalidate()
+        let id = UUID()
+        current = id
+        return id
+    }
+
+    func finish(_ id: UUID) {
+        guard current == id else { return }
+        current = pending == nil ? nil : UUID()
+        pending?.resume(returning: current)
+        pending = nil
+    }
+
+    func invalidate() {
+        current = nil
+        pending?.resume(returning: nil)
+        pending = nil
+    }
+}
+
 /// The screen loads itself on appearance. Only a return to the foreground
 /// can bring the next read forward.
 @MainActor
 struct ViewerRefresh {
+    // Nested loaders inherit the same account check and the view task's cancellation.
+    @TaskLocal static var isCurrent: (@MainActor @Sendable () -> Bool)?
+    var reads = RefreshGate()
     var interval: Duration = PostSyncFixture.fastPolling ? .seconds(2) : .seconds(120)
     var account: @MainActor () -> String? = { ServerClient.shared.screenAccountKey() }
     var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -112,7 +161,11 @@ struct ViewerRefresh {
             // A changed account gets its own interval. With no account yet,
             // check for a first configuration at the end of the wait.
             guard let current = account(), owner == nil || current == owner else { continue }
-            await refresh()
+            await Self.$isCurrent.withValue({ account() == current }) {
+                guard let id = await reads.begin(automatic: true) else { return }
+                defer { reads.finish(id) }
+                await refresh()
+            }
         }
     }
 }
@@ -137,7 +190,7 @@ private struct PostSyncRefreshModifier: ViewModifier {
     @Environment(\.dashboardTabSelected) private var tabSelected
     @ViewerSetting private var viewer
     @State private var lastRead: ContinuousClock.Instant?
-    @State private var reading = false
+    @State private var reads = RefreshGate()
     @State private var trigger = PostSyncTrigger()
 
     @State private var pullID: UUID?
@@ -181,12 +234,9 @@ private struct PostSyncRefreshModifier: ViewModifier {
             .task(id: Cycle(sync: viewer ? nil : syncEngine.lastSync, active: active, viewer: viewer, pulling: pulling)) {
                 guard active, !pulling else { return }
                 if viewer {
-                    await ViewerRefresh().run(lastRead: lastRead) {
-                        guard !reading else { return }
-                        reading = true
+                    await ViewerRefresh(reads: reads).run(lastRead: lastRead) {
                         lastRead = ContinuousClock.now
                         await refresh()
-                        reading = false
                         if !Task.isCancelled { lastRead = ContinuousClock.now }
                     }
                     return

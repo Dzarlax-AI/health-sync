@@ -256,6 +256,46 @@ struct MetricRangeSelectionTests {
         #expect(controller.displayedWindow == page)
     }
 
+    @Test func quietLookupsDistinguishAbsenceFromFailureIndependently() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        var rangeFailure: Error?
+        var latestFailure: Error?
+        var empty = false
+        let controller = MetricDetailController(data: { metric, _, _ in Self.response(metric) }, range: { _ in
+            if let rangeFailure { throw rangeFailure }
+            return empty ? MetricDateRange(min: "", max: "") : MetricDateRange(min: window.from, max: window.to)
+        }, latest: { metric in
+            if let latestFailure { throw latestFailure }
+            return empty ? nil : LatestValue(metric: metric, value: 7, unit: "", date: window.to)
+        }, context: { "fixture" })
+        await controller.load(metric: "steps", window: window)
+        rangeFailure = URLError(.timedOut)
+        latestFailure = URLError(.timedOut)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.availableRange == window && controller.latest?.value == 7)
+        #expect(controller.loadError == nil)
+        empty = true
+        rangeFailure = nil
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.availableRange == nil && controller.latest?.value == 7)
+        latestFailure = ServerError.http(403, nil)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.needsSettings == true)
+        latestFailure = nil
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.latest == nil && controller.loadError == nil)
+        latestFailure = URLError(.timedOut)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.kind == .offline)
+    }
+
+    @Test func quietReadWithNoChartShowsTheFailure() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        let controller = MetricDetailController(data: { _, _, _ in throw URLError(.timedOut) }, context: { "fixture" })
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.kind == .offline)
+    }
+
     @Test func quietHistoryRefreshKeepsTheWindowAndHandlesAccessLossNormally() async throws {
         let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
         var failure: Error?

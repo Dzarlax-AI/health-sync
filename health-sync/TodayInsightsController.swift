@@ -22,6 +22,7 @@ final class TodayInsightsController {
     private var invalidatedSeq = 0
     private var temporaryFailures = 0
     private var pendingUntil: ContinuousClock.Instant?
+    @ObservationIgnored private var pendingSleep: Task<Void, Error>?
     private let now: @MainActor () -> ContinuousClock.Instant
     private var appliedContext: String?
     private var lastAttemptContext: String?
@@ -86,7 +87,7 @@ final class TodayInsightsController {
             temporaryFailures = 0
             let retry = max(value.generation.retryAfterSeconds ?? 0,
                             Self.pendingSlots(value.generation).compactMap(\.retryAfterSeconds).max() ?? 0)
-            pendingUntil = Self.spendsBudget(value) && retry > 0 ? now() + .seconds(retry) : nil
+            pendingUntil = retry > 0 ? now() + .seconds(retry) : nil
             response = value
             appliedSeq = id
             appliedContext = requestedContext
@@ -105,6 +106,8 @@ final class TodayInsightsController {
             isStale = response != nil
             unavailable = true
         }
+        // A manual answer changes the deadline. Only the existing loop may retry.
+        pendingSleep?.cancel()
     }
 
     /// Runs only for a visible, active screen. Preview stories can change after sync.
@@ -123,8 +126,17 @@ final class TodayInsightsController {
             } else {
                 delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
             }
-            do { try await sleep(delay ?? 60) } catch { return }
+            let wait = Task { [sleep] in try await sleep(delay ?? 60) }
+            pendingSleep = wait
+            let result = await withTaskCancellationHandler {
+                await wait.result
+            } onCancel: {
+                wait.cancel()
+            }
+            guard pendingSleep == wait else { return }
+            pendingSleep = nil
             guard !Task.isCancelled else { return }
+            if case .failure = result, scheduledFor == appliedSeq { return }
             if (try? context()) != lastAttemptContext {
                 reset()
                 attempts = 0

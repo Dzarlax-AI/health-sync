@@ -180,7 +180,7 @@ struct SleepContent: View {
     @Observable
     final class Session {
         let todayInsights = TodayInsightsController()
-        var loadGeneration = UUID()
+        let reads = RefreshGate()
         var nights: [SleepNight] = []
         var lastNight: SleepNight?
         var serverToday: String?
@@ -260,7 +260,7 @@ struct SleepContent: View {
                 serverScreen(response, savedAt: savedAt)
             } else {
                 if let loadError = session.loadError, hasData {
-                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: session.lastLoadedAt) {
+                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: session.lastLoadedAt, needsSettings: loadError.needsSettings) {
                         Task { await load() }
                     }
                 }
@@ -553,18 +553,20 @@ struct SleepContent: View {
     private func load() async { await load(quiet: false) }
 
     private func load(quiet: Bool) async {
-        guard !Task.isCancelled, !quiet || !session.isLoading else { return }
+        guard !Task.isCancelled else { return }
         LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             session.nights = InsightFixtures.sleepNights(days: session.days)
             session.lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
             return
         }
-        let generation = UUID()
-        session.loadGeneration = generation
+        guard let generation = await session.reads.begin(automatic: quiet) else { return }
         if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
-        defer { if generation == session.loadGeneration { session.isLoading = false } }
+        defer {
+            if generation == session.reads.current { session.isLoading = false }
+            session.reads.finish(generation)
+        }
         if !quiet { session.loadError = nil }
 
         do {
@@ -575,14 +577,17 @@ struct SleepContent: View {
             // The latest lookup only feeds the last-night cards: its failure
             // must not hide a range that loaded.
             async let todayTask: String? = (try? await ServerClient.shared.healthBriefing())?.effectiveToday
-            async let latestTask: SleepNight.LatestLookup = {
-                do { return .loaded(try await ServerClient.shared.latestSleepNight()) }
-                catch { return .failed }
-            }()
+            async let latestTask = ServerClient.shared.latestSleepNight()
             let series = try await rangeTask
-            let latest = await latestTask
+            let latest: SleepNight.LatestLookup
+            var latestError: Error?
+            do { latest = .loaded(try await latestTask) }
+            catch {
+                latest = .failed
+                latestError = error
+            }
             let today = await todayTask
-            guard !Task.isCancelled, generation == session.loadGeneration else { return }
+            guard !Task.isCancelled, generation == session.reads.current else { return }
             let night = SleepNight.lastNight(latest: latest, series: series, previous: session.lastNight)
             // Every load (appearing, pull-to-refresh, retry) refetches the
             // comparison for the night it will show, and publishes it together
@@ -592,19 +597,22 @@ struct SleepContent: View {
             var fetched: SleepComparisonResponse?
             if let date = night?.date {
                 fetched = try? await ServerClient.shared.sleepComparison(date: date)
-                guard !Task.isCancelled, generation == session.loadGeneration else { return }
+                guard !Task.isCancelled, generation == session.reads.current else { return }
             }
             if let today { session.serverToday = today }
             session.loadError = nil
+            if quiet, let latestError, DashboardError.shouldPublish(latestError, quiet: quiet, hasData: night != nil) {
+                session.loadError = DashboardError.make(latestError)
+            }
             session.nights = series
             session.lastNight = night
             session.comparison = fetched
             session.isLoading = false
             session.lastLoadedAt = Date()
         } catch {
-            guard !Task.isCancelled, generation == session.loadGeneration,
+            guard !Task.isCancelled, generation == session.reads.current,
                   let mapped = DashboardError.make(error) else { return }
-            if !quiet { session.loadError = mapped }
+            if DashboardError.shouldPublish(error, quiet: quiet, hasData: hasData) { session.loadError = mapped }
         }
     }
 }

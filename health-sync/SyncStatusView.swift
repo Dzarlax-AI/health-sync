@@ -415,9 +415,11 @@ struct SyncStatusView: View {
 /// Shared stale-data banner for dashboard pages that retain the last good
 /// server response after a later refresh fails.
 struct SyncRefreshBanner: View {
+    @Environment(\.openServerSettings) private var openServerSettings
     let message: String
     var detail: String? = nil
     let lastLoadedAt: Date?
+    var needsSettings = false
     let retry: () -> Void
 
     var body: some View {
@@ -445,10 +447,17 @@ struct SyncRefreshBanner: View {
                 }
             }
             Spacer(minLength: 0)
-            Button("Retry", action: retry)
-                .font(.dsBodySm.weight(.medium))
-                .foregroundStyle(Color.dsAccent)
-                .frame(minWidth: 44, minHeight: 44)
+            Group {
+                if needsSettings, let openServerSettings {
+                    Button("Open Settings") { openServerSettings() }
+                        .accessibilityIdentifier("dashboard-open-settings")
+                } else {
+                    Button("Retry", action: retry)
+                }
+            }
+            .font(.dsBodySm.weight(.medium))
+            .foregroundStyle(Color.dsAccent)
+            .frame(minWidth: 44, minHeight: 44)
         }
         .padding(.dsSpacing)
         .background(Color.dsWarnBg)

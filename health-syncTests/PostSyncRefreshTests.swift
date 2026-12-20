@@ -66,6 +66,40 @@ struct PostSyncRefreshTests {
         #expect(reads == 2)
     }
 
+    @Test(arguments: ["active", "hidden", "other account", "new manual request"])
+    func foregroundReadWaitsOnceForThePreviousGeneration(outcome: String) async throws {
+        var owner = "a"
+        var reads = 0
+        var waits = 0
+        let viewer = ViewerRefresh(account: { owner }, sleep: { _ in
+            waits += 1
+            throw CancellationError()
+        })
+        let gate = viewer.reads
+        let previous = try #require(await gate.begin(automatic: false))
+        func foreground() async {
+            await viewer.run(lastRead: .now - .seconds(20)) { reads += 1 }
+        }
+        let first = Task { await foreground() }
+        for _ in 0..<200 where !gate.hasPendingRead { await Task.yield() }
+        #expect(gate.hasPendingRead && reads == 0)
+        first.cancel()
+        let next = Task { await foreground() }
+        await first.value
+        #expect(reads == 0 && waits == 0 && gate.current == previous)
+        if outcome == "hidden" { next.cancel() }
+        if outcome == "other account" { owner = "b" }
+        if outcome == "new manual request" {
+            let manual = try #require(await gate.begin(automatic: false))
+            gate.finish(manual)
+        }
+        gate.finish(previous)
+        await next.value
+        #expect(reads == (outcome == "active" ? 1 : 0))
+        #expect(waits == (outcome == "hidden" ? 0 : 1))
+        #expect(gate.current == nil && !gate.hasPendingRead)
+    }
+
     @Test func viewerRestartsForAnotherAccountAndRechecksMissingConfiguration() async {
         var owner: String? = "a"
         var waits = 0
@@ -200,6 +234,28 @@ struct PostSyncRefreshTests {
         /// Whether values were on screen while each failing request ran.
         var shown: [Bool] = []
         weak var controller: EnergyDataController?
+    }
+
+    @Test func quietEnergyAccessLossIsVisibleAlongsideRetainedValues() async {
+        var failure: ServerError?
+        let controller = EnergyDataController(loadBriefing: {
+            if let failure { throw failure }
+            return try InsightFixtures.briefing()
+        }, loadHistory: {
+            if let failure { throw failure }
+            return try InsightFixtures.energyHistory()
+        }, context: { "fixture" })
+        await controller.refresh()
+        for error in [ServerError.http(401, nil), .http(403, nil), .missingConfig] {
+            failure = error
+            await controller.refresh(quiet: true, automatic: true)
+            #expect(controller.briefing != nil && controller.history != nil)
+            #expect(controller.briefingFailed && controller.historyFailed)
+            #expect(controller.refreshError?.needsSettings == true)
+        }
+        failure = nil
+        await controller.refresh(quiet: true, automatic: true)
+        #expect(!controller.briefingFailed && !controller.historyFailed)
     }
 
     @Test func quietEnergyRefreshKeepsShownValues() async {

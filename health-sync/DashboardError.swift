@@ -36,10 +36,12 @@ nonisolated struct DashboardError: Equatable, Sendable {
         return false
     }
 
-    static func keepMetricOnFailure(_ error: Error, quiet: Bool) -> Bool {
-        guard quiet else { return false }
-        if case ServerError.http(408, _) = error { return true }
-        return isTemporary(error) || isCancellation(error)
+    /// Only a transient failure behind visible data can go unnoticed.
+    static func shouldPublish(_ error: Error, quiet: Bool, hasData: Bool) -> Bool {
+        if isCancellation(error) { return false }
+        guard quiet && hasData else { return true }
+        if case ServerError.http(408, _) = error { return false }
+        return !isTemporary(error)
     }
 
     /// Returns nil for cancellation so callers can simply skip publishing.
