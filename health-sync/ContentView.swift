@@ -37,7 +37,7 @@ struct ContentView: View {
                                                   fallbackTitle: score.title ?? "") { EmptyView() }
                                 .foregroundStyle(Color.dsHorizonText)
                                 .padding(.dsSpacing)
-                                .padding(.bottom, .dsTabBarClearance)
+                                .dsTabBarPadding()
                         }
                         .domainScrollViewport(appearance)
                         .background { DomainBackdrop(appearance: appearance) }
@@ -68,6 +68,7 @@ struct ContentView: View {
                     .id(connectionRequest)
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .tint(.dsHorizonAccent)
         .environment(\.selectTab, SelectTabAction { selection = $0 })
         // Every tab's not-configured and settings-error blocks open the

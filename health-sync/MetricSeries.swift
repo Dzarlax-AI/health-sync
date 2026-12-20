@@ -197,7 +197,7 @@ struct MetricScreenView<Legacy: View>: View {
                         }
                     }
                     .padding(.dsSpacing)
-                    .padding(.bottom, .dsTabBarClearance)
+                    .dsTabBarPadding()
                 }
                 .background(Color.dsHorizonBackground)
                 .navigationTitle(Text(verbatim: response?.title ?? title))

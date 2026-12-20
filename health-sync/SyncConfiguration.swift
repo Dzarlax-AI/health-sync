@@ -14,7 +14,7 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
     }
 
     var backgroundSettings: BackgroundSettings {
-        BackgroundSettings(enabled: !ViewerMode.isOn(in: defaults) && bool("backgroundSync", defaultValue: true),
+        BackgroundSettings(enabled: !viewerOnly && bool("backgroundSync", defaultValue: true),
                            interval: TimeInterval(max(1, defaults.object(forKey: "syncIntervalMinutes") as? Int ?? 15) * 60))
     }
 

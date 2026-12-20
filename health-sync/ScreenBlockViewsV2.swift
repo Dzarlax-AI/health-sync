@@ -104,7 +104,7 @@ struct ScreenRingRowView: View {
             ScreenTap(navigation: item.navigation) {
                 DomainGauge(value: item.valueText, label: Text(verbatim: item.title), fraction: item.fraction,
                             appearance: ScreenBlockPresentation.ringAppearance(id: item.id),
-                            size: max(76, (width - 48) / 3), compact: true, showsCaption: false)
+                            size: DashboardLayout.ringSize(width: width), compact: true, showsCaption: false)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)

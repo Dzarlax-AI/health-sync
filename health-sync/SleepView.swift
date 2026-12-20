@@ -194,14 +194,13 @@ struct SleepView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { viewport in
-                let contentWidth = max(0, viewport.size.width - (2 * .dsSpacing))
+            DashboardViewport { contentWidth in
                 ZStack(alignment: .top) {
                     DomainBackdrop(appearance: .sleep)
                         .ignoresSafeArea()
 
                     ScrollView {
-                        VStack(spacing: .dsSpacingLg) {
+                        DashboardStack(alignment: .center, spacing: .dsSpacingLg) {
                             if let (response, savedAt) = screen.renderable {
                                 serverScreen(response, savedAt: savedAt)
                             } else {
@@ -222,8 +221,8 @@ struct SleepView: View {
                                         .accessibilityIdentifier("domain-hero-sleep")
                                 }.domainHero(.sleep)
                                 sleepHero(last)
-                                SleepExplanationEntry(date: last.date)
-                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+                                SleepExplanationEntry(date: last.date).dashboardCard()
+                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep).dashboardCard()
                                 sleepStructureCard(last)
                                 if last.displayedSource != nil || last.stagesNotMeasured {
                                     sourceCard(last)
@@ -245,7 +244,7 @@ struct SleepView: View {
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacing)
-                        .padding(.bottom, .dsTabBarClearance)
+                        .dsTabBarPadding()
                         .frame(maxWidth: .infinity)
                     }
                     .domainScrollViewport(.sleep)

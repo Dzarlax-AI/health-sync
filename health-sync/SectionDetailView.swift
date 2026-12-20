@@ -50,23 +50,14 @@ struct SectionDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
-                                  appearance: appearance, fallbackTitle: pageTitle,
-                                  showsServerScreen: $showsServerScreen, insight: { slot in
-                guard sectionKey == "recovery", slot == "recovery" else { return nil }
-                return AnyView(DomainInsightSection(controller: todayInsights, slot: slot, appearance: appearance)
-                    .insightLifecycle(todayInsights))
-            }) {
-                legacyContent
-            } empty: {
-                emptyRange
+        DashboardViewport { width in
+            ScrollView {
+                page
+                    .frame(width: width, alignment: .leading)
+                    .padding(.vertical, .dsSpacing)
+                    .dsTabBarPadding()
+                    .frame(maxWidth: .infinity)
             }
-            .environment(\.focusedWorkoutID, workoutID)
-            .environment(\.domainTitleInBar, true)
-            .foregroundStyle(Color.dsHorizonText)
-            .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
         }
         .domainScrollViewport(appearance)
         .accessibilityIdentifier("section-scroll-\(sectionKey)")
@@ -90,8 +81,25 @@ struct SectionDetailView: View {
 
     // MARK: - Blocks
 
+    private var page: some View {
+        ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
+                              appearance: appearance, fallbackTitle: pageTitle,
+                              showsServerScreen: $showsServerScreen, insight: { slot in
+            guard sectionKey == "recovery", slot == "recovery" else { return nil }
+            return AnyView(DomainInsightSection(controller: todayInsights, slot: slot, appearance: appearance)
+                .insightLifecycle(todayInsights))
+        }) {
+            legacyContent
+        } empty: {
+            emptyRange
+        }
+        .environment(\.focusedWorkoutID, workoutID)
+        .environment(\.domainTitleInBar, true)
+        .foregroundStyle(Color.dsHorizonText)
+    }
+
     private var legacyContent: some View {
-        VStack(alignment: .leading, spacing: .dsSpacingLg) {
+        DashboardStack(spacing: .dsSpacingLg) {
             if isLoading && section == nil {
                 DashboardLoadingBlock(minHeight: 200)
             } else if let err = loadError, section == nil {
@@ -108,10 +116,10 @@ struct SectionDetailView: View {
                 let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
                 if !details.isEmpty { kpiBlock(Array(details.prefix(2))) }
                 if sectionKey == "recovery" {
-                    DomainInsightSection(controller: todayInsights, slot: "recovery", appearance: appearance)
+                    DomainInsightSection(controller: todayInsights, slot: "recovery", appearance: appearance).dashboardCard()
                 }
                 if !s.summary.isEmpty {
-                    summaryBlock(s.summary)
+                    summaryBlock(s.summary).dashboardCard()
                 }
                 if details.count > 2 { kpiBlock(Array(details.dropFirst(2))) }
                 if !s.charts.isEmpty { sectionRangePicker }

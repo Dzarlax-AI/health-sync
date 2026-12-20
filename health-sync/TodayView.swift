@@ -17,7 +17,7 @@ struct TodayView: View {
     @State private var screenExplanation: ScreenExplanationTarget?
     @State private var inboxController = TodayInboxController()
     @State private var showInbox = false
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var showSyncDetail = false
     @State private var deepLinkedInboxItemID: String?
     private let pushRouter = PushNavigationRouter.shared
@@ -30,8 +30,7 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { viewport in
-                let contentWidth = max(0, viewport.size.width - (2 * .dsSpacing))
+            DashboardViewport { contentWidth in
                 ZStack(alignment: .top) {
                     DomainBackdrop(appearance: .recovery)
 
@@ -68,7 +67,7 @@ struct TodayView: View {
                         }
                         .frame(width: contentWidth, alignment: .leading)
                         .padding(.top, .dsSpacing)
-                        .padding(.bottom, .dsTabBarClearance)
+                        .dsTabBarPadding()
                         .frame(maxWidth: .infinity)
                     }
                     .domainScrollViewport(.recovery)

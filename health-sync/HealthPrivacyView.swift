@@ -20,7 +20,7 @@ struct HealthPrivacyView: View {
                 .frame(minHeight: 44)
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
         }
         .background(Color.dsHorizonBackground)
         .scrollEdgeEffectStyle(.soft, for: .top)

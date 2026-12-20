@@ -75,7 +75,7 @@ struct MetricsView: View {
                         }
                         .padding(.horizontal, .dsSpacing)
                         .padding(.top, .dsSpacingSm)
-                        .padding(.bottom, .dsTabBarClearance)
+                        .dsTabBarPadding()
                     }
                 }
             }

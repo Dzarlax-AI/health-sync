@@ -92,6 +92,7 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     /// debug export so the stand replays exactly what the app sends.
     private func metricsRequest(_ payload: HealthPayload, configuration: SyncConfiguration,
                                 session: SyncUploadSession?) async throws -> URLRequest {
+        guard !ViewerMode.isRequired else { throw SyncTransportError.cancelled }
         let version2 = try await probe(configuration: configuration)
         let encoder = JSONEncoder()
         // JSONEncoder does not keep key order; sorted keys make a repeated

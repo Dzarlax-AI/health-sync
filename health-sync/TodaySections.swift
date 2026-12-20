@@ -233,7 +233,7 @@ struct TodayHeroBlock: View {
         let efficiencyFallback = appearance == .sleep && score == nil
         return VStack(spacing: 10) {
             DomainGauge(value: value, label: dynamicTypeSize.isAccessibilitySize ? title : label,
-                        fraction: fraction, appearance: appearance, size: max(76, (contentWidth - 48) / 3),
+                        fraction: fraction, appearance: appearance, size: DashboardLayout.ringSize(width: contentWidth),
                         compact: true, showsCaption: !efficiencyFallback)
             if dynamicTypeSize.isAccessibilitySize, !efficiencyFallback {
                 Text(label).font(.caption).foregroundStyle(Color.dsHorizonTextSecondary)
@@ -320,9 +320,10 @@ struct TodayInsightsDomainsBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             Text("Today by domain").font(.system(.title3, design: .rounded).weight(.semibold))
-            VStack(spacing: .dsSpacingSm) {
+            DashboardStack(alignment: .center, spacing: .dsSpacingSm) {
                 ForEach(snapshot.domains) { domain in
                     TodayInsightDomainLink(domain: domain, selection: $selection, today: today ?? snapshot.date)
+                        .dashboardCard()
                 }
             }
             if !snapshot.changes.isEmpty {
@@ -1265,10 +1266,13 @@ struct TodayOverviewBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             SectionHeader(title: "Health overview")
-            VStack(spacing: 0) {
+            DashboardStack(alignment: .center, spacing: 0) {
                 ForEach(Array(sections.enumerated()), id: \.element.id) { idx, section in
-                    if idx > 0 { Divider().padding(.leading, .dsSpacing) }
-                    TodayOverviewSectionLink(section: section, selection: $selection)
+                    VStack(spacing: 0) {
+                        if idx > 0 { Divider().padding(.leading, .dsSpacing) }
+                        TodayOverviewSectionLink(section: section, selection: $selection)
+                    }
+                    .dashboardCard()
                 }
             }
             .horizonSurface()

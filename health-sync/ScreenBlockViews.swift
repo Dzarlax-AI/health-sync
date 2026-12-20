@@ -18,7 +18,7 @@ struct ScreenContentView: View {
         let blocks = ScreenBlockPresentation.renderedBlocks(response).filter { combined == nil || $0.id != "today.insight" }
         let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
         let panelIndex = response.panels.isEmpty ? nil : response.panelIndex
-        VStack(alignment: .leading, spacing: .dsSpacing) {
+        DashboardStack {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                 if index == panelIndex { panels }
                 if index == controlIndex, let rangeControl { rangeControl }
@@ -47,6 +47,7 @@ struct ScreenContentView: View {
                     ScoreDetailScreen(response: response, ring: ring, explanation: explanation)
                 } else {
                     ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
+                        .dashboardCard(block.id != response.hero?.id && DashboardLayout.isCard(block))
                 }
             }
             if panelIndex == blocks.count { panels }

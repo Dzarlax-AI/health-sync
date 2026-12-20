@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This iPad shows data from your server. Your iPhone sends the data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPad shows data from your server. Your iPhone sends the data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом iPad видны данные с сервера. Их отправляет iPhone."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na ovom iPad uređaju vidite podatke sa servera. Šalje ih vaš iPhone."
+          }
+        }
+      }
+    },
     "What is this device for?": {
       "localizations": {
         "en": {

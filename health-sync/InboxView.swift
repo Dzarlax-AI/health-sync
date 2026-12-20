@@ -119,7 +119,7 @@ struct InboxView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var page = InboxFeedPage()
     @State private var unreadCount: Int = 0
     @State private var isLoading = false
@@ -434,7 +434,7 @@ struct InboxDetailView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var detail: InboxDetailResponse?
     @State private var isLoading = false
     @State private var loadError: String?

@@ -157,7 +157,7 @@ struct MetricDetailView: View {
                 }
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Color.dsHorizonBackground)

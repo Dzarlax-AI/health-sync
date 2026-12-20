@@ -1213,6 +1213,7 @@ final class PushRegistrationManager {
     }
 
     func drainPendingDeregistrations() async {
+        guard !ViewerMode.isRequired else { return }
         reconcileActiveRegistration()
         if !isPushEnabled() {
             relayCoordinator.moveAllPendingGrantAttemptsToRevocationQueue(exceptFingerprint: nil)

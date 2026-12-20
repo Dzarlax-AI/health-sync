@@ -867,6 +867,7 @@ final class ServerClient {
         endpoint: URL,
         apiKey: String
     ) async throws {
+        guard !ViewerMode.isRequired else { throw ServerError.viewerOnly }
         guard !SyncRuntime.isTestMode else { throw ServerError.missingConfig }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         let basePath = components?.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""

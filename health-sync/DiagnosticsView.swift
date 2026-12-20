@@ -18,10 +18,12 @@ struct DiagnosticsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: .dsSpacingLg) {
                 actions
-                historyExport
-                #if DEBUG
-                DeviceSourceProbeView().disabled(ViewerMode.isOn)
-                #endif
+                if !ViewerMode.isRequired {
+                    historyExport
+                    #if DEBUG
+                    DeviceSourceProbeView().disabled(ViewerMode.isOn)
+                    #endif
+                }
                 if let input {
                     ForEach(DiagnosticsReportBuilder.sections(input), id: \.title) { section in
                         sectionView(section)
@@ -53,13 +55,15 @@ struct DiagnosticsView: View {
                 UIPasteboard.general.string = DiagnosticsReportBuilder.plainText(input)
                 copied = true
             }
-            Button(engine.isSyncing ? "Syncing…" : "Sync now", systemImage: "arrow.trianglehead.2.clockwise") {
-                Task {
-                    _ = await engine.syncNow()
-                    refresh()
+            if !ViewerMode.isRequired {
+                Button(engine.isSyncing ? "Syncing…" : "Sync now", systemImage: "arrow.trianglehead.2.clockwise") {
+                    Task {
+                        _ = await engine.syncNow()
+                        refresh()
+                    }
                 }
+                .disabled(engine.isSyncing || ViewerMode.isOn)
             }
-            .disabled(engine.isSyncing || ViewerMode.isOn)
         }
         .buttonStyle(.bordered)
         .tint(Color.dsHorizonAccent)

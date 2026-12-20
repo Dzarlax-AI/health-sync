@@ -2,6 +2,7 @@ import Foundation
 import HealthKit
 import Security
 import Testing
+import UIKit
 @testable import health_sync
 
 @MainActor
@@ -11,7 +12,7 @@ struct BackgroundRecoveryTests {
         defaults.set("https://example.test", forKey: "serverURL")
         defaults.set(30, forKey: "syncIntervalMinutes")
         let provider = UserDefaultsSyncConfiguration(defaults: defaults, readAPIKey: { throw APIKeyError.locked })
-        #expect(provider.backgroundSettings.enabled)
+        ViewerMode.$deviceOverride.withValue(.phone) { #expect(provider.backgroundSettings.enabled) }
         #expect(provider.backgroundSettings.interval == 1800)
         #expect(throws: APIKeyError.locked) { try provider.snapshot() }
     }

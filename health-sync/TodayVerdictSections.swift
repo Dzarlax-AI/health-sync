@@ -196,13 +196,14 @@ struct TodayFindingsBlock: View {
 
     var body: some View {
         if !findings.isEmpty || !lines.isEmpty {
-            VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            DashboardStack(spacing: .dsSpacingSm) {
                 Text("What to look at")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(findings) { finding in
                     TodayFindingLink(finding: finding, date: date, compact: false, selection: $selection)
+                        .dashboardCard()
                 }
                 if !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {

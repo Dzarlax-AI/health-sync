@@ -3,7 +3,7 @@ import Foundation
 
 extension HealthKitManager {
     func authorizeSleepChangesOnly() async throws {
-        guard HKHealthStore.isHealthDataAvailable(),
+        guard await !ViewerMode.isRequired, HKHealthStore.isHealthDataAvailable(),
               let sleep = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else {
             throw SleepChangeFailure.unavailable
         }
@@ -12,7 +12,7 @@ extension HealthKitManager {
 
     func sleepChangePage(start: Date, end: Date? = nil, savedAnchor: Data?) async throws -> SleepChangePage {
         try Task.checkCancellation()
-        guard HKHealthStore.isHealthDataAvailable(),
+        guard await !ViewerMode.isRequired, HKHealthStore.isHealthDataAvailable(),
               let sleep = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else {
             throw SleepChangeFailure.unavailable
         }

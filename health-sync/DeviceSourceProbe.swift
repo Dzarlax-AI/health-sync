@@ -83,7 +83,7 @@ nonisolated enum DeviceSourceProbe {
 extension HealthKitManager {
     /// Reads only what the report needs; nothing is stored or uploaded.
     func deviceSourceProbe(days: Int, now: Date = Date()) async throws -> [DeviceSourceProbe.Record] {
-        guard !ViewerMode.isOn else { throw CancellationError() }
+        guard await !ViewerMode.isOn else { throw CancellationError() }
         let types: [(String, HKSampleType)] = [
             ("heart_rate", HKQuantityType(.heartRate)),
             ("heart_rate_variability", HKQuantityType(.heartRateVariabilitySDNN)),
@@ -101,7 +101,7 @@ extension HealthKitManager {
         var out: [DeviceSourceProbe.Record] = []
         for (metric, type) in types {
             // View only may be turned on while the report is running.
-            guard !ViewerMode.isOn else { throw CancellationError() }
+            guard await !ViewerMode.isOn else { throw CancellationError() }
             let records: [DeviceSourceProbe.Record] = try await runQuery { completion in
                 HKSampleQuery(sampleType: type, predicate: predicate, limit: HKObjectQueryNoLimit,
                               sortDescriptors: nil) { _, raw, error in
@@ -116,7 +116,7 @@ extension HealthKitManager {
             out += records
         }
         // It may also have been turned on during the last query.
-        guard !ViewerMode.isOn else { throw CancellationError() }
+        guard await !ViewerMode.isOn else { throw CancellationError() }
         return out
     }
 }
