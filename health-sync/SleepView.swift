@@ -173,111 +173,131 @@ private struct SleepStagePoint: Identifiable {
 }
 
 struct SleepView: View {
+    var body: some View { NavigationStack { SleepContent() } }
+}
+
+struct SleepContent: View {
+    @Observable
+    final class Session {
+        let todayInsights = TodayInsightsController()
+        var loadGeneration = UUID()
+        var nights: [SleepNight] = []
+        var lastNight: SleepNight?
+        var serverToday: String?
+        var comparison: SleepComparisonResponse?
+        var days: Int = 30
+        var isLoading = false
+        var loadError: DashboardError?
+        var lastLoadedAt: Date?
+        let screen = SleepScreenController()
+        let builtInLoads = SleepBuiltInLoads()
+    }
+
+    @State private var session: Session
+    private let inline: Bool
+
+    init(session: Session = Session(), inline: Bool = false) {
+        _session = State(initialValue: session)
+        self.inline = inline
+    }
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var todayInsights = TodayInsightsController()
-    @State private var loadGeneration = UUID()
-    @State private var nights: [SleepNight] = []
-    /// The latest night on the server, loaded independently of the trend
-    /// range so a short range without data does not hide last night.
-    @State private var lastNight: SleepNight?
-    /// The server's "today" (briefing); a night of any other day is dated in the header.
-    @State private var serverToday: String?
-    /// Duration-versus-usual for the shown night; nil until loaded or when unavailable.
-    @State private var comparison: SleepComparisonResponse?
-    @State private var days: Int = 30
-    @State private var isLoading = false
-    @State private var loadError: DashboardError?
-    @State private var lastLoadedAt: Date?
-    @State private var screen = SleepScreenController()
-    @State private var builtInLoads = SleepBuiltInLoads()
     @State private var screenExplanation: ScreenExplanationTarget?
 
     var body: some View {
-        NavigationStack {
-            DashboardViewport { contentWidth in
-                ZStack(alignment: .top) {
-                    DomainBackdrop(appearance: .sleep)
-                        .ignoresSafeArea()
+        Group {
+            if inline {
+                page
+            } else {
+                DashboardViewport { contentWidth in
+                    ZStack(alignment: .top) {
+                        DomainBackdrop(appearance: .sleep)
+                            .ignoresSafeArea()
 
-                    ScrollView {
-                        DashboardStack(alignment: .center, spacing: .dsSpacingLg) {
-                            if let (response, savedAt) = screen.renderable {
-                                serverScreen(response, savedAt: savedAt)
-                            } else {
-                            if let loadError, hasData {
-                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
-                                    Task { await load() }
-                                }
-                            }
-                            if let last = lastNight {
-                                VStack(spacing: .dsSpacingLg) {
-                                    DomainPageHeader(title: String(localized: "Sleep"),
-                                                     date: LatestDating.isToday(last.date, today: serverToday) ? nil : last.date)
-                                    let hero = SleepPresentation.hero(night: last, comparison: comparison)
-                                    DomainGauge(value: hero.value, label: Text(verbatim: hero.caption),
-                                                fraction: hero.fraction, appearance: .sleep)
-                                        .accessibilityLabel(hero.accessibilityLabel)
-                                        .accessibilityValue("")
-                                        .accessibilityIdentifier("domain-hero-sleep")
-                                }.domainHero(.sleep)
-                                sleepHero(last)
-                                SleepExplanationEntry(date: last.date).dashboardCard()
-                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep).dashboardCard()
-                                sleepStructureCard(last)
-                                if last.displayedSource != nil || last.stagesNotMeasured {
-                                    sourceCard(last)
-                                }
-                                chartCard
-                            } else {
-                                DomainPageHeader(title: String(localized: "Sleep"))
-                                    .domainHero(.sleep)
-                                DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
-                                if isLoading {
-                                    DashboardLoadingBlock()
-                                } else if let err = loadError {
-                                    DashboardErrorBlock(error: err) { Task { await load() } }
-                                } else {
-                                    DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
-                                }
-                            }
-                            }
+                        ScrollView {
+                            page
+                                .frame(width: contentWidth, alignment: .leading)
+                                .padding(.top, .dsSpacing)
+                                .dsTabBarPadding()
+                                .frame(maxWidth: .infinity)
                         }
-                        .frame(width: contentWidth, alignment: .leading)
-                        .padding(.top, .dsSpacing)
-                        .dsTabBarPadding()
-                        .frame(maxWidth: .infinity)
+                        .domainScrollViewport(.sleep)
+                        .accessibilityIdentifier("sleep-scroll")
                     }
-                    .domainScrollViewport(.sleep)
-                    .accessibilityIdentifier("sleep-scroll")
                 }
+                .toolbar(.hidden, for: .navigationBar)
             }
-            .toolbar(.hidden, for: .navigationBar)
-            .refreshable {
-                async let content: Void = screen.refresh(builtIn: builtInLoads, load: load)
-                async let insights: Void = todayInsights.refresh()
-                _ = await (content, insights)
-            }
-            .refreshAfterSync {
-                async let content: Void = screen.refresh(builtIn: builtInLoads, fresh: true, load: load)
-                async let insights: Void = todayInsights.refresh()
-                _ = await (content, insights)
-            }
-            .task { await MetricNameStore.shared.ensureLoaded() }
-            .task {
-                screen.start()
-                await screen.refresh(builtIn: builtInLoads, load: load)
-            }
-            .onChange(of: screen.isShowingServerScreen) { _, showing in
-                // The server screen went away (disabled, 404, access lost and
-                // purged): the built-in content takes over and needs its data.
-                if SleepScreenController.needsBuiltInLoad(showingServerScreen: showing, hasData: hasData,
-                                                          needsRefresh: builtInLoads.needsRefresh) {
-                    Task { await builtInLoads.run(load) }
-                }
-            }
-            .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
         }
-        .insightLifecycle(todayInsights)
+        .refreshable {
+            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, load: load)
+            async let insights: Void = session.todayInsights.refresh()
+            _ = await (content, insights)
+        }
+        .refreshAfterSync {
+            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, fresh: true, load: load)
+            async let insights: Void = session.todayInsights.refresh()
+            _ = await (content, insights)
+        }
+        .task { await MetricNameStore.shared.ensureLoaded() }
+        .task {
+            session.screen.start()
+            await session.screen.refresh(builtIn: session.builtInLoads, load: load)
+        }
+        .onChange(of: session.screen.isShowingServerScreen) { _, showing in
+            // The server screen went away (disabled, 404, access lost and
+            // purged): the built-in content takes over and needs its data.
+            if SleepScreenController.needsBuiltInLoad(showingServerScreen: showing, hasData: hasData,
+                                                      needsRefresh: session.builtInLoads.needsRefresh) {
+                Task { await session.builtInLoads.run(load) }
+            }
+        }
+        .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
+        .insightLifecycle(session.todayInsights)
+    }
+
+    private var page: some View {
+        DashboardStack(alignment: .center, spacing: .dsSpacingLg) {
+            if let (response, savedAt) = session.screen.renderable {
+                serverScreen(response, savedAt: savedAt)
+            } else {
+                if let loadError = session.loadError, hasData {
+                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: session.lastLoadedAt) {
+                        Task { await load() }
+                    }
+                }
+                if let last = session.lastNight {
+                    VStack(spacing: .dsSpacingLg) {
+                        DomainPageHeader(title: String(localized: "Sleep"),
+                                         date: LatestDating.isToday(last.date, today: session.serverToday) ? nil : last.date)
+                        let hero = SleepPresentation.hero(night: last, comparison: session.comparison)
+                        DomainGauge(value: hero.value, label: Text(verbatim: hero.caption),
+                                    fraction: hero.fraction, appearance: .sleep)
+                            .accessibilityLabel(hero.accessibilityLabel)
+                            .accessibilityValue("")
+                            .accessibilityIdentifier("domain-hero-sleep")
+                    }.domainHero(.sleep)
+                    sleepHero(last)
+                    SleepExplanationEntry(date: last.date).dashboardCard()
+                    DomainInsightSection(controller: session.todayInsights, slot: "sleep", appearance: .sleep).dashboardCard()
+                    sleepStructureCard(last)
+                    if last.displayedSource != nil || last.stagesNotMeasured {
+                        sourceCard(last)
+                    }
+                    chartCard
+                } else {
+                    DomainPageHeader(title: String(localized: "Sleep"))
+                        .domainHero(.sleep)
+                    DomainInsightSection(controller: session.todayInsights, slot: "sleep", appearance: .sleep)
+                    if session.isLoading {
+                        DashboardLoadingBlock()
+                    } else if let err = session.loadError {
+                        DashboardErrorBlock(error: err) { Task { await load() } }
+                    } else {
+                        DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Server-driven screen
@@ -287,17 +307,17 @@ struct SleepView: View {
         DomainPageHeader(title: response.title ?? String(localized: "Sleep"),
                          date: SleepScreenController.headerDate(response, savedAt: savedAt))
             .domainHero(.sleep)
-        if let savedAt = screen.host.cachedSavedAt {
+        if let savedAt = session.screen.host.cachedSavedAt {
             SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: savedAt) {
-                Task { await screen.refresh() }
+                Task { await session.screen.refresh() }
             }
         }
         if response.renderableBlocks.isEmpty && !response.hasRenderableHero && response.panels.isEmpty {
-            DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)
+            DomainInsightSection(controller: session.todayInsights, slot: "sleep", appearance: .sleep)
             DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz")
         }
         ScreenContentView(response: response, insight: { slot in
-            slot == "sleep" ? AnyView(DomainInsightSection(controller: todayInsights, slot: "sleep", appearance: .sleep)) : nil
+            slot == "sleep" ? AnyView(DomainInsightSection(controller: session.todayInsights, slot: "sleep", appearance: .sleep)) : nil
         }, onAction: { screenExplanation = ScreenExplanationTarget($0) })
     }
 
@@ -385,7 +405,7 @@ struct SleepView: View {
                     .accessibilityIdentifier("sleep-trend-title")
                     .font(.dsBody.weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText)
-                SleepRangePicker(days: $days) {
+                SleepRangePicker(days: $session.days) {
                     Task { await load() }
                 }
             }
@@ -426,7 +446,7 @@ struct SleepView: View {
                 title: String(localized: "Trend"), unit: String(localized: "Hours"),
                 series: SleepStageName.series(stagePoints.map { ($0.date, $0.stage, $0.hours) }),
                 isContinuous: false,
-                latestDescription: nights.last.map { night in
+                latestDescription: session.nights.last.map { night in
                     night.stageSegments
                         .map { "\(SleepStageName.localized($0.stage)) \(SleepPresentation.hours($0.hours))" }
                         .joined(separator: ", ")
@@ -436,7 +456,7 @@ struct SleepView: View {
             .overlay {
                 // Last night exists, but this range has no nights: keep the
                 // range picker so a longer range can still be chosen.
-                if nights.isEmpty && !isLoading {
+                if session.nights.isEmpty && !session.isLoading {
                     DashboardEmptyBlock(message: "No sleep data yet.", symbol: "moon.zzz", minHeight: 160)
                 }
             }
@@ -449,11 +469,11 @@ struct SleepView: View {
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Last \(days) days")
+                Text("Last \(session.days) days")
                     .font(.dsCaption)
                     .foregroundStyle(Color.dsHorizonTextSecondary)
 
-                SleepStageLegend(hasUnspecified: nights.contains { $0.hasUnspecified }, nightStyle: false)
+                SleepStageLegend(hasUnspecified: session.nights.contains { $0.hasUnspecified }, nightStyle: false)
             }
         }
         .padding(.dsSpacing)
@@ -462,8 +482,8 @@ struct SleepView: View {
 
     private var stagePoints: [SleepStagePoint] {
         var out: [SleepStagePoint] = []
-        out.reserveCapacity(nights.count * 5)
-        for n in nights {
+        out.reserveCapacity(session.nights.count * 5)
+        for n in session.nights {
             guard let date = try? Date(n.date, strategy: .iso8601.year().month().day()) else { continue }
             for segment in n.stageSegments {
                 out.append(.init(date: date, stage: segment.stage, hours: segment.hours))
@@ -529,27 +549,27 @@ struct SleepView: View {
 
     // MARK: - Load
 
-    private var hasData: Bool { lastNight != nil || !nights.isEmpty }
+    private var hasData: Bool { session.lastNight != nil || !session.nights.isEmpty }
 
     private func load() async {
         LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
-            nights = InsightFixtures.sleepNights(days: days)
-            lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
+            session.nights = InsightFixtures.sleepNights(days: session.days)
+            session.lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
             return
         }
         let generation = UUID()
-        loadGeneration = generation
-        isLoading = true
+        session.loadGeneration = generation
+        session.isLoading = true
         // Only the newest generation owns the spinner, including on early return.
-        defer { if generation == loadGeneration { isLoading = false } }
-        loadError = nil
+        defer { if generation == session.loadGeneration { session.isLoading = false } }
+        session.loadError = nil
 
         do {
             // The server resolves "the last N days" in the account time zone
             // and returns the newest night however old (`latest=1`), so the
             // last-night cards never depend on the selected range.
-            async let rangeTask = ServerClient.shared.sleepNights(days: days)
+            async let rangeTask = ServerClient.shared.sleepNights(days: session.days)
             // The latest lookup only feeds the last-night cards: its failure
             // must not hide a range that loaded.
             async let todayTask: String? = (try? await ServerClient.shared.healthBriefing())?.effectiveToday
@@ -560,8 +580,8 @@ struct SleepView: View {
             let series = try await rangeTask
             let latest = await latestTask
             let today = await todayTask
-            guard !Task.isCancelled, generation == loadGeneration else { return }
-            let night = SleepNight.lastNight(latest: latest, series: series, previous: lastNight)
+            guard !Task.isCancelled, generation == session.loadGeneration else { return }
+            let night = SleepNight.lastNight(latest: latest, series: series, previous: session.lastNight)
             // Every load (appearing, pull-to-refresh, retry) refetches the
             // comparison for the night it will show, and publishes it together
             // with that night: a revised night is never shown against the old
@@ -570,18 +590,18 @@ struct SleepView: View {
             var fetched: SleepComparisonResponse?
             if let date = night?.date {
                 fetched = try? await ServerClient.shared.sleepComparison(date: date)
-                guard !Task.isCancelled, generation == loadGeneration else { return }
+                guard !Task.isCancelled, generation == session.loadGeneration else { return }
             }
-            if let today { serverToday = today }
-            nights = series
-            lastNight = night
-            comparison = fetched
-            isLoading = false
-            lastLoadedAt = Date()
+            if let today { session.serverToday = today }
+            session.nights = series
+            session.lastNight = night
+            session.comparison = fetched
+            session.isLoading = false
+            session.lastLoadedAt = Date()
         } catch {
-            guard !Task.isCancelled, generation == loadGeneration,
+            guard !Task.isCancelled, generation == session.loadGeneration,
                   let mapped = DashboardError.make(error) else { return }
-            loadError = mapped
+            session.loadError = mapped
         }
     }
 }

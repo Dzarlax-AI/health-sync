@@ -34,11 +34,11 @@ struct DashboardLayoutTests {
                                                          previousTo: nil, periodText: "", note: nil, rows: []))))
     }
 
-    @Test func rowsPreserveOrderAndFillOddSlotsBeforeAndAfterDenseBlocks() {
+    @Test func rowsKeepShortTrailingCardsAlignedBeforeDenseBlocks() {
         let frames = DashboardLayout.frames(width: 800, spacing: 16, cards: [true, true, true, false, true]) {
             index, _ in index == 0 ? 140 : 100
         }
-        #expect(frames.map(\.width) == [392, 392, 800, 800, 800])
+        #expect(frames.map(\.width) == [392, 392, 392, 800, 800])
         #expect(frames.map(\.minX) == [0, 408, 0, 0, 0])
         #expect(frames.map(\.minY) == [0, 0, 156, 272, 388])
     }

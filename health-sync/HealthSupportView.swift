@@ -27,6 +27,7 @@ struct HealthSupportView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .scrollEdgeEffectStyle(.soft, for: .top)

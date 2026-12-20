@@ -350,6 +350,7 @@ nonisolated struct ScreenValueChartBlock: Sendable, Equatable {
     let accessibilityLabel: String?
     /// A sparkline without axes.
     let compact: Bool
+    var unambiguousPoints = true
     /// Catalog v10: server-worded day coverage of the range ("6 из 7 дн.").
     var coverageText: String? = nil
 }
@@ -1159,6 +1160,8 @@ nonisolated enum ScreenWire {
                                      area: c.area ?? false, stacked: bar && (c.stacked ?? false), axis: axis,
                                      band: band(c.band), caption: clean(c.caption),
                                      accessibilityLabel: clean(c.accessibility_label), compact: c.compact ?? false,
+                                     unambiguousPoints: points.count == rawPoints.count &&
+                                        rawPoints.allSatisfy { ($0.value?.values?.count ?? 0) <= 1 },
                                      coverageText: clean(c.coverage_text))
     }
 

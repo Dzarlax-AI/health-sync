@@ -20,6 +20,7 @@ struct SyncStatusDetailSheet: View {
                     content(summary, now: context.date)
                 }
                 .padding(.dsSpacing)
+                .readableDashboard()
             }
             .background(Color.dsHorizonBackground)
             .navigationTitle("Data sync")

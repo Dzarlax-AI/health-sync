@@ -139,6 +139,7 @@ struct ScreenRouteDestination: View {
 /// otherwise it is just the content. A tab navigation is a button, a push a
 /// `NavigationLink(value:)`.
 struct ScreenTap<Content: View>: View {
+    @Environment(\.todayPane) private var pane
     let navigation: ScreenNavigation?
     @ViewBuilder let content: Content
     @Environment(\.selectTab) private var selectTab
@@ -151,9 +152,15 @@ struct ScreenTap<Content: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(hint(navigation))
             case .push(let route):
-                NavigationLink(value: route) { content }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(hint(navigation))
+                Group {
+                    if let pane, pane.split {
+                        Button { pane.push(AnyView(ScreenRouteDestination(route: route))) } label: { content }
+                    } else {
+                        NavigationLink(value: route) { content }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(hint(navigation))
             }
         } else {
             content

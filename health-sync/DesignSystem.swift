@@ -258,7 +258,7 @@ private struct TabBarPadding: ViewModifier {
     @Environment(\.tabBarPlacement) private var placement
 
     func body(content: Content) -> some View {
-        content.padding(.bottom, placement == .topBar || placement == .sidebar ? .dsSpacing : .dsTabBarClearance)
+        content.padding(.bottom, placement == .topBar ? .dsSpacing : .dsTabBarClearance)
     }
 }
 

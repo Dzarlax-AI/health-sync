@@ -32,6 +32,7 @@ struct DiagnosticsView: View {
                 BackgroundDiagnosticsView()
             }
             .padding(.dsSpacing)
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("Diagnostics")

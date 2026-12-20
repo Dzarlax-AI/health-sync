@@ -7,15 +7,41 @@ import Charts
 /// chart picks) comes from `/api/section/{key}` so the server stays the
 /// single source of truth for explanations.
 struct SectionDetailView: View {
+    @Observable
+    final class Session {
+        var recoveryBriefing: BriefingResponse?
+        let todayInsights = TodayInsightsController()
+        var section: SectionResponse?
+        var pointsByChart: [SectionChart: [DataPoint]] = [:]
+        var axisByChart: [SectionChart: DashboardChartScale.AxisHint] = [:]
+        var readinessHistory: [ReadinessPoint] = []
+        var sleepNights: [SleepNight] = []
+        var days = DashboardScreenRequest.sectionDays
+        var isLoading = false
+        var loadError: DashboardError?
+        var chartError: DashboardError?
+        var failedCharts: [SectionChart: DashboardError] = [:]
+        var lastLoadedAt: Date?
+        var chartLoadGeneration = UUID()
+        let screen: ServerScreenContainerModel
+
+        init(_ key: String, days: Int = DashboardScreenRequest.sectionDays) {
+            self.days = days
+            screen = DashboardScreenRequest.section(key).model(days: days)
+        }
+    }
+
+    @State private var session: Session
+    private let inline: Bool
+    private let retained: Bool
+
     let sectionKey: String
     let workoutID: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The briefing: the recovery hero's score, and "today" for every dated value.
-    @State private var recoveryBriefing: BriefingResponse?
-    private var today: String? { recoveryBriefing?.effectiveToday }
+    private var today: String? { session.recoveryBriefing?.effectiveToday }
     private var appearance: DomainAppearance { DomainAppearance(key: sectionKey) }
     private var pageTitle: String {
-        if let section { return section.title }
+        if let section = session.section { return section.title }
         switch sectionKey {
         case "sleep": return String(localized: "Sleep")
         case "activity": return String(localized: "Activity")
@@ -23,33 +49,42 @@ struct SectionDetailView: View {
         default: return String(localized: "Recovery")
         }
     }
-    @State private var todayInsights = TodayInsightsController()
-
-    @State private var section: SectionResponse?
-    @State private var pointsByChart: [SectionChart: [DataPoint]] = [:]
-    /// Server display bounds per chart (`axis_min`/`axis_max`, #350).
-    @State private var axisByChart: [SectionChart: DashboardChartScale.AxisHint] = [:]
-    @State private var readinessHistory: [ReadinessPoint] = []
-    @State private var sleepNights: [SleepNight] = []
-    @State private var days = DashboardScreenRequest.sectionDays
-    @State private var isLoading = false
-    @State private var loadError: DashboardError?
-    @State private var chartError: DashboardError?
-    /// Charts a quiet refresh left with nothing to show; the others stay.
-    @State private var failedCharts: [SectionChart: DashboardError] = [:]
-    @State private var lastLoadedAt: Date?
-    @State private var chartLoadGeneration = UUID()
 
     @State private var showsServerScreen = false
-    @State private var screen: ServerScreenContainerModel
 
-    init(sectionKey: String, workoutID: String? = nil) {
+    init(sectionKey: String, workoutID: String? = nil, session: Session? = nil, inline: Bool = false) {
         self.workoutID = workoutID
         self.sectionKey = sectionKey
-        _screen = State(initialValue: DashboardScreenRequest.section(sectionKey).model(days: DashboardScreenRequest.sectionDays))
+        self.inline = inline
+        retained = session != nil
+        _session = State(initialValue: session ?? Session(sectionKey))
     }
 
     var body: some View {
+        Group {
+            if inline {
+                page
+            } else {
+                scrollingPage
+            }
+        }
+        .modifier(NativeScreenLifecycle(model: session.screen, showsServerScreen: showsServerScreen,
+                                        insights: sectionKey == "recovery" ? session.todayInsights : nil,
+                                        hasData: session.section != nil) { loadImmediately in
+            guard loadImmediately else { return }
+            async let names: Void = MetricNameStore.shared.ensureLoaded()
+            await load(quiet: retained && session.section != nil)
+            await names
+        } refresh: { quiet in
+            async let charts: Void = load(quiet: quiet)
+            if sectionKey == "recovery" { await session.todayInsights.refresh() }
+            await charts
+        })
+    }
+
+    // MARK: - Blocks
+
+    private var scrollingPage: some View {
         DashboardViewport { width in
             ScrollView {
                 page
@@ -65,49 +100,35 @@ struct SectionDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
-                                        insights: sectionKey == "recovery" ? todayInsights : nil,
-                                        hasData: section != nil) { loadImmediately in
-            guard loadImmediately else { return }
-            async let names: Void = MetricNameStore.shared.ensureLoaded()
-            await load()
-            await names
-        } refresh: { quiet in
-            async let charts: Void = load(quiet: quiet)
-            if sectionKey == "recovery" { await todayInsights.refresh() }
-            await charts
-        })
     }
 
-    // MARK: - Blocks
-
     private var page: some View {
-        ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
+        ServerScreenContainer(key: session.screen.key, params: session.screen.host.params, model: session.screen,
                               appearance: appearance, fallbackTitle: pageTitle,
                               showsServerScreen: $showsServerScreen, insight: { slot in
             guard sectionKey == "recovery", slot == "recovery" else { return nil }
-            return AnyView(DomainInsightSection(controller: todayInsights, slot: slot, appearance: appearance)
-                .insightLifecycle(todayInsights))
+            return AnyView(DomainInsightSection(controller: session.todayInsights, slot: slot, appearance: appearance)
+                .insightLifecycle(session.todayInsights))
         }) {
             legacyContent
         } empty: {
             emptyRange
         }
         .environment(\.focusedWorkoutID, workoutID)
-        .environment(\.domainTitleInBar, true)
+        .environment(\.domainTitleInBar, !inline)
         .foregroundStyle(Color.dsHorizonText)
     }
 
     private var legacyContent: some View {
         DashboardStack(spacing: .dsSpacingLg) {
-            if isLoading && section == nil {
+            if session.isLoading && session.section == nil {
                 DashboardLoadingBlock(minHeight: 200)
-            } else if let err = loadError, section == nil {
+            } else if let err = session.loadError, session.section == nil {
                 errorBlock(err)
-            } else if let s = section {
-                if let loadError {
+            } else if let s = session.section {
+                if let loadError = session.loadError {
                     SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
-                                      lastLoadedAt: lastLoadedAt) { Task { await load() } }
+                                      lastLoadedAt: session.lastLoadedAt) { Task { await load() } }
                 }
                 if sectionKey == "activity", let feed = s.workouts {
                     WorkoutHistoryView(feed: feed, target: workoutID)
@@ -116,20 +137,20 @@ struct SectionDetailView: View {
                 let details = sectionKey == "recovery" ? s.details : Array(s.details.dropFirst())
                 if !details.isEmpty { kpiBlock(Array(details.prefix(2))) }
                 if sectionKey == "recovery" {
-                    DomainInsightSection(controller: todayInsights, slot: "recovery", appearance: appearance).dashboardCard()
+                    DomainInsightSection(controller: session.todayInsights, slot: "recovery", appearance: appearance).dashboardCard()
                 }
                 if !s.summary.isEmpty {
                     summaryBlock(s.summary).dashboardCard()
                 }
                 if details.count > 2 { kpiBlock(Array(details.dropFirst(2))) }
                 if !s.charts.isEmpty { sectionRangePicker }
-                if let chartError, !isLoading {
+                if let chartError = session.chartError, !session.isLoading {
                     DashboardErrorBlock(error: chartError, minHeight: 160) {
                         Task { await loadChartsForSelectedRange() }
                     }
                 } else {
                     ForEach(Array(s.charts.enumerated()), id: \.offset) { _, chart in
-                        if let error = failedCharts[chart] {
+                        if let error = session.failedCharts[chart] {
                             DashboardErrorBlock(error: error, minHeight: 160) {
                                 Task { await loadChartsForSelectedRange() }
                             }
@@ -139,7 +160,7 @@ struct SectionDetailView: View {
                     }
                 }
             }
-            if let section, !section.explains.isEmpty { explainsBlock(section.explains) }
+            if let section = session.section, !section.explains.isEmpty { explainsBlock(section.explains) }
         }
     }
 
@@ -147,10 +168,10 @@ struct SectionDetailView: View {
         VStack(spacing: .dsSpacingLg) {
             // Until today's score arrives the hero shows the latest one and
             // the header names its day.
-            let latest = recoveryBriefing?.displayedRecovery
+            let latest = session.recoveryBriefing?.displayedRecovery
             let firstDate = sectionKey == "recovery" ? nil
                 : section.details.first.flatMap { LatestDating.shortDate($0.asOf, today: today) == nil ? nil : $0.asOf }
-            DomainPageHeader(date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? recoveryBriefing?.date : nil))
+            DomainPageHeader(title: inline ? pageTitle : nil, date: latest?.date ?? firstDate ?? (sectionKey == "recovery" ? session.recoveryBriefing?.date : nil))
             if sectionKey == "recovery" {
                 let value = latest?.wholeNumber
                 DomainGauge(value: value.map { "\($0)" } ?? "—", label: Text("\(Text("Recovery")) · \(Text("of 100"))"), fraction: value.map { Double($0) / 100 }, appearance: appearance)
@@ -164,14 +185,14 @@ struct SectionDetailView: View {
     }
 
     private var sectionRangePicker: some View {
-        Picker("Chart range", selection: $days) {
+        Picker("Chart range", selection: $session.days) {
             Text("7d").tag(7)
             Text("30d").tag(30)
             Text("90d").tag(90)
         }
         .pickerStyle(.segmented)
         .tint(appearance.accent)
-        .onChange(of: days) { _, _ in
+        .onChange(of: session.days) { _, _ in
             Task { await loadChartsForSelectedRange() }
         }
     }
@@ -216,7 +237,7 @@ struct SectionDetailView: View {
                 } else if c.stacked == true {
                     sleepStagesChartView(title: c.label, unit: c.unit)
                 } else if let metric = c.metric {
-                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: pointsByChart[c] ?? [], axis: axisByChart[c], color: chartColor(c), isBar: c.type == "bar")
+                    metricChartView(title: c.label, unit: c.unit, metric: metric, series: session.pointsByChart[c] ?? [], axis: session.axisByChart[c], color: chartColor(c), isBar: c.type == "bar")
                 }
             }
             .accessibilityIdentifier("section-chart-\(c.metric ?? (c.stacked == true ? "sleep-stages" : "readiness"))")
@@ -228,7 +249,7 @@ struct SectionDetailView: View {
 
     @ViewBuilder
     private func readinessChartView(title: String, unit: String?, color: Color) -> some View {
-        let points = readinessHistory.compactMap { point -> (id: String, date: Date, score: Int)? in
+        let points = session.readinessHistory.compactMap { point -> (id: String, date: Date, score: Int)? in
             guard let date = Self.chartDate(point.date) else { return nil }
             return (point.id, date, point.score)
         }
@@ -383,7 +404,7 @@ struct SectionDetailView: View {
 
     private var chartPlaceholder: some View {
         Group {
-            if isLoading {
+            if session.isLoading {
                 ProgressView().accessibilityLabel("Loading")
             } else {
                 emptyRange
@@ -394,7 +415,7 @@ struct SectionDetailView: View {
 
     private var stagePoints: [SleepStageChartPoint] {
         var out: [SleepStageChartPoint] = []
-        for n in sleepNights {
+        for n in session.sleepNights {
             guard let date = Self.chartDate(n.date) else { continue }
             // Same stack as SleepView, including the coarse unspecified band
             // (Codex review on PR #11); stages the server omits are skipped.
@@ -437,30 +458,30 @@ struct SectionDetailView: View {
 
     /// `quiet` leaves the shown section and charts in place, also when a request fails.
     private func load(quiet: Bool = false) async {
-        let quiet = quiet && !isLoading && section != nil && chartError == nil
+        let quiet = quiet && !session.isLoading && session.section != nil && session.chartError == nil
         let requestGeneration = UUID()
-        chartLoadGeneration = requestGeneration
-        if !quiet { isLoading = true }
+        session.chartLoadGeneration = requestGeneration
+        if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
-        defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
-        loadError = nil
-        chartError = nil
+        defer { if requestGeneration == session.chartLoadGeneration { session.isLoading = false } }
+        session.loadError = nil
+        session.chartError = nil
         async let overview: Void = loadRecoveryOverview(generation: requestGeneration, quiet: quiet)
         do {
             let s = try await ServerClient.shared.section(sectionKey)
-            guard !Task.isCancelled, requestGeneration == chartLoadGeneration else { return }
+            guard !Task.isCancelled, requestGeneration == session.chartLoadGeneration else { return }
             if quiet {
-                pointsByChart = SectionChart.carry(pointsByChart, to: s.charts)
-                axisByChart = SectionChart.carry(axisByChart, to: s.charts)
+                session.pointsByChart = SectionChart.carry(session.pointsByChart, to: s.charts)
+                session.axisByChart = SectionChart.carry(session.axisByChart, to: s.charts)
             }
-            self.section = s
-            lastLoadedAt = Date()
-            await loadCharts(for: s, days: days, generation: requestGeneration, quiet: quiet)
+            session.section = s
+            session.lastLoadedAt = Date()
+            await loadCharts(for: s, days: session.days, generation: requestGeneration, quiet: quiet)
         } catch {
             // Cancelled loads are ignored; the spinner is reset below.
-            if requestGeneration == chartLoadGeneration, !Task.isCancelled,
+            if requestGeneration == session.chartLoadGeneration, !Task.isCancelled,
                let mapped = DashboardError.make(error) {
-                loadError = mapped
+                session.loadError = mapped
             }
         }
         await overview
@@ -468,23 +489,23 @@ struct SectionDetailView: View {
 
     private func loadRecoveryOverview(generation: UUID, quiet: Bool) async {
         let value = try? await ServerClient.shared.healthBriefing()
-        guard !Task.isCancelled, generation == chartLoadGeneration else { return }
-        if value != nil || !quiet { recoveryBriefing = value }
+        guard !Task.isCancelled, generation == session.chartLoadGeneration else { return }
+        if value != nil || !quiet { session.recoveryBriefing = value }
     }
 
     private func loadChartsForSelectedRange() async {
-        guard let section else { return }
+        guard let section = session.section else { return }
         let requestGeneration = UUID()
-        chartLoadGeneration = requestGeneration
-        isLoading = true
-        defer { if requestGeneration == chartLoadGeneration { isLoading = false } }
-        chartError = nil
-        failedCharts = [:]
-        pointsByChart = [:]
-        axisByChart = [:]
-        sleepNights = []
-        readinessHistory = []
-        await loadCharts(for: section, days: days, generation: requestGeneration)
+        session.chartLoadGeneration = requestGeneration
+        session.isLoading = true
+        defer { if requestGeneration == session.chartLoadGeneration { session.isLoading = false } }
+        session.chartError = nil
+        session.failedCharts = [:]
+        session.pointsByChart = [:]
+        session.axisByChart = [:]
+        session.sleepNights = []
+        session.readinessHistory = []
+        await loadCharts(for: section, days: session.days, generation: requestGeneration)
     }
 
     /// Sum type for the chart-data fetcher results. Sendable so it travels
@@ -537,32 +558,32 @@ struct SectionDetailView: View {
                 }
             }
             for await chunk in group {
-                guard !Task.isCancelled, generation == chartLoadGeneration else {
+                guard !Task.isCancelled, generation == session.chartLoadGeneration else {
                     group.cancelAll()
                     return
                 }
                 switch chunk {
-                case .readiness(let pts):           readinessHistory = pts
-                case .sleepStages(let nights):      sleepNights = nights
+                case .readiness(let pts):           session.readinessHistory = pts
+                case .sleepStages(let nights):      session.sleepNights = nights
                 case .metric(let chart, let resp):
-                    pointsByChart[chart] = resp.points ?? []
-                    axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
-                case .failed(let error):            if quiet { quietError = error ?? quietError } else if let error { chartError = error }
+                    session.pointsByChart[chart] = resp.points ?? []
+                    session.axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
+                case .failed(let error):            if quiet { quietError = error ?? quietError } else if let error { session.chartError = error }
                 case .none:                         break
                 }
             }
             // Shown charts outlive a failed quiet refresh; one with nothing to
             // show still needs its error and Retry.
-            failedCharts = quietError.map { error in
+            session.failedCharts = quietError.map { error in
                 Dictionary(s.charts.filter(hasNoData).map { ($0, error) }, uniquingKeysWith: { first, _ in first })
             } ?? [:]
         }
     }
 
     private func hasNoData(_ chart: SectionChart) -> Bool {
-        if chart.virtual == true { return readinessHistory.isEmpty }
-        if chart.stacked == true { return sleepNights.isEmpty }
-        return chart.metric != nil && pointsByChart[chart] == nil
+        if chart.virtual == true { return session.readinessHistory.isEmpty }
+        if chart.stacked == true { return session.sleepNights.isEmpty }
+        return chart.metric != nil && session.pointsByChart[chart] == nil
     }
 
     // MARK: - Helpers

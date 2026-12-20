@@ -43,6 +43,7 @@ struct HistoryUploadView: View {
                 }
             }
             .padding(.dsSpacing)
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .scrollEdgeEffectStyle(.soft, for: .top)

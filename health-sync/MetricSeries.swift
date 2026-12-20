@@ -120,6 +120,7 @@ struct MetricScreenView<Legacy: View>: View {
                         }
                     }
                     .padding(.dsSpacing)
+                    .readableDashboard()
                     .navigationTitle(Text(verbatim: title))
                     .refreshable { await load() }
                 } else {
@@ -198,6 +199,7 @@ struct MetricScreenView<Legacy: View>: View {
                     }
                     .padding(.dsSpacing)
                     .dsTabBarPadding()
+                    .readableDashboard()
                 }
                 .background(Color.dsHorizonBackground)
                 .navigationTitle(Text(verbatim: response?.title ?? title))

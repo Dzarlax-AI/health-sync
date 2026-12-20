@@ -89,7 +89,7 @@ struct DaySummaryBody: View {
                 Text(assessed).font(.dsCaption)
             }
             if let workout = story.workout, !workout.id.isEmpty {
-                NavigationLink {
+                TodayLink {
                     SectionDetailView(sectionKey: "activity", workoutID: workout.id)
                 } label: {
                     HStack {

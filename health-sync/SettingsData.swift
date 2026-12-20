@@ -25,6 +25,7 @@ struct DataSettingsView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("What to upload")

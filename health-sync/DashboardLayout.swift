@@ -2,13 +2,19 @@ import SwiftUI
 
 struct DashboardLayout {
     static let maximumWidth: CGFloat = 960
+    let available: CGFloat
     let width: CGFloat
     let twoColumns: Bool
 
     init(viewport: CGFloat, typeSize: DynamicTypeSize) {
-        width = min(Self.maximumWidth, max(0, viewport - 2 * .dsSpacing))
+        available = min(1400, max(0, viewport - 2 * .dsSpacing))
+        width = min(Self.maximumWidth, available)
         twoColumns = width >= 680 && !typeSize.isAccessibilitySize
     }
+
+    var splitToday: Bool { twoColumns && available >= 1040 }
+    var summaryWidth: CGFloat { splitToday ? min(420, available * 0.33) : width }
+    var metricListWidth: CGFloat { min(390, available * 0.39) }
 
     static func ringSize(width: CGFloat) -> CGFloat {
         min(160, max(76, (width - 48) / 3))
@@ -27,7 +33,7 @@ struct DashboardLayout {
         }
     }
 
-    // Only pair neighbours. An unmatched or much taller card gets the whole row.
+    // Only pair neighbours. Keep a short trailing card aligned with the pair above it.
     static func frames(width: CGFloat, spacing: CGFloat, cards: [Bool],
                        height: (Int, CGFloat) -> CGFloat) -> [CGRect] {
         let column = max(0, (width - .dsSpacing) / 2)
@@ -44,15 +50,18 @@ struct DashboardLayout {
                     continue
                 }
             }
-            let h = height(i, width)
-            result.append(CGRect(x: 0, y: h > 0 ? y : max(0, y - spacing), width: width, height: h))
+            let trailing = cards[i] && i >= 2 && result[i - 1].minX > 0 &&
+                (i + 1 == cards.count || !cards[i + 1])
+            let w = trailing && height(i, column) <= 200 ? column : width
+            let h = height(i, w)
+            result.append(CGRect(x: 0, y: h > 0 ? y : max(0, y - spacing), width: w, height: h))
             if h > 0 { y += h + spacing }
         }
         return result
     }
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var dashboardTwoColumns = false
 }
 
@@ -117,5 +126,11 @@ private struct DashboardRows: Layout {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                        anchor: .topLeading, proposal: .init(width: frame.width, height: nil))
         }
+    }
+}
+
+extension View {
+    func readableDashboard() -> some View {
+        frame(maxWidth: 700 + 2 * CGFloat.dsSpacing).frame(maxWidth: .infinity)
     }
 }

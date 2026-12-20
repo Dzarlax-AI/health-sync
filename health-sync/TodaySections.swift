@@ -97,6 +97,7 @@ struct TodayPageHeader: View {
 }
 
 struct TodayHeroBlock: View {
+    @Environment(\.todayPane) private var pane
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let briefing: BriefingResponse
     let history: [ReadinessPoint]
@@ -117,26 +118,25 @@ struct TodayHeroBlock: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            let layout = dynamicTypeSize.isAccessibilitySize
+            let layout = pane?.split == true || dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             layout {
-                VStack(spacing: 2) {
-                    // One rule with the sleep ring: until today's bank exists
-                    // the ring shows the latest energy the server has, dated.
-                    let bank = briefing.displayedEnergyBank
-                    let latest = briefing.standaloneEnergy
-                    let older = LatestDating.shortDate(briefing.displayedEnergyDate, today: briefing.effectiveToday)
-                    let energyTitle: LocalizedStringKey = older.map { "Energy of \($0)" } ?? "Energy now"
-                    NavigationLink { EnergyView() } label: {
-                        if let latest {
-                            gauge(value: latest.wholeNumber.formatted(), score: latest.wholeNumber, label: "of 100",
-                                  title: energyTitle, fraction: latest.value / 100, appearance: .energy)
-                        } else {
-                            gauge(value: bank?.current.formatted() ?? "—", score: bank?.current,
-                                  label: bank == nil ? "Current energy" : "of 100",
-                                  title: energyTitle, fraction: bank.map { Double($0.current) / 100 }, appearance: .energy)
-                        }
-                    }.accessibilityIdentifier("today-ring-energy")
+                // One rule with the sleep ring: until today's bank exists
+                // the ring shows the latest energy the server has, dated.
+                let bank = briefing.displayedEnergyBank
+                let latest = briefing.standaloneEnergy
+                let older = LatestDating.shortDate(briefing.displayedEnergyDate, today: briefing.effectiveToday)
+                let energyTitle: LocalizedStringKey = older.map { "Energy of \($0)" } ?? "Energy now"
+                ring(.energy(), id: "energy") {
+                    if let latest {
+                        gauge(value: latest.wholeNumber.formatted(), score: latest.wholeNumber, label: "of 100",
+                              title: energyTitle, fraction: latest.value / 100, appearance: .energy)
+                    } else {
+                        gauge(value: bank?.current.formatted() ?? "—", score: bank?.current,
+                              label: bank == nil ? "Current energy" : "of 100",
+                              title: energyTitle, fraction: bank.map { Double($0.current) / 100 }, appearance: .energy)
+                    }
+                } caption: {
                     if older != nil {
                         // A dated older value gets no "Why?": the explanation is for today's number.
                         caption(title: energyTitle, appearance: .energy, key: nil)
@@ -149,44 +149,42 @@ struct TodayHeroBlock: View {
                             .accessibilityIdentifier("today-energy-morning")
                     }
                 }
-                VStack(spacing: 2) {
-                    let latest = briefing.displayedRecovery
-                    let older = latest.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
-                    let recoveryTitle: LocalizedStringKey = older.map { "Recovery of \($0)" } ?? "Recovery this morning"
-                    NavigationLink { SectionDetailView(sectionKey: "recovery") } label: {
-                        gauge(value: latest.map { "\($0.wholeNumber)" } ?? "—", score: latest?.wholeNumber,
-                              label: "of 100", title: recoveryTitle,
-                              fraction: latest.map { $0.value / 100 }, appearance: .recovery)
-                    }.accessibilityIdentifier("today-ring-recovery")
-                    if older != nil {
+                let recovery = briefing.displayedRecovery
+                let recoveryDate = recovery.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
+                let recoveryTitle: LocalizedStringKey = recoveryDate.map { "Recovery of \($0)" } ?? "Recovery this morning"
+                ring(.section("recovery"), id: "recovery") {
+                    gauge(value: recovery.map { "\($0.wholeNumber)" } ?? "—", score: recovery?.wholeNumber,
+                          label: "of 100", title: recoveryTitle,
+                          fraction: recovery.map { $0.value / 100 }, appearance: .recovery)
+                } caption: {
+                    if recoveryDate != nil {
                         caption(title: recoveryTitle, appearance: .recovery, key: nil)
                     } else {
                         caption(title: "Recovery this morning", appearance: .recovery,
                                 key: ExplanationKey.normalized(briefing.readinessExplanationKey))
                     }
                 }
-                VStack(spacing: 2) {
-                    // One rule with the sleep tab: until today's night arrives
-                    // the ring shows the latest night the server has, dated.
-                    let score = briefing.sleepQuality?.scorePct
-                    let night = score == nil ? latestNight : nil
-                    let nightDate = night.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
-                    let nightTitle: LocalizedStringKey = nightDate.map { "Sleep of \($0)" } ?? "Sleep last night"
-                    Button { selection = .sleep } label: {
-                        if let score {
-                            gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
-                                  fraction: Double(score) / 100, appearance: .sleep)
-                        } else if let night {
-                            // A night without sleep time still names its day.
-                            gauge(value: SleepPresentation.hours(night.asleepHours), score: nil,
-                                  label: "Sleep time", title: nightTitle,
-                                  fraction: nil, appearance: .sleep)
-                        } else {
-                            // No night on the server at all: a dash, not "0%".
-                            gauge(value: "—", score: nil, label: "of 100", title: "Sleep last night",
-                                  fraction: nil, appearance: .sleep)
-                        }
-                    }.accessibilityIdentifier("today-ring-sleep")
+                // One rule with the sleep tab: until today's night arrives
+                // the ring shows the latest night the server has, dated.
+                let score = briefing.sleepQuality?.scorePct
+                let night = score == nil ? latestNight : nil
+                let nightDate = night.flatMap { LatestDating.shortDate($0.date, today: briefing.effectiveToday) }
+                let nightTitle: LocalizedStringKey = nightDate.map { "Sleep of \($0)" } ?? "Sleep last night"
+                ring(.sleep, id: "sleep") {
+                    if let score {
+                        gauge(value: "\(score)", score: score, label: "of 100", title: "Sleep last night",
+                              fraction: Double(score) / 100, appearance: .sleep)
+                    } else if let night {
+                        // A night without sleep time still names its day.
+                        gauge(value: SleepPresentation.hours(night.asleepHours), score: nil,
+                              label: "Sleep time", title: nightTitle,
+                              fraction: nil, appearance: .sleep)
+                    } else {
+                        // No night on the server at all: a dash, not "0%".
+                        gauge(value: "—", score: nil, label: "of 100", title: "Sleep last night",
+                              fraction: nil, appearance: .sleep)
+                    }
+                } caption: {
                     if nightDate != nil {
                         caption(title: nightTitle, appearance: .sleep, key: nil)
                     } else {
@@ -200,6 +198,7 @@ struct TodayHeroBlock: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
 
+            pane?.inlineDetail
             if !showsNarrative {
                 EmptyView()
             } else if let todayInsights {
@@ -227,13 +226,35 @@ struct TodayHeroBlock: View {
         .frame(width: contentWidth, alignment: .leading)
     }
 
+    @ViewBuilder
+    private func ring<Gauge: View, Caption: View>(_ target: TodayTarget, id: String,
+                                                 @ViewBuilder gauge: @escaping () -> Gauge,
+                                                 @ViewBuilder caption: @escaping () -> Caption) -> some View {
+        if let pane {
+            TodayRingCard(pane: pane, choiceID: id, identifier: "today-ring-\(id)") {
+                gauge().frame(width: 76)
+            } caption: { caption() }
+        } else {
+            VStack(spacing: 2) {
+                Group {
+                    switch target {
+                    case .energy: NavigationLink { EnergyView() } label: { gauge() }
+                    case .section(let key, _): NavigationLink { SectionDetailView(sectionKey: key) } label: { gauge() }
+                    case .sleep: Button { selection = .sleep } label: { gauge() }
+                    }
+                }.accessibilityIdentifier("today-ring-\(id)")
+                caption()
+            }
+        }
+    }
+
     /// The ring itself: value and "of 100" (or the energy/efficiency label).
     private func gauge(value: String, score: Int?, label: LocalizedStringKey, title: LocalizedStringKey,
                        fraction: Double?, appearance: DomainAppearance) -> some View {
         let efficiencyFallback = appearance == .sleep && score == nil
         return VStack(spacing: 10) {
             DomainGauge(value: value, label: dynamicTypeSize.isAccessibilitySize ? title : label,
-                        fraction: fraction, appearance: appearance, size: DashboardLayout.ringSize(width: contentWidth),
+                        fraction: fraction, appearance: appearance, size: pane == nil ? DashboardLayout.ringSize(width: contentWidth) : 76,
                         compact: true, showsCaption: !efficiencyFallback)
             if dynamicTypeSize.isAccessibilitySize, !efficiencyFallback {
                 Text(label).font(.caption).foregroundStyle(Color.dsHorizonTextSecondary)
@@ -273,6 +294,8 @@ struct TodayHeroBlock: View {
 
 private struct TodayRingCaption: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Beside the ring in a card, the caption starts at the ring; under it, it is centred.
+    @Environment(\.todayPane) private var pane
     let title: LocalizedStringKey
     let appearance: DomainAppearance
     let key: String?
@@ -292,7 +315,7 @@ private struct TodayRingCaption: View {
                     // A no-break space keeps the "?" glued to the last word.
                     Text("\(Text(title).foregroundStyle(Color.dsHorizonText))\u{00A0}\(Text(Image(systemName: "questionmark.circle")).foregroundStyle(Color.dsHorizonTextSecondary))")
                         .font(.system(.caption).weight(.semibold))
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(pane == nil ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .contentShape(Rectangle())
                 }
@@ -303,11 +326,11 @@ private struct TodayRingCaption: View {
             } else {
                 Text(title)
                     .font(.system(.caption).weight(.semibold)).foregroundStyle(Color.dsHorizonText)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(pane == nil ? .center : .leading).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("today-ring-caption-\(appearance)")
             }
         }
-        .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .center)
+        .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : pane == nil ? .center : .leading)
     }
 }
 
@@ -357,9 +380,9 @@ private struct TodayInsightDomainLink: View {
             case .sleep:
                 Button { selection = .sleep } label: { card }.buttonStyle(.plain)
             case .energy:
-                NavigationLink { EnergyView() } label: { card }.buttonStyle(.plain)
+                TodayLink { EnergyView() } label: { card }.buttonStyle(.plain)
             case .section(let key):
-                NavigationLink { SectionDetailView(sectionKey: key) } label: { card }.buttonStyle(.plain)
+                TodayLink { SectionDetailView(sectionKey: key) } label: { card }.buttonStyle(.plain)
             case .none: card
             }
         }
@@ -610,7 +633,7 @@ private struct TodayDailyPlanCard: View {
             if hasFreshPlan, let aiResponse {
                 Divider()
                     .overlay(Color.dsHorizonBorder)
-                NavigationLink {
+                TodayLink {
                     TodayAIPlanDetail(response: aiResponse)
                 } label: {
                     HStack {
@@ -981,7 +1004,7 @@ private struct TodayAIInsightExpanded: View {
 
             if hasDetails {
                 Divider()
-                NavigationLink {
+                TodayLink {
                     TodayAIInsightDetail(sections: sections, topicChips: topicChips)
                 } label: {
                     HStack {
@@ -1293,7 +1316,7 @@ private struct TodayOverviewSectionLink: View {
             }
             .buttonStyle(.plain)
         } else {
-            NavigationLink(destination: SectionDetailView(sectionKey: section.key)) {
+            TodayLink { SectionDetailView(sectionKey: section.key) } label: {
                 TodayOverviewSectionRow(section: section)
             }
             .buttonStyle(.plain)

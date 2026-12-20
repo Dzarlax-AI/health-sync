@@ -13,6 +13,7 @@ enum SettingsRoute: Hashable {
 }
 
 struct SettingsView: View {
+    @Environment(\.tabBarPlacement) private var placement
     var connectionRequest: UUID? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("serverURL") private var serverURL = ""
@@ -42,6 +43,7 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
+                    if placement == .topBar { DomainPageHeader(title: String(localized: "Settings")) }
                     if !isServerConfigured { connectCallout }
                     if viewerMode {
                         viewerCard
@@ -57,11 +59,13 @@ struct SettingsView: View {
                 }
                 .padding(.dsSpacing)
                 .dsTabBarPadding()
+                .readableDashboard()
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .background(Color.dsHorizonBackground)
-            .navigationTitle("Settings")
+            .background(Color.dsHorizonBackground.ignoresSafeArea())
+            .toolbar(placement == .topBar ? .hidden : .automatic, for: .navigationBar)
+            .navigationTitle(placement == .topBar ? "" : String(localized: "Settings"))
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
@@ -394,6 +398,7 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
         .dsCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history-prompt")
     }
 
@@ -868,6 +873,7 @@ struct NotificationPreferencesView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Color.dsHorizonBackground)

@@ -242,6 +242,7 @@ struct InboxView: View {
                 }
                 .padding(.horizontal, .dsSpacing)
                 .padding(.vertical, .dsSpacing)
+                .readableDashboard()
             }
             .refreshable {
                 await reloadAll()
@@ -504,6 +505,7 @@ struct InboxDetailView: View {
                 }
                 .padding(.horizontal, .dsSpacing)
                 .padding(.vertical, .dsSpacing)
+                .readableDashboard()
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

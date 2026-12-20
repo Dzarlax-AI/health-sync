@@ -23,6 +23,7 @@ struct NotificationSettingsView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("Notifications")

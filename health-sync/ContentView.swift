@@ -68,7 +68,6 @@ struct ContentView: View {
                     .id(connectionRequest)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
         .tint(.dsHorizonAccent)
         .environment(\.selectTab, SelectTabAction { selection = $0 })
         // Every tab's not-configured and settings-error blocks open the

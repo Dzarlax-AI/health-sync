@@ -1,0 +1,30 @@
+{
+  "configurations": [
+    {
+      "id": "73F48A59-876A-461F-AEDA-94FA7BFAF68A",
+      "name": "Default",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "targetForVariableExpansion": {
+      "containerPath": "container:health-sync.xcodeproj",
+      "identifier": "DDF293F82F9659B2001E78E5",
+      "name": "health-sync"
+    }
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "selectedTests": [
+        "IPadLayoutUITests"
+      ],
+      "target": {
+        "containerPath": "container:health-sync.xcodeproj",
+        "identifier": "DDF294112F9659B3001E78E5",
+        "name": "health-syncUITests"
+      }
+    }
+  ],
+  "version": 1
+}

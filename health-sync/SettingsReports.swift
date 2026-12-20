@@ -30,6 +30,7 @@ struct ReportSettingsView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.dsHorizonBackground)
@@ -356,6 +357,7 @@ struct TimeZonePickerView: View {
             }
         }
         .listStyle(.plain)
+        .readableDashboard()
         .scrollContentBackground(.hidden)
         .background(Color.dsHorizonBackground)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search time zones"))

@@ -23,7 +23,8 @@ struct TrendsView: View {
 
     var body: some View {
         NavigationStack {
-            DashboardViewport { contentWidth in
+            GeometryReader { viewport in
+                let page = DashboardLayout(viewport: viewport.size.width, typeSize: dynamicTypeSize)
                 ZStack(alignment: .top) {
                     Color.dsHorizonBackground.ignoresSafeArea()
                     DomainLandscape(appearance: .recovery)
@@ -39,7 +40,9 @@ struct TrendsView: View {
                         } empty: {
                             emptyReadiness.padding(.dsSpacing).horizonSurface()
                         }
-                        .frame(width: contentWidth, alignment: .leading)
+                        .environment(\.dashboardTwoColumns, page.twoColumns)
+                        .environment(\.trendsLayout, page)
+                        .frame(width: page.splitToday && showsServerScreen ? page.available : page.width, alignment: .leading)
                         .padding(.top, .dsSpacing)
                         .dsTabBarPadding()
                         .frame(maxWidth: .infinity)

@@ -178,6 +178,7 @@ struct AccountServerView: View {
             }
             .padding(.dsSpacing)
             .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.dsHorizonBackground)
