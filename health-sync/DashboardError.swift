@@ -4,7 +4,7 @@ import SwiftUI
 /// localized chrome; `detail` keeps a short technical hint for support and is
 /// never an HTML body. Mapping only classifies transport and HTTP failures:
 /// it carries no health or business rules.
-struct DashboardError: Equatable, Sendable {
+nonisolated struct DashboardError: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case missingConfig, invalidURL, configurationChanged, viewerOnly
         case unauthorized, offline, serverUnavailable, unreachable
@@ -21,6 +21,27 @@ struct DashboardError: Equatable, Sendable {
         if (error as? URLError)?.code == .cancelled { return true }
         let ns = error as NSError
         return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+
+    static func isTemporary(_ error: Error) -> Bool {
+        if let url = error as? URLError {
+            switch url.code {
+            case .cancelled, .badURL, .unsupportedURL, .httpTooManyRedirects, .redirectToNonExistentLocation,
+                 .userAuthenticationRequired, .cannotDecodeContentData, .cannotDecodeRawData, .cannotParseResponse:
+                return false
+            default: return true
+            }
+        }
+        if case ServerError.http(let code, _) = error { return code == 429 || (500...599).contains(code) }
+        return false
+    }
+
+    /// Only a transient failure behind visible data can go unnoticed.
+    static func shouldPublish(_ error: Error, quiet: Bool, hasData: Bool) -> Bool {
+        if isCancellation(error) { return false }
+        guard quiet && hasData else { return true }
+        if case ServerError.http(408, _) = error { return false }
+        return !isTemporary(error)
     }
 
     /// Returns nil for cancellation so callers can simply skip publishing.

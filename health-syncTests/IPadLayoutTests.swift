@@ -31,6 +31,64 @@ struct IPadLayoutTests {
         #expect(TodayTarget(.init(label: "Test", target: .screen(key: "sleep", params: [:]))) == .sleep)
     }
 
+    @Test func allRowsSelectIndependentlyWithOneInlineDetail() throws {
+        let json = """
+        {"key":"today","catalog":5,"enabled":true,
+         "hero":{"id":"hero","type":"ring_row","ring_row":{"items":[
+           {"id":"same","title":"Energy","value_text":"62","navigation":{"kind":"open_screen","screen":"energy","label":"Energy"}}]}},
+         "blocks":[{"id":"other","type":"ring_row","ring_row":{"items":[
+           {"id":"same","title":"Sleep","value_text":"80","navigation":{"kind":"open_screen","screen":"sleep","label":"Sleep"}},
+           {"id":"plain","title":"Plain","value_text":"1"}]}}]}
+        """
+        let response = try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
+        let blocks = ScreenBlockPresentation.renderedBlocks(response)
+        let choices = TodayChoice.choices(in: response)
+        #expect(choices.map(\.target) == [.energy(), .sleep])
+        let second = try #require(choices.last)
+        #expect(TodayChoice.resolve(second.selectionID, in: choices)?.target == .sleep)
+        #expect(ScreenBlockPresentation.inlineDetailIndex(in: blocks) == 0)
+        #expect(ScreenBlockPresentation.inlineDetailIndex(in: []) == nil)
+    }
+
+    @Test func rotationTransfersThePushAndIgnoresTheOldStacksDismissal() {
+        var push = TodayPush(destination: AnyView(Text("Metric")), split: true)
+        #expect(push.inDetail && !push.inSummary)
+        push.split = false
+        push.inDetail = false
+        #expect(push.inSummary && !push.inDetail)
+        push.split = true
+        push.inSummary = false
+        #expect(push.inDetail && !push.inSummary)
+        push.inDetail = false
+        #expect(push.destination == nil)
+    }
+
+    @Test func pullRefreshesOnlyTheMountedInlineTarget() async {
+        let sessions = TodaySessions()
+        var reads = 0
+        sessions.inlineRefresh = (UUID(), .energy(7), { reads += 1 })
+        await sessions.refreshInline(nil)
+        await sessions.refreshInline(.energy(30))
+        await sessions.refreshInline(.sleep)
+        #expect(reads == 0)
+        await sessions.refreshInline(.energy(7))
+        #expect(reads == 1)
+    }
+
+    @Test func selectedMetricUsesNewMetadataAndDisappearsWithItsRow() throws {
+        func summary(_ name: String, _ title: String) throws -> MetricSummary {
+            let json = """
+            {"name":"\(name)","display_name":"\(title)","units":"steps","count":3,"min":"2026-12-01","max":"2026-12-03"}
+            """
+            return try JSONDecoder().decode(MetricSummary.self, from: Data(json.utf8))
+        }
+        let selected = try summary("steps", "Old")
+        let updated = try summary("steps", "New")
+        let other = try summary("other", "Old")
+        #expect(selected.refreshed(in: [other, updated])?.displayName == "New")
+        #expect(selected.refreshed(in: [other]) == nil)
+    }
+
     @Test func onlyShortOrphansKeepColumnWidth() {
         for height: CGFloat in [200, 201] {
             let frames = DashboardLayout.frames(width: 800, spacing: 16, cards: [true, true, true]) { i, _ in

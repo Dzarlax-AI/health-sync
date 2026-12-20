@@ -127,6 +127,9 @@ when tokens change, update both.
 
 ### Read-only dashboard
 
+Attach `refreshAfterSync` to each visible dashboard page inside its navigation stack. Keep automatic loads quiet and preserve selection and scroll.
+View only uses foreground polling instead of sync events. Today already polls through `TodayInsightsController`.
+
 - **Server is the single source of truth.** No business logic on the
   client: scoring, aggregation, source priority, sleep dedup, metric
   display names, section narratives, "How it works" copy and AI insights

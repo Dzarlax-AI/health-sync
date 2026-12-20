@@ -69,6 +69,10 @@ nonisolated struct MetricSeries: Decodable, Equatable, Sendable {
 }
 
 extension MetricSeries {
+    @MainActor static func waitLimit(quiet: Bool) -> Duration {
+        quiet ? .seconds(ServerClient.requestTimeout) : ServerScreenContainerModel.nativeWaitLimit
+    }
+
     /// A failed request is not an empty series. A server without this screen
     /// answers 404: there is nothing to retry.
     @MainActor static func failure(_ error: Error) -> DashboardError? {
@@ -78,6 +82,14 @@ extension MetricSeries {
 }
 
 extension ScreenResponse {
+    @MainActor func retainedMetricDay(_ day: String?) -> String? {
+        guard let day else { return nil }
+        for case .metricSeries(_, let series) in blocks where series.points.contains(where: { $0.date == day }) {
+            return day
+        }
+        return nil
+    }
+
     @MainActor func matchesMetric(_ metric: String, days: Int) -> Bool {
         guard enabled, key == "metric", title?.isEmpty == false, let catalog, [6, 7].contains(catalog), params?["metric"] == metric,
               params?["days"] == String(days), range?.selected == days,
@@ -102,14 +114,14 @@ struct MetricScreenView<Legacy: View>: View {
     @State private var response: ScreenResponse?
     @State private var fallback = false
     @State private var failure: DashboardError?
-    @State private var generation = UUID()
+    @State private var reads = RefreshGate()
     @State private var selection: String?
     @State private var explanation: ScreenExplanationTarget?
 
     var body: some View {
         Group {
             if fallback {
-                if metric == "night_heart_rate" {
+                if metric == "night_heart_rate" || failure?.needsSettings == true {
                     ScrollView {
                         ScreenRangeControl(range: ScreenRange(param: "days", options: [7, 30, 90], selected: days),
                                            selected: days, appearance: .cardio) { days = $0; retry() }
@@ -122,7 +134,7 @@ struct MetricScreenView<Legacy: View>: View {
                     .padding(.dsSpacing)
                     .readableDashboard()
                     .navigationTitle(Text(verbatim: title))
-                    .refreshable { await load() }
+                    .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
                 } else {
                     legacy(nil)
                 }
@@ -204,37 +216,45 @@ struct MetricScreenView<Legacy: View>: View {
                 .background(Color.dsHorizonBackground)
                 .navigationTitle(Text(verbatim: response?.title ?? title))
                 .navigationBarTitleDisplayMode(.inline)
-                .refreshable { await load() }
                 .task(id: days) { await load() }
-                .onDisappear { generation = UUID() }
+                // Only the visible branch owns polling. A pushed or fallback
+                // native detail has its own period and refresh task.
+                .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
+                .onDisappear { reads.invalidate() }
                 .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
             }
         }
         .modifier(ScreenRoutesDestinationModifier())
     }
 
-    private func load() async {
-        let request = UUID()
-        generation = request
+    private func load(quiet: Bool = false) async {
+        guard let request = await reads.begin(automatic: quiet) else { return }
         let period = days
+        let hasData = response?.range?.selected == period
         let timeout = Task { @MainActor in
-            try await Task.sleep(for: ServerScreenContainerModel.nativeWaitLimit)
-            guard generation == request, days == period else { return }
-            generation = UUID()
+            try await Task.sleep(for: MetricSeries.waitLimit(quiet: quiet))
+            guard reads.current == request, days == period else { return }
+            reads.invalidate()
+            guard DashboardError.shouldPublish(URLError(.timedOut), quiet: quiet, hasData: hasData) else { return }
             response = nil
             failure = DashboardError.make(URLError(.timedOut))
             fallback = true
         }
-        defer { timeout.cancel() }
+        defer {
+            timeout.cancel()
+            reads.finish(request)
+        }
         var result: ScreenResponse?
         var failed: DashboardError?
         do {
+            if quiet { PostSyncFixture.automaticRead("metric") }
             result = try await ServerClient.shared.metricScreen(metric: metric, days: period)
         } catch {
+            guard DashboardError.shouldPublish(error, quiet: quiet, hasData: hasData) else { return }
             failed = MetricSeries.failure(error)
         }
-        guard !Task.isCancelled, request == generation, period == days else { return }
-        selection = nil
+        guard !Task.isCancelled, request == reads.current, period == days else { return }
+        selection = result?.retainedMetricDay(selection)
         response = result
         failure = failed
         fallback = result == nil

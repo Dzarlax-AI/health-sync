@@ -3,7 +3,7 @@ import SwiftUI
 enum DashboardScreenRequest {
     case energy, section(String), trends
 
-    static let sectionDays = 30
+    nonisolated static let sectionDays = 30
     static let trendsDays = 30
 
     func model(days: Int, makeHost: ServerScreenContainerModel.HostFactory? = nil) -> ServerScreenContainerModel {
@@ -143,20 +143,26 @@ struct NativeScreenLifecycle: ViewModifier {
                     Color.clear.insightLifecycle(insights)
                 }
             }
-            .refreshable {
+            .refreshAfterSync(manual: {
                 let previous = next
                 await model.refresh()
-                if next.shouldRefresh(from: previous), !Task.isCancelled { await refresh(false) }
-            }
-            .refreshAfterSync {
-                let previous = next
-                await model.refresh()
-                guard !Task.isCancelled else { return }
-                if next.shouldRefresh(from: previous) {
-                    await refresh(true)
-                } else if !next.isNative {
+                if next.shouldRefresh(from: previous), !Task.isCancelled {
+                    async let values: Void = refresh(false)
                     await insights?.refresh()
+                    await values
                 }
+            }) {
+                let previous = next
+                let owner = ServerClient.shared.screenAccountKey()
+                let generation = model.generation
+                await model.refresh(quiet: true)
+                guard !Task.isCancelled, generation == model.generation,
+                      owner == ServerClient.shared.screenAccountKey() else { return }
+                // In view only mode the insight slot already runs its own timer.
+                let native = next.shouldRefresh(from: previous)
+                async let values: Void = native ? refresh(true) : ()
+                if !ViewerMode.isOn, native || !next.isNative { await insights?.refresh() }
+                await values
             }
     }
 }

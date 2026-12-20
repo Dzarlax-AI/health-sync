@@ -52,6 +52,21 @@ import Testing
         #expect(domain.lowerBound < 0.25 && domain.upperBound > 0.25)
     }
 
+    @Test func automaticRefreshPreservesOnlyDaysStillOnTheChart() throws {
+        let first = try MetricCatalogFixtures.changingScreen(days: 7)
+        let updated = try MetricCatalogFixtures.changingScreen(days: 30)
+        #expect(first.matchesMetric("active_energy", days: 7))
+        #expect(first.retainedMetricDay("2026-12-04") == "2026-12-04")
+        #expect(updated.retainedMetricDay("2026-12-04") == nil)
+        #expect(updated.retainedMetricDay("2026-12-10") == "2026-12-10")
+    }
+
+    @Test func quietReadsGetTheFullRequestTimeout() {
+        #expect(MetricSeries.waitLimit(quiet: false) == .seconds(3))
+        #expect(MetricSeries.waitLimit(quiet: true) == .seconds(ServerClient.requestTimeout))
+        #expect(MetricSeries.waitLimit(quiet: true) > ServerScreenContainerModel.nativeWaitLimit)
+    }
+
     @Test func sparseDataAndInvalidResponses() throws {
         let json = """
         {"key":"metric","title":"Steps","enabled":true,"catalog":6,"date":"2026-12-15",

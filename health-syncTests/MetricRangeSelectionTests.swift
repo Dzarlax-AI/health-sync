@@ -256,6 +256,97 @@ struct MetricRangeSelectionTests {
         #expect(controller.displayedWindow == page)
     }
 
+    @Test func quietLookupsDistinguishAbsenceFromFailureIndependently() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        var rangeFailure: Error?
+        var latestFailure: Error?
+        var empty = false
+        let controller = MetricDetailController(data: { metric, _, _ in Self.response(metric) }, range: { _ in
+            if let rangeFailure { throw rangeFailure }
+            return empty ? MetricDateRange(min: "", max: "") : MetricDateRange(min: window.from, max: window.to)
+        }, latest: { metric in
+            if let latestFailure { throw latestFailure }
+            return empty ? nil : LatestValue(metric: metric, value: 7, unit: "", date: window.to)
+        }, context: { "fixture" })
+        await controller.load(metric: "steps", window: window)
+        rangeFailure = URLError(.timedOut)
+        latestFailure = URLError(.timedOut)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.availableRange == window && controller.latest?.value == 7)
+        #expect(controller.loadError == nil)
+        empty = true
+        rangeFailure = nil
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.availableRange == nil && controller.latest?.value == 7)
+        latestFailure = ServerError.http(403, nil)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.needsSettings == true)
+        latestFailure = nil
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.latest == nil && controller.loadError == nil)
+        latestFailure = URLError(.timedOut)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.kind == .offline)
+    }
+
+    @Test func quietReadWithNoChartShowsTheFailure() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        let controller = MetricDetailController(data: { _, _, _ in throw URLError(.timedOut) }, context: { "fixture" })
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.kind == .offline)
+    }
+
+    @Test func quietHistoryRefreshKeepsTheWindowAndHandlesAccessLossNormally() async throws {
+        let window = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        var failure: Error?
+        var value = 1.0
+        let controller = MetricDetailController(data: { metric, requested, days in
+            #expect(requested == window && days == nil)
+            if let failure { throw failure }
+            return Self.response(metric, date: window.to, qty: value)
+        }, range: { _ in MetricDateRange(min: window.from, max: window.to) }, context: { "a" })
+        await controller.load(metric: "steps", window: window)
+        for error in [URLError(.timedOut), ServerError.http(503, nil), ServerError.http(429, nil)] as [Error] {
+            failure = error
+            await controller.load(metric: "steps", window: window, quiet: true)
+            #expect(controller.points.first?.qty == 1 && controller.loadError == nil)
+            #expect(controller.availableRange == window && controller.displayedWindow == window)
+        }
+        failure = nil
+        value = 2
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.points.first?.qty == 2 && controller.displayedWindow == window)
+        failure = ServerError.http(401, nil)
+        await controller.load(metric: "steps", window: window, quiet: true)
+        #expect(controller.loadError?.kind == .unauthorized)
+        #expect(controller.availableRange == nil)
+    }
+
+    @Test func quietReadYieldsToBothEarlierAndLaterUserLoads() async throws {
+        let week = try #require(MetricDateWindow.ending(at: "2026-11-09", days: 7))
+        let month = try #require(MetricDateWindow.ending(at: week.to, days: 30))
+        weak var current: MetricDetailController?
+        var calls = 0
+        let controller = MetricDetailController(data: { metric, window, _ in
+            calls += 1
+            if window == month { return Self.response(metric, date: window.to, qty: 30) }
+            if calls == 1 {
+                // An automatic read arrives while the initial load is suspended.
+                await current?.load(metric: metric, window: month, quiet: true)
+                #expect(calls == 1 && current?.isLoading == true)
+            } else {
+                #expect(current?.isLoading == false && current?.points.first?.qty == 7)
+                await current?.load(metric: metric, window: month)
+            }
+            return Self.response(metric, date: window.to, qty: 7)
+        }, range: { _ in throw URLError(.timedOut) }, context: { "a" })
+        current = controller
+        await controller.load(metric: "steps", window: week)
+        await controller.load(metric: "steps", window: week, quiet: true)
+        #expect(calls == 3)
+        #expect(controller.displayedWindow == month && controller.points.first?.qty == 30)
+    }
+
     private static func response(_ metric: String, date: String? = nil, qty: Double = 0) -> MetricDataResponse {
         MetricDataResponse(metric: metric, bucket: "day", agg: "AVG",
             points: date.map { [DataPoint(date: $0, qty: qty, min: nil, max: nil)] } ?? [],

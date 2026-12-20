@@ -39,7 +39,10 @@
         "SettingsScreenUITests/testUnconnectedMainScreenNotificationsAndDiagnostics()",
         "SettingsScreenUITests/testViewOnlyHidesUploadsAndAsksBeforeTurningOff()",
         "SyncStatusUITests/testDetailLeadsToSettingsExplanation()",
-        "TrendsScreenUITests/testTrendsScreenRuInBothThemes()"
+        "TrendsScreenUITests/testTrendsScreenRuInBothThemes()",
+        "ViewerRefreshUITests/testMetricsKeepSearchSelectionAndPeriod()",
+        "ViewerRefreshUITests/testOnlyVisibleScreensPoll()",
+        "ViewerRefreshUITests/testSleepRefreshesWithoutASync()"
       ],
       "target": {
         "containerPath": "container:health-sync.xcodeproj",

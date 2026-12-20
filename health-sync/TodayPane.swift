@@ -21,6 +21,18 @@ struct TodayChoice: Equatable {
     let id: String
     let target: TodayTarget
 
+    var rowID: String?
+
+    // Ring IDs are unique only within a row.
+    var selectionID: String { rowID.map { "\($0.utf8.count):\($0)\(id)" } ?? id }
+
+    static func choices(in response: ScreenResponse) -> [TodayChoice] {
+        ScreenBlockPresentation.renderedBlocks(response).flatMap { block -> [TodayChoice] in
+            guard case .ringRow(let row) = block else { return [] }
+            return row.items.compactMap { row.choice(for: $0) }
+        }
+    }
+
     static let builtIn: [TodayChoice] = [
         .init(id: "energy", target: .energy()),
         .init(id: "recovery", target: .section("recovery")),
@@ -28,7 +40,7 @@ struct TodayChoice: Equatable {
     ]
 
     static func resolve(_ selection: String?, in choices: [TodayChoice]) -> TodayChoice? {
-        if let selected = choices.first(where: { $0.id == selection }) { return selected }
+        if let selected = choices.first(where: { $0.selectionID == selection }) { return selected }
         return choices.first {
             if case .section("recovery", _) = $0.target { return true }
             return $0.id == "recovery"
@@ -36,10 +48,23 @@ struct TodayChoice: Equatable {
     }
 }
 
+extension ScreenRingRowBlock {
+    func choice(for item: ScreenRingItem) -> TodayChoice? {
+        TodayTarget(item.navigation).map { TodayChoice(id: item.id, target: $0, rowID: common.id) }
+    }
+}
+
 // Retain the existing screens' models, never hidden views or their running tasks.
 // TodayView's account identity bounds the lifetime of the sessions.
 @MainActor
 final class TodaySessions {
+    var inlineRefresh: (id: UUID, target: TodayTarget, action: @MainActor () async -> Void)?
+
+    func refreshInline(_ target: TodayTarget?) async {
+        guard let inlineRefresh, inlineRefresh.target == target else { return }
+        await inlineRefresh.action()
+    }
+
     private lazy var sleep = SleepContent.Session()
     private var energy: [Int: EnergyView.Session] = [:]
     private var sections: [TodayTarget: SectionDetailView.Session] = [:]
@@ -72,6 +97,22 @@ final class TodaySessions {
     }
 }
 
+// The stack that handed off the destination may still report a dismissal.
+struct TodayPush {
+    var destination: AnyView?
+    var split = false
+
+    var inSummary: Bool {
+        get { !split && destination != nil }
+        set { if !newValue, !split { destination = nil } }
+    }
+
+    var inDetail: Bool {
+        get { split && destination != nil }
+        set { if !newValue, split { destination = nil } }
+    }
+}
+
 struct TodayPane {
     let split: Bool
     let selected: TodayChoice?
@@ -84,6 +125,7 @@ struct TodayPane {
             sessions.detail(selected.target, inline: true)
                 .id(selected.target)
                 .environment(\.todayPane, nil)
+                .environment(\.inlineTodayPane, self)
                 .environment(\.previousNativeGate, .waiting)
         }
     }
@@ -91,6 +133,7 @@ struct TodayPane {
 
 extension EnvironmentValues {
     @Entry var todayPane: TodayPane? = nil
+    @Entry var inlineTodayPane: TodayPane? = nil
 }
 
 struct TodayLink<Destination: View, Label: View>: View {
@@ -115,7 +158,7 @@ struct TodayRingCard<Gauge: View, Caption: View>: View {
     @ViewBuilder let caption: () -> Caption
 
     var body: some View {
-        let active = choiceID != nil && choiceID == pane.selected?.id
+        let active = choiceID != nil && choiceID == pane.selected?.selectionID
         HStack(spacing: .dsSpacingSm) {
             if let choiceID {
                 Button { pane.choose(choiceID) } label: { gauge() }

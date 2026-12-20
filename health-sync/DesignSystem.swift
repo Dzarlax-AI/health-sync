@@ -246,7 +246,7 @@ extension CGFloat {
     static let dsElevationOffset: CGFloat = 6
     static let dsSpacingXs: CGFloat = 4
     static let dsSpacingSm: CGFloat = 8
-    static let dsSpacing: CGFloat   = 16
+    nonisolated static let dsSpacing: CGFloat   = 16
     static let dsSpacingLg: CGFloat = 24
     static let dsSpacingXl: CGFloat = 32
     /// iOS 26's floating tab bar intentionally overlays scroll content. Keep

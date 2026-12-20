@@ -22,7 +22,7 @@ struct SectionDetailView: View {
         var chartError: DashboardError?
         var failedCharts: [SectionChart: DashboardError] = [:]
         var lastLoadedAt: Date?
-        var chartLoadGeneration = UUID()
+        let reads = RefreshGate()
         let screen: ServerScreenContainerModel
 
         init(_ key: String, days: Int = DashboardScreenRequest.sectionDays) {
@@ -76,9 +76,7 @@ struct SectionDetailView: View {
             await load(quiet: retained && session.section != nil)
             await names
         } refresh: { quiet in
-            async let charts: Void = load(quiet: quiet)
-            if sectionKey == "recovery" { await session.todayInsights.refresh() }
-            await charts
+            await load(quiet: quiet)
         })
     }
 
@@ -128,7 +126,7 @@ struct SectionDetailView: View {
             } else if let s = session.section {
                 if let loadError = session.loadError {
                     SyncRefreshBanner(message: loadError.message, detail: loadError.detail,
-                                      lastLoadedAt: session.lastLoadedAt) { Task { await load() } }
+                                      lastLoadedAt: session.lastLoadedAt, needsSettings: loadError.needsSettings) { Task { await load() } }
                 }
                 if sectionKey == "activity", let feed = s.workouts {
                     WorkoutHistoryView(feed: feed, target: workoutID)
@@ -154,7 +152,8 @@ struct SectionDetailView: View {
                             DashboardErrorBlock(error: error, minHeight: 160) {
                                 Task { await loadChartsForSelectedRange() }
                             }
-                        } else {
+                        }
+                        if session.failedCharts[chart] == nil || !hasNoData(chart) {
                             chartBlock(chart)
                         }
                     }
@@ -458,28 +457,31 @@ struct SectionDetailView: View {
 
     /// `quiet` leaves the shown section and charts in place, also when a request fails.
     private func load(quiet: Bool = false) async {
-        let quiet = quiet && !session.isLoading && session.section != nil && session.chartError == nil
-        let requestGeneration = UUID()
-        session.chartLoadGeneration = requestGeneration
+        guard let requestGeneration = await session.reads.begin(automatic: quiet) else { return }
         if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
-        defer { if requestGeneration == session.chartLoadGeneration { session.isLoading = false } }
-        session.loadError = nil
-        session.chartError = nil
+        defer {
+            if requestGeneration == session.reads.current { session.isLoading = false }
+            session.reads.finish(requestGeneration)
+        }
+        if !quiet { session.loadError = nil; session.chartError = nil }
         async let overview: Void = loadRecoveryOverview(generation: requestGeneration, quiet: quiet)
         do {
             let s = try await ServerClient.shared.section(sectionKey)
-            guard !Task.isCancelled, requestGeneration == session.chartLoadGeneration else { return }
+            guard !Task.isCancelled, requestGeneration == session.reads.current else { return }
             if quiet {
                 session.pointsByChart = SectionChart.carry(session.pointsByChart, to: s.charts)
                 session.axisByChart = SectionChart.carry(session.axisByChart, to: s.charts)
             }
+            session.loadError = nil
+            session.chartError = nil
             session.section = s
             session.lastLoadedAt = Date()
             await loadCharts(for: s, days: session.days, generation: requestGeneration, quiet: quiet)
         } catch {
             // Cancelled loads are ignored; the spinner is reset below.
-            if requestGeneration == session.chartLoadGeneration, !Task.isCancelled,
+            if requestGeneration == session.reads.current, !Task.isCancelled,
+               DashboardError.shouldPublish(error, quiet: quiet, hasData: session.section != nil),
                let mapped = DashboardError.make(error) {
                 session.loadError = mapped
             }
@@ -489,16 +491,18 @@ struct SectionDetailView: View {
 
     private func loadRecoveryOverview(generation: UUID, quiet: Bool) async {
         let value = try? await ServerClient.shared.healthBriefing()
-        guard !Task.isCancelled, generation == session.chartLoadGeneration else { return }
+        guard !Task.isCancelled, generation == session.reads.current else { return }
         if value != nil || !quiet { session.recoveryBriefing = value }
     }
 
     private func loadChartsForSelectedRange() async {
         guard let section = session.section else { return }
-        let requestGeneration = UUID()
-        session.chartLoadGeneration = requestGeneration
+        guard let requestGeneration = await session.reads.begin(automatic: false) else { return }
         session.isLoading = true
-        defer { if requestGeneration == session.chartLoadGeneration { session.isLoading = false } }
+        defer {
+            if requestGeneration == session.reads.current { session.isLoading = false }
+            session.reads.finish(requestGeneration)
+        }
         session.chartError = nil
         session.failedCharts = [:]
         session.pointsByChart = [:]
@@ -514,8 +518,7 @@ struct SectionDetailView: View {
         case readiness([ReadinessPoint])
         case sleepStages([SleepNight])
         case metric(SectionChart, MetricDataResponse)
-        /// A failed request; nil error means it was cancelled and is ignored.
-        case failed(DashboardError?)
+        case failed(SectionChart, Error)
     }
 
     private struct SleepStageChartPoint: Identifiable {
@@ -530,17 +533,17 @@ struct SectionDetailView: View {
         // "The last N days" is resolved by the server in the account time
         // zone (`days=N`, health_dashboard #350), not from the device date.
         await withTaskGroup(of: ChartChunk?.self) { group in
-            var quietError: DashboardError?
+            var failures: [SectionChart: DashboardError] = [:]
             for chart in s.charts {
                 if chart.virtual == true {
                     group.addTask {
                         do { return .readiness(try await ServerClient.shared.readinessHistory(days: days)) }
-                        catch { return .failed(DashboardError.make(error)) }
+                        catch { return .failed(chart, error) }
                     }
                 } else if chart.stacked == true {
                     group.addTask {
                         do { return .sleepStages(try await ServerClient.shared.sleepNights(days: days)) }
-                        catch { return .failed(DashboardError.make(error)) }
+                        catch { return .failed(chart, error) }
                     }
                 } else if let metric = chart.metric {
                     group.addTask {
@@ -550,7 +553,7 @@ struct SectionDetailView: View {
                             )
                             return .metric(chart, resp)
                         } catch {
-                            return .failed(DashboardError.make(error))
+                            return .failed(chart, error)
                         }
                     }
                 } else {
@@ -558,7 +561,7 @@ struct SectionDetailView: View {
                 }
             }
             for await chunk in group {
-                guard !Task.isCancelled, generation == session.chartLoadGeneration else {
+                guard !Task.isCancelled, generation == session.reads.current else {
                     group.cancelAll()
                     return
                 }
@@ -568,22 +571,23 @@ struct SectionDetailView: View {
                 case .metric(let chart, let resp):
                     session.pointsByChart[chart] = resp.points ?? []
                     session.axisByChart[chart] = DashboardChartScale.AxisHint(min: resp.axisMin, max: resp.axisMax).nonEmpty
-                case .failed(let error):            if quiet { quietError = error ?? quietError } else if let error { session.chartError = error }
+                case .failed(let chart, let error):
+                    if DashboardError.shouldPublish(error, quiet: quiet, hasData: !hasNoData(chart)),
+                       let mapped = DashboardError.make(error) {
+                        if quiet { failures[chart] = mapped } else { session.chartError = mapped }
+                    }
                 case .none:                         break
                 }
             }
-            // Shown charts outlive a failed quiet refresh; one with nothing to
-            // show still needs its error and Retry.
-            session.failedCharts = quietError.map { error in
-                Dictionary(s.charts.filter(hasNoData).map { ($0, error) }, uniquingKeysWith: { first, _ in first })
-            } ?? [:]
+            guard !Task.isCancelled, generation == session.reads.current else { return }
+            session.failedCharts = failures
         }
     }
 
     private func hasNoData(_ chart: SectionChart) -> Bool {
         if chart.virtual == true { return session.readinessHistory.isEmpty }
         if chart.stacked == true { return session.sleepNights.isEmpty }
-        return chart.metric != nil && session.pointsByChart[chart] == nil
+        return chart.metric != nil && session.pointsByChart[chart]?.isEmpty != false
     }
 
     // MARK: - Helpers

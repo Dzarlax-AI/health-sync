@@ -180,7 +180,7 @@ struct SleepContent: View {
     @Observable
     final class Session {
         let todayInsights = TodayInsightsController()
-        var loadGeneration = UUID()
+        let reads = RefreshGate()
         var nights: [SleepNight] = []
         var lastNight: SleepNight?
         var serverToday: String?
@@ -228,15 +228,14 @@ struct SleepContent: View {
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .refreshable {
+        .refreshAfterSync(manual: {
             async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, load: load)
             async let insights: Void = session.todayInsights.refresh()
             _ = await (content, insights)
-        }
-        .refreshAfterSync {
-            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, fresh: true, load: load)
-            async let insights: Void = session.todayInsights.refresh()
-            _ = await (content, insights)
+        }) {
+            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, fresh: true) { await load(quiet: true) }
+            if !ViewerMode.isOn { await session.todayInsights.refresh() }
+            await content
         }
         .task { await MetricNameStore.shared.ensureLoaded() }
         .task {
@@ -261,7 +260,7 @@ struct SleepContent: View {
                 serverScreen(response, savedAt: savedAt)
             } else {
                 if let loadError = session.loadError, hasData {
-                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: session.lastLoadedAt) {
+                    SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: session.lastLoadedAt, needsSettings: loadError.needsSettings) {
                         Task { await load() }
                     }
                 }
@@ -551,19 +550,24 @@ struct SleepContent: View {
 
     private var hasData: Bool { session.lastNight != nil || !session.nights.isEmpty }
 
-    private func load() async {
+    private func load() async { await load(quiet: false) }
+
+    private func load(quiet: Bool) async {
+        guard !Task.isCancelled else { return }
         LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             session.nights = InsightFixtures.sleepNights(days: session.days)
             session.lastNight = SleepNight.latest(in: InsightFixtures.sleepNights(days: 90))
             return
         }
-        let generation = UUID()
-        session.loadGeneration = generation
-        session.isLoading = true
+        guard let generation = await session.reads.begin(automatic: quiet) else { return }
+        if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
-        defer { if generation == session.loadGeneration { session.isLoading = false } }
-        session.loadError = nil
+        defer {
+            if generation == session.reads.current { session.isLoading = false }
+            session.reads.finish(generation)
+        }
+        if !quiet { session.loadError = nil }
 
         do {
             // The server resolves "the last N days" in the account time zone
@@ -573,14 +577,17 @@ struct SleepContent: View {
             // The latest lookup only feeds the last-night cards: its failure
             // must not hide a range that loaded.
             async let todayTask: String? = (try? await ServerClient.shared.healthBriefing())?.effectiveToday
-            async let latestTask: SleepNight.LatestLookup = {
-                do { return .loaded(try await ServerClient.shared.latestSleepNight()) }
-                catch { return .failed }
-            }()
+            async let latestTask = ServerClient.shared.latestSleepNight()
             let series = try await rangeTask
-            let latest = await latestTask
+            let latest: SleepNight.LatestLookup
+            var latestError: Error?
+            do { latest = .loaded(try await latestTask) }
+            catch {
+                latest = .failed
+                latestError = error
+            }
             let today = await todayTask
-            guard !Task.isCancelled, generation == session.loadGeneration else { return }
+            guard !Task.isCancelled, generation == session.reads.current else { return }
             let night = SleepNight.lastNight(latest: latest, series: series, previous: session.lastNight)
             // Every load (appearing, pull-to-refresh, retry) refetches the
             // comparison for the night it will show, and publishes it together
@@ -590,18 +597,22 @@ struct SleepContent: View {
             var fetched: SleepComparisonResponse?
             if let date = night?.date {
                 fetched = try? await ServerClient.shared.sleepComparison(date: date)
-                guard !Task.isCancelled, generation == session.loadGeneration else { return }
+                guard !Task.isCancelled, generation == session.reads.current else { return }
             }
             if let today { session.serverToday = today }
+            session.loadError = nil
+            if quiet, let latestError, DashboardError.shouldPublish(latestError, quiet: quiet, hasData: night != nil) {
+                session.loadError = DashboardError.make(latestError)
+            }
             session.nights = series
             session.lastNight = night
             session.comparison = fetched
             session.isLoading = false
             session.lastLoadedAt = Date()
         } catch {
-            guard !Task.isCancelled, generation == session.loadGeneration,
+            guard !Task.isCancelled, generation == session.reads.current,
                   let mapped = DashboardError.make(error) else { return }
-            session.loadError = mapped
+            if DashboardError.shouldPublish(error, quiet: quiet, hasData: hasData) { session.loadError = mapped }
         }
     }
 }
@@ -615,11 +626,11 @@ extension SleepScreenController {
     /// that skips them marks the built-in data as needing a refresh.
     func refresh(builtIn: SleepBuiltInLoads, fresh: Bool = false, load: @escaping @MainActor () async -> Void) async {
         if isShowingServerScreen {
-            await refresh()
+            await host.refresh(quiet: fresh)
             if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(fresh: fresh, load) }
         } else {
             async let content: Void = builtIn.run(fresh: fresh, load)
-            await refresh()
+            await host.refresh(quiet: fresh)
             await content
         }
     }
@@ -635,8 +646,7 @@ extension SleepScreenController {
 /// The Sleep tab's built-in loads started for the server screen's outcome
 /// (appearing, pull-to-refresh, the server screen going away). They share
 /// one load at a time, so two of these paths never send the same requests
-/// twice, and the load runs in its own task, so leaving the tab does not
-/// abort it.
+/// twice. Appearance and manual loads can finish after leaving the tab.
 @MainActor
 final class SleepBuiltInLoads {
     /// Nothing loaded yet, or a refresh skipped the built-in load because the
@@ -649,16 +659,23 @@ final class SleepBuiltInLoads {
     func run(fresh: Bool = false, _ load: @escaping @MainActor () async -> Void) async {
         if let running = inFlight {
             await running.value
-            guard fresh, !Task.isCancelled else { return }
+            guard fresh || running.isCancelled, !Task.isCancelled else { return }
             if let newer = inFlight, newer != running {
                 await newer.value
                 return
             }
         }
+        guard !Task.isCancelled else { return }
         let task = Task { await load() }
         inFlight = task
         needsRefresh = false
-        await task.value
+        // Only an automatic refresh belongs to the polling task. Never
+        // cancel an existing appearance or pull-to-refresh load we joined.
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            if fresh { task.cancel() }
+        }
         if inFlight == task { inFlight = nil }
     }
 

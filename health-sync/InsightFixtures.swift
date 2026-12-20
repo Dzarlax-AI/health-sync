@@ -5,7 +5,47 @@ import Foundation
 enum InsightFixtures {
     static var enabled: Bool {
         ProcessInfo.processInfo.arguments.contains("--ui-test-mode") &&
-        ProcessInfo.processInfo.arguments.contains("--insights-fixture")
+        (ProcessInfo.processInfo.arguments.contains("--insights-fixture") ||
+         ProcessInfo.processInfo.arguments.contains("--first-upload-fixture"))
+    }
+
+    /// The first upload is being counted. The server dates the figures to the
+    /// last complete day and supplies only a status for the new day.
+    static func firstUpload(includeToday: Bool = true) throws -> TodayInsightsResponse {
+        let json = """
+        {
+          "date":"2026-12-10","decision_id":"synthetic","snapshot_version":"synthetic-v1",
+          "generation":{"state":"generating","narrative_mode":"preview","fresh_for_snapshot":false,
+            "retry_after_seconds":20,"slots":[{"key":"overall","state":"disabled","fresh_for_snapshot":false}]},
+          "primary":{"state":"updating","answer_kind":"data_guidance","title":"Updating your day",
+            "observation":"Calculating the first upload.","fallback":true,"evidence_ids":[]},
+          "domains":[],"evidence":[],"changes":[],
+          "verdict":{"state":"updating","day_part":"morning","title":"Updating your day","reason":"Calculating the first upload."},
+          "briefing":{"date":"2026-12-10","today":"2026-12-11","energy_bank_current":62},
+          "screen":{"key":"today","catalog":5,"enabled":true,"title":"Today","lang":"en","date":"2026-12-10",
+            "generated_at":"2026-12-11T07:00:00Z","refresh_after_seconds":120,
+            "hero":{"id":"today.hero","type":"ring_row","as_of":"2026-12-10","ring_row":{"items":[
+              {"id":"energy","title":"Energy on December 10","value_text":"62","fraction":0.62,"as_of":"2026-12-10",
+               "navigation":{"kind":"open_screen","screen":"energy","label":"Energy"}},
+              {"id":"activity","title":"Load on December 10","value_text":"80%","fraction":0.8,"as_of":"2026-12-10",
+               "navigation":{"kind":"open_screen","screen":"energy","label":"Load"}},
+              {"id":"sleep","title":"Sleep on December 10","value_text":"82","fraction":0.82,"as_of":"2026-12-10",
+               "navigation":{"kind":"open_screen","screen":"sleep","label":"Sleep"}}
+            ]}},
+            "blocks":[
+              {"id":"today.verdict","type":"callout","callout":{"title":"Updating your day","body":"Calculating the first upload.","tone":"neutral"}},
+              {"id":"today.insight","type":"insight_slot","insight_slot":{"slot":"today"}},
+              {"id":"today.monitor","type":"text","title":"Monitor","text":{"paragraphs":["Waiting for measurements."]}}
+            ]}
+        }
+        """
+        var data = Data(json.utf8)
+        if !includeToday, var snapshot = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            snapshot.removeValue(forKey: "briefing")
+            snapshot.removeValue(forKey: "screen")
+            data = try JSONSerialization.data(withJSONObject: snapshot)
+        }
+        return try JSONDecoder().decode(TodayInsightsResponse.self, from: data)
     }
 
     /// Stands in for the server, so it also supplies the server's `change`.

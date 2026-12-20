@@ -65,6 +65,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
 @MainActor
 final class ServerClient {
     static let shared = ServerClient()
+    static let requestTimeout: TimeInterval = 30
 
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -128,7 +129,7 @@ final class ServerClient {
         comps.path = (comps.path.isEmpty ? "" : comps.path) + path
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw ServerError.invalidURL }
-        var req = URLRequest(url: url, timeoutInterval: 30)
+        var req = URLRequest(url: url, timeoutInterval: Self.requestTimeout)
         req.httpMethod = "GET"
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -349,7 +350,12 @@ final class ServerClient {
     /// independent from legacy AI blocks, so factual content remains available
     /// when narrative generation is cold, disabled, or unavailable.
     func todayInsights(includeToday: Bool = false) async throws -> TodayInsightsResponse {
-        if InsightFixtures.enabled { return try InsightFixtures.snapshot() }
+        if InsightFixtures.enabled {
+            if ProcessInfo.processInfo.arguments.contains("--first-upload-fixture") {
+                return try InsightFixtures.firstUpload(includeToday: includeToday)
+            }
+            return try InsightFixtures.snapshot()
+        }
         let lang = await serverLang()
         var query = [URLQueryItem(name: "lang", value: lang)]
         if includeToday { query.append(URLQueryItem(name: "include_today", value: "catalog5")) }
@@ -549,11 +555,12 @@ final class ServerClient {
     func accountFingerprint() -> String? {
         if Self.trendsScreenFixture != nil { return "fixture-trends-account" }
         if PostSyncFixture.enabled { return "fixture-post-sync-account" }
+        if MetricCatalogFixtures.enabled && PostSyncFixture.fastPolling { return "fixture-metrics-account" }
         return try? config().fingerprint
     }
 
     /// Test-only: JSON of the trends screen from env `TEST_TRENDS_SCREEN`. Nil outside test mode.
-    private nonisolated static var trendsScreenFixture: String? {
+    private static var trendsScreenFixture: String? {
         guard SyncRuntime.isTestMode else { return nil }
         return ProcessInfo.processInfo.environment["TEST_TRENDS_SCREEN"]
     }
@@ -612,9 +619,13 @@ final class ServerClient {
         let params = ["metric": metric, "days": String(days)]
         let response: ScreenResponse
         if SyncRuntime.isTestMode {
-            guard MetricCatalogFixtures.enabled,
-                  let fixture = ProcessInfo.processInfo.environment["TEST_METRIC_SCREEN"] else { return nil }
-            response = try decoder.decode(ScreenResponse.self, from: Data(fixture.utf8))
+            guard MetricCatalogFixtures.enabled else { return nil }
+            if PostSyncFixture.fastPolling, metric == "active_energy" {
+                response = try MetricCatalogFixtures.changingScreen(days: days)
+            } else {
+                guard let fixture = ProcessInfo.processInfo.environment["TEST_METRIC_SCREEN"] else { return nil }
+                response = try decoder.decode(ScreenResponse.self, from: Data(fixture.utf8))
+            }
         } else {
             let payload = try await screenPayload(key: "metric", params: params)
             guard payload.account == screenAccountKey() else { throw ServerError.configurationChanged }

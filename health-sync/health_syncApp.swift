@@ -25,6 +25,7 @@ struct HealthSyncApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .overlay { if PostSyncFixture.fastPolling { PostSyncFixture.ReadProbe() } }
                 .preferredColorScheme(testColorSchemeOverride)
 
         }

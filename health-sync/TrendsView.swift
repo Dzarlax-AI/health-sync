@@ -11,7 +11,7 @@ struct TrendsView: View {
     @State private var loadError: DashboardError?
     @State private var isLoading = false
     @State private var currentBriefing: BriefingResponse?
-    @State private var loadGeneration = UUID()
+    @State private var reads = RefreshGate()
     /// Section catalogue from `/api/sections` (health_dashboard PR #90).
     /// nil = not loaded yet; empty = server returned no sections (treat
     /// like a transient failure and hide the list rather than rendering
@@ -335,12 +335,14 @@ struct TrendsView: View {
 
     /// `quiet` leaves the shown history in place, also when the request fails.
     private func load(quiet: Bool = false) async {
-        let quiet = quiet && !isLoading && !history.isEmpty && loadError == nil
-        let requestGeneration = UUID()
-        loadGeneration = requestGeneration
+        guard let requestGeneration = await reads.begin(automatic: quiet) else { return }
         if !quiet {
             isLoading = true
             loadError = nil
+        }
+        defer {
+            if requestGeneration == reads.current { isLoading = false }
+            reads.finish(requestGeneration)
         }
         // Readiness history is the primary data — its failure shows
         // the empty-state in the readiness card. The sections catalogue
@@ -351,24 +353,24 @@ struct TrendsView: View {
             async let historyTask = ServerClient.shared.readinessHistoryResponse(days: days)
             async let briefingTask: BriefingResponse? = try? ServerClient.shared.healthBriefing()
             let (history, briefing) = try await (historyTask, briefingTask)
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+            guard !Task.isCancelled, requestGeneration == reads.current else { return }
+            loadError = nil
             self.history = history.points
             change = history.change
             if briefing != nil || !quiet { currentBriefing = briefing }
         } catch {
             // A superseded or cancelled load is not a failure.
             // Fall through so `isLoading` is still reset for this generation.
-            if !quiet, requestGeneration == loadGeneration, !Task.isCancelled,
+            if requestGeneration == reads.current, !Task.isCancelled,
+               DashboardError.shouldPublish(error, quiet: quiet, hasData: !history.isEmpty),
                let mapped = DashboardError.make(error) {
                 loadError = mapped
             }
         }
+        guard !Task.isCancelled, requestGeneration == reads.current else { return }
         if let s = try? await ServerClient.shared.sections() {
-            guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+            guard !Task.isCancelled, requestGeneration == reads.current else { return }
             sections = s.sections
-        }
-        if requestGeneration == loadGeneration {
-            isLoading = false
         }
     }
 }

@@ -17,7 +17,11 @@
     {
       "parallelizable": false,
       "selectedTests": [
-        "IPadLayoutUITests"
+        "IPadLayoutUITests",
+        "ViewerRefreshUITests/testFirstUploadShowsServerStatus()",
+        "ViewerRefreshUITests/testMetricsKeepSearchSelectionAndPeriod()",
+        "ViewerRefreshUITests/testOnlyVisibleScreensPoll()",
+        "ViewerRefreshUITests/testSleepRefreshesWithoutASync()"
       ],
       "target": {
         "containerPath": "container:health-sync.xcodeproj",

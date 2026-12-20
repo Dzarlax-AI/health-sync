@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension MetricSummary {
+    func refreshed(in catalog: [MetricSummary]) -> MetricSummary? {
+        catalog.first { $0.name == name }
+    }
+}
+
 struct MetricsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.tabBarPlacement) private var placement
@@ -10,7 +16,14 @@ struct MetricsView: View {
     @State private var isLoading = false
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
-    @State private var loadGeneration = UUID()
+    @State private var reads = RefreshGate()
+
+    // Navigation identity stays stable when a new summary changes count or units.
+    private var chosenName: Binding<String?> {
+        Binding(get: { chosen?.name }, set: { name in
+            chosen = metrics.first { $0.name == name }
+        })
+    }
 
     private var filtered: [MetricSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,7 +93,9 @@ struct MetricsView: View {
             } else {
                 NavigationStack {
                     drawerCatalog(wide: false)
-                        .navigationDestination(item: $chosen) { detail($0) }
+                        .navigationDestination(item: chosenName) { name in
+                            if let chosen, chosen.name == name { detail(chosen) }
+                        }
                 }
             }
         }
@@ -118,7 +133,7 @@ struct MetricsView: View {
 
                 if isLoading && metrics.isEmpty {
                     DashboardLoadingBlock().frame(maxHeight: .infinity)
-                } else if let err = loadError, metrics.isEmpty {
+                } else if let err = loadError, filtered.isEmpty {
                     if err.kind == .missingConfig {
                         DashboardNotConfiguredBlock(message: "Connect your server to browse metrics.",
                                                     connectIdentifier: "metrics-connect-server")
@@ -137,7 +152,7 @@ struct MetricsView: View {
                                 .foregroundStyle(Color.dsHorizonTextSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let loadError {
-                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
+                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt, needsSettings: loadError.needsSettings) {
                                     Task { await load() }
                                 }
                             }
@@ -158,7 +173,7 @@ struct MetricsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .refreshable { await load() }
+        .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
     }
 
     private var emptyState: some View {
@@ -230,21 +245,32 @@ struct MetricsView: View {
 
     /// `.task` and `.refreshable` can overlap; only the newest request may
     /// publish results or clear the spinner.
-    private func load() async {
-        let generation = UUID()
-        loadGeneration = generation
-        isLoading = true
-        defer { if generation == loadGeneration { isLoading = false } }
-        loadError = nil
+    private func load(quiet: Bool = false) async {
+        guard let generation = await reads.begin(automatic: quiet) else { return }
+        if !quiet {
+            isLoading = true
+            loadError = nil
+        }
+        defer {
+            if generation == reads.current { isLoading = false }
+            reads.finish(generation)
+        }
         do {
+            let owner = ServerClient.shared.screenAccountKey()
             let context = await ServerClient.shared.metricCatalogContext()
+            guard generation == reads.current, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
+            if quiet { PostSyncFixture.automaticRead("metrics") }
             let loaded = try await ServerClient.shared.listMetrics()
-            guard generation == loadGeneration, !Task.isCancelled else { return }
+            guard generation == reads.current, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
+            loadError = nil
             metrics = loaded
+            chosen = chosen?.refreshed(in: loaded)
             MetricNameStore.shared.update(loaded, context: context)
             lastLoadedAt = Date()
         } catch {
-            guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }
+            guard generation == reads.current, !Task.isCancelled,
+                  DashboardError.shouldPublish(error, quiet: quiet, hasData: !filtered.isEmpty),
+                  let mapped = DashboardError.make(error) else { return }
             loadError = mapped
         }
     }

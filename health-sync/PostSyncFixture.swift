@@ -1,14 +1,66 @@
 import Foundation
+import SwiftUI
+import UIKit
 
-/// UI-test stand-in for a sync and the server's calculation after it. The test
-/// posts a Darwin notification; the figures change only when the calculation
-/// ends. Unreachable without `--ui-test-mode`.
+/// Synthetic figures change after a simulated sync or, for viewer tests,
+/// with the clock. Both modes require `--ui-test-mode`.
 @MainActor
 enum PostSyncFixture {
     nonisolated static var enabled: Bool {
         let arguments = ProcessInfo.processInfo.arguments
         return arguments.contains("--ui-test-mode") && arguments.contains("--post-sync-fixture")
     }
+    nonisolated static var fastPolling: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--ui-test-mode") && arguments.contains("--fast-viewer-refresh")
+    }
+
+    static var tick: Int { Int(Date().timeIntervalSinceReferenceDate) % 100 }
+
+    @Observable fileprivate final class Reads {
+        var counts = ["sleep": 0, "trends": 0, "energy": 0, "section": 0, "metrics": 0, "metric": 0,
+                      "background": 0, "early": 0]
+        var last: [String: ContinuousClock.Instant] = [:]
+    }
+    private static let reads = Reads()
+
+    // Record request starts after the busy/cancellation checks, including failed reads.
+    static func automaticRead(_ key: String) {
+        guard fastPolling else { return }
+        reads.counts[key, default: 0] += 1
+        if UIApplication.shared.applicationState == .background { reads.counts["background", default: 0] += 1 }
+        // During the split-view check each column has its own uninterrupted timer.
+        if key == "metrics" || key == "metric" {
+            let now = ContinuousClock.now
+            if let previous = reads.last.updateValue(now, forKey: key), now - previous < ViewerRefresh().interval {
+                reads.counts["early", default: 0] += 1
+            }
+        }
+    }
+
+    struct ReadProbe: View {
+        @Environment(\.scenePhase) private var phase
+
+        var body: some View {
+            let data = (try? JSONEncoder().encode(reads.counts)) ?? Data()
+            Text(verbatim: String(decoding: data, as: UTF8.self))
+                .font(.system(size: 1))
+                .accessibilityIdentifier("viewer-reads")
+                .allowsHitTesting(false)
+                .task(id: phase) {
+                    guard phase == .background else { return }
+                    // Keep the process runnable. An independent timer proves the screen
+                    // tasks had a chance to poll, even though XCUI cannot read the UI.
+                    let id = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+                    defer { UIApplication.shared.endBackgroundTask(id) }
+                    await ViewerRefresh(account: { "fixture" }).run(lastRead: nil) {
+                        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                            CFNotificationName("com.dzarlax.health-sync.ui-test.background-tick" as CFString), nil, nil, true)
+                    }
+                }
+        }
+    }
+
     private static let notification = "com.dzarlax.health-sync.ui-test.sync"
     private static let calculation: TimeInterval = 5
     private static var syncs: [Date] = []
@@ -32,7 +84,7 @@ enum PostSyncFixture {
 
     static func screen(key: String, params: [String: String]) -> Data? {
         guard enabled, ["sleep", "energy", "section"].contains(key) else { return nil }
-        var paragraphs = ["Counted syncs: \(counted)"]
+        var paragraphs = [fastPolling ? "Reading \(tick)" : "Counted syncs: \(counted)"]
         paragraphs += (1...30).map { "Synthetic line \($0)" }
         var body: [String: Any] = [
             "key": key, "enabled": true, "lang": "en", "title": "Synthetic", "date": "2026-01-15", "catalog": 9,

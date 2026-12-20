@@ -31,7 +31,10 @@ enum MetricCatalogFixtures {
         let range = metricRange()
         let rows: [[String: Any]] = specs.map { name, title, unit, status in
             var row: [String: Any] = ["name": name, "display_name": title, "units": unit,
-                                      "count": 3, "min": range.min, "max": range.max]
+                                      "count": PostSyncFixture.fastPolling ? PostSyncFixture.tick : 3, "min": range.min, "max": range.max]
+            if PostSyncFixture.fastPolling, name == "active_energy" {
+                row["display_name"] = "\(title) \(catalogueAttempts)"
+            }
             if !legacy {
                 row["unit_status"] = status
                 if title == walk { row["variant_label"] = "\(identifier): \(name)" }
@@ -39,6 +42,21 @@ enum MetricCatalogFixtures {
             return row
         }
         return try JSONDecoder().decode([MetricSummary].self, from: JSONSerialization.data(withJSONObject: rows))
+    }
+
+    static func changingScreen(days: Int) throws -> ScreenResponse {
+        let window = MetricDateWindow.ending(at: "2026-12-10", days: days)!
+        let value = PostSyncFixture.tick
+        let json = """
+        {"key":"metric","enabled":true,"title":"Active energy","catalog":7,"date":"\(window.to)",
+         "params":{"metric":"active_energy","days":"\(days)"},
+         "range":{"param":"days","options":[7,30,90],"selected":\(days)},
+         "blocks":[{"id":"series","type":"metric_series","metric_series":{
+           "kind":"bar","unit":"kcal","coverage":"2/\(days)","from":"\(window.from)","to":"\(window.to)",
+           "points":[{"date":"\(window.from)","value":400,"text":"400 kcal"},
+                     {"date":"\(window.to)","value":\(value),"text":"\(value) kcal"}]}}]}
+        """
+        return try JSONDecoder().decode(ScreenResponse.self, from: Data(json.utf8))
     }
 
     static func metricRange() -> MetricDateRange {
