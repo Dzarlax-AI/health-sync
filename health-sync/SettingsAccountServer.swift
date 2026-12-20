@@ -153,7 +153,7 @@ struct AccountServerView: View {
     let onTestConnection: () -> Void
     let onCommit: () -> Void
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var confirmSignOut = false
     @State private var confirmViewerOff = false
 
@@ -161,14 +161,24 @@ struct AccountServerView: View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
                 // Before the key, so the choice is made before the first sync.
-                deviceRoleCard
+                if ViewerMode.isRequired {
+                    Text("This iPad shows data from your server. Your iPhone sends the data.")
+                        .font(.dsBodySm)
+                        .foregroundStyle(Color.dsHorizonTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    deviceRoleCard
+                }
                 serverCard
                 accountCard
-                reportsCard
+                if !ViewerMode.isRequired || ServerSummary.isConfigured(serverURL: serverURL, apiKey: apiKey) {
+                    reportsCard
+                }
                 signOutCard
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.dsHorizonBackground)

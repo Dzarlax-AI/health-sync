@@ -13,13 +13,14 @@ enum SettingsRoute: Hashable {
 }
 
 struct SettingsView: View {
+    @Environment(\.tabBarPlacement) private var placement
     var connectionRequest: UUID? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("health-sync.config-revision") private var configRevision = 0
     @AppStorage("notifyOnSync") private var notifyOnSync = false
     @AppStorage(PushNotificationConstants.enabledDefaultsKey) private var morningPushEnabled = false
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
 
     @State private var path: [SettingsRoute] = SettingsFixtures.initialRoute.map { [$0] } ?? []
     @State private var apiKey = KeychainStore.apiKey ?? ""
@@ -42,6 +43,7 @@ struct SettingsView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: .dsSpacingLg) {
+                    if placement == .topBar { DomainPageHeader(title: String(localized: "Settings")) }
                     if !isServerConfigured { connectCallout }
                     if viewerMode {
                         viewerCard
@@ -56,12 +58,14 @@ struct SettingsView: View {
                     versionFooter
                 }
                 .padding(.dsSpacing)
-                .padding(.bottom, .dsTabBarClearance)
+                .dsTabBarPadding()
+                .readableDashboard()
             }
             .scrollDismissesKeyboard(.immediately)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .background(Color.dsHorizonBackground)
-            .navigationTitle("Settings")
+            .background(Color.dsHorizonBackground.ignoresSafeArea())
+            .toolbar(placement == .topBar ? .hidden : .automatic, for: .navigationBar)
+            .navigationTitle(placement == .topBar ? "" : String(localized: "Settings"))
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
@@ -303,7 +307,9 @@ struct SettingsView: View {
     private var viewerCard: some View {
         NavigationLink(value: SettingsRoute.account) {
             SettingsLinkRow(systemImage: "eye", title: "View only",
-                            subtitle: "This device shows the dashboard. It does not read Apple Health or send data.")
+                            subtitle: ViewerMode.isRequired
+                                ? "This iPad shows data from your server. Your iPhone sends the data."
+                                : "This device shows the dashboard. It does not read Apple Health or send data.")
         }
         .buttonStyle(.plain)
         .dsCard()
@@ -392,6 +398,7 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.dsSpacing)
         .dsCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("history-prompt")
     }
 
@@ -588,6 +595,7 @@ struct SettingsView: View {
         resetConnectionState()
         configRevision &+= 1
         engine.refreshConfiguration()
+        guard !ViewerMode.isRequired else { return }
         let pushEnabled = morningPushEnabled
         Task { await PushRegistrationManager.shared.handleConfigurationChanged(pushEnabled: pushEnabled) }
     }
@@ -864,7 +872,8 @@ struct NotificationPreferencesView: View {
                 }
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Color.dsHorizonBackground)

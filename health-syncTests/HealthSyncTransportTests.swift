@@ -1,8 +1,9 @@
 @preconcurrency import Foundation
 import Testing
+import UIKit
 @testable import health_sync
 
-@Suite(.serialized)
+@Suite(.serialized, PhoneDevice())
 @MainActor
 struct HealthSyncTransportTests {
     @Test func sleepCandidateTransportRequiresBothReceiptsAndSendsOnlyCandidateBytes() async throws {
@@ -311,6 +312,24 @@ struct HealthSyncTransportTests {
             data.append(buffer, count: count)
         }
         return data
+    }
+
+    @Test func padRefusesUploadsBeforeAnyRequest() async throws {
+        let transport = makeTransport()
+        defer { StubURLProtocol.reset() }
+        let packet = try syntheticSleepCandidatePacket()
+        await ViewerMode.$deviceOverride.withValue(.pad) {
+            await #expect(throws: SyncTransportError.cancelled) {
+                try await transport.uploadMetrics(metricPayload(), configuration: testConfiguration())
+            }
+            await #expect(throws: SyncTransportError.cancelled) {
+                try await transport.uploadWorkouts(workoutPayload(), configuration: testConfiguration())
+            }
+            await #expect(throws: SyncTransportError.cancelled) {
+                try await transport.uploadSleepCandidates(packet, configuration: testConfiguration())
+            }
+            #expect(StubURLProtocol.requests().isEmpty)
+        }
     }
 
     @Test func viewerModeBlocksUploadsButNotTheConnectionTest() async throws {

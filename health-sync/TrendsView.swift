@@ -24,13 +24,13 @@ struct TrendsView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { viewport in
-                let contentWidth = max(0, viewport.size.width - (2 * .dsSpacing))
+                let page = DashboardLayout(viewport: viewport.size.width, typeSize: dynamicTypeSize)
                 ZStack(alignment: .top) {
                     Color.dsHorizonBackground.ignoresSafeArea()
                     DomainLandscape(appearance: .recovery)
                         .frame(height: 300)
                         .frame(maxWidth: .infinity, alignment: .top)
-                        .ignoresSafeArea(edges: .top)
+                        .ignoresSafeArea(edges: [.top, .horizontal])
 
                     ScrollView {
                         ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
@@ -40,9 +40,11 @@ struct TrendsView: View {
                         } empty: {
                             emptyReadiness.padding(.dsSpacing).horizonSurface()
                         }
-                        .frame(width: contentWidth, alignment: .leading)
+                        .environment(\.dashboardTwoColumns, page.twoColumns)
+                        .environment(\.trendsLayout, page)
+                        .frame(width: page.splitToday && showsServerScreen ? page.available : page.width, alignment: .leading)
                         .padding(.top, .dsSpacing)
-                        .padding(.bottom, .dsTabBarClearance)
+                        .dsTabBarPadding()
                         .frame(maxWidth: .infinity)
                     }
                     .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
@@ -259,12 +261,15 @@ struct TrendsView: View {
                 .padding(.horizontal, .dsSpacing)
                 .padding(.top, .dsSpacing)
 
-            VStack(spacing: 0) {
+            DashboardStack(alignment: .center, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
-                    if idx > 0 {
-                        Divider().padding(.leading, 56)
+                    VStack(spacing: 0) {
+                        if idx > 0 {
+                            Divider().padding(.leading, 56)
+                        }
+                        navigationRow(entry)
                     }
-                    navigationRow(entry)
+                    .dashboardCard()
                 }
             }
         }

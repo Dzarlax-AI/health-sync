@@ -270,6 +270,7 @@ final class NoRedirectRelayHTTPTransport: NSObject, RelayHTTPTransport, URLSessi
         body: Data,
         headers: [String: String]
     ) async throws -> (Int, Data) {
+        guard !ViewerMode.isRequired else { throw ServerError.viewerOnly }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.httpBody = body

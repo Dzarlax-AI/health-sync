@@ -430,6 +430,7 @@ struct ExplanationContent: View {
                 }
             }
             .padding(.dsSpacing)
+            .readableDashboard()
         }
         .environment(\.explanationDate, embedded?.date ?? loader.date)
         .background(Color.dsBackground)

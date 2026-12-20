@@ -38,6 +38,9 @@
          <TestPlanReference
             reference = "container:TestPlans/Capture.xctestplan">
          </TestPlanReference>
+         <TestPlanReference
+            reference = "container:TestPlans/iPad.xctestplan">
+         </TestPlanReference>
       </TestPlans>
    </TestAction>
    <LaunchAction

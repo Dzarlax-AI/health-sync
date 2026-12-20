@@ -20,6 +20,7 @@ struct SyncStatusDetailSheet: View {
                     content(summary, now: context.date)
                 }
                 .padding(.dsSpacing)
+                .readableDashboard()
             }
             .background(Color.dsHorizonBackground)
             .navigationTitle("Data sync")
@@ -73,7 +74,7 @@ struct SyncStatusDetailSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsCard()
 
-            action(summary)
+            if !ViewerMode.isRequired { action(summary) }
 
             Button("All sync details", systemImage: "gearshape") {
                 dismiss()

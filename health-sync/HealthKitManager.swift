@@ -81,6 +81,7 @@ actor HealthKitManager: HealthDataFetching {
     func runQuery<Value>(
         _ build: (@escaping (Result<Value, Error>) -> Void) -> HKQuery
     ) async throws -> Value {
+        guard await !ViewerMode.isRequired else { throw CancellationError() }
         let id = UUID()
         let gate = QueryGate<Value>()
         return try await withTaskCancellationHandler(operation: {
@@ -407,14 +408,14 @@ actor HealthKitManager: HealthDataFetching {
     // MARK: - Authorization
 
     func requestAuthorization() async throws {
-        guard HKHealthStore.isHealthDataAvailable() else {
+        guard await !ViewerMode.isRequired, HKHealthStore.isHealthDataAvailable() else {
             throw HKError(.errorHealthDataUnavailable)
         }
         try await store.requestAuthorization(toShare: [], read: Self.allReadTypes)
     }
 
     func authorizationRequestNeeded() async -> Bool {
-        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        guard await !ViewerMode.isRequired, HKHealthStore.isHealthDataAvailable() else { return false }
         return (try? await store.statusForAuthorizationRequest(toShare: [], read: Self.allReadTypes)) == .shouldRequest
     }
 

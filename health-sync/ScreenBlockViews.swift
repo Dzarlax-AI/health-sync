@@ -10,15 +10,30 @@ struct ScreenContentView: View {
     let onAction: (ScreenAction) -> Void
     /// Period control placed under the hero (or first without one).
     var rangeControl: AnyView?
+    @Environment(\.trendsLayout) private var trendsLayout
     @Environment(\.focusedWorkoutID) private var focusedWorkoutID
 
     var body: some View {
+        Group {
+            if response.key == "trends", let page = trendsLayout, page.twoColumns {
+                WideTrends(page: page, response: response, rangeControl: rangeControl,
+                           insight: insight, onAction: onAction) {
+                    if !response.panels.isEmpty { panels }
+                }
+            } else {
+                standardContent
+            }
+        }
+        .modifier(ScreenRoutesDestinationModifier())
+    }
+
+    private var standardContent: some View {
         let combined = response.key == "today" && (response.catalog ?? 1) >= 5 &&
             response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) ? insight("day_summary") : nil
         let blocks = ScreenBlockPresentation.renderedBlocks(response).filter { combined == nil || $0.id != "today.insight" }
         let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
         let panelIndex = response.panels.isEmpty ? nil : response.panelIndex
-        VStack(alignment: .leading, spacing: .dsSpacing) {
+        return DashboardStack {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                 if index == panelIndex { panels }
                 if index == controlIndex, let rangeControl { rangeControl }
@@ -47,14 +62,12 @@ struct ScreenContentView: View {
                     ScoreDetailScreen(response: response, ring: ring, explanation: explanation)
                 } else {
                     ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
+                        .dashboardCard(block.id != response.hero?.id && DashboardLayout.isCard(block))
                 }
             }
             if panelIndex == blocks.count { panels }
             if controlIndex >= blocks.count, let rangeControl { rangeControl }
         }
-        // The one destination of every push a block can make (energy, section, metric).
-        .navigationDestination(for: ScreenRoute.self) { ScreenRouteDestination(route: $0) }
-        .environment(\.screenRoutesRegistered, true)
     }
 
     @ViewBuilder
@@ -91,7 +104,7 @@ struct ScreenBlockView: View {
         case .stat(let b): ScreenStatView(block: b, response: response, onAction: onAction)
         case .callout(let b): ScreenCalloutView(block: b, response: response, onAction: onAction)
         case .tileGrid(let b): ScreenTileGridView(block: b, response: response, onAction: onAction)
-        case .comparison(let b): ScreenComparisonView(block: b, response: response)
+        case .comparison(let b): ScreenComparisonView(block: b, response: response) { EmptyView() }
         case .unsupported:
             EmptyView()
         }

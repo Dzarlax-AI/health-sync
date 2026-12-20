@@ -10,13 +10,13 @@ struct ReportSettingsView: View {
     /// Called after a successful save so the Account card shows new values.
     var onSaved: () -> Void = {}
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var model: ReportSettingsModel?
 
     var body: some View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
-                if !isServerConfigured {
+                if !isServerConfigured && !ViewerMode.isRequired {
                     notice("Add the server URL and API key in Account & server to change these settings.",
                            id: "report-not-configured")
                 }
@@ -29,7 +29,8 @@ struct ReportSettingsView: View {
                 }
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
+            .readableDashboard()
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.dsHorizonBackground)
@@ -62,8 +63,26 @@ struct ReportSettingsView: View {
             .padding(.dsSpacing)
             .dsCard()
         case .idle, .loaded:
-            form(model)
-                .disabled(!isServerConfigured || viewerMode || model.phase != .loaded)
+            if ViewerMode.isRequired {
+                if model.phase == .loaded {
+                    VStack(spacing: .dsSpacing) {
+                        LabeledContent("Report language", value: Self.languageName(model.lang))
+                        LabeledContent("Time zone", value: model.timeZone)
+                        LabeledContent("Preferred sleep source", value: model.sleepSource.isEmpty
+                                       ? String(localized: "Automatic") : model.sleepSource)
+                        LabeledContent("Sleep goal", value: goalLabel(model))
+                        if model.goalLoadFailed {
+                            Text("The sleep goal could not be loaded from this server.").font(.dsCaption)
+                        }
+                    }
+                    .foregroundStyle(Color.dsHorizonText, Color.dsHorizonTextSecondary)
+                    .padding(.dsSpacing)
+                    .dsCard()
+                }
+            } else {
+                form(model)
+                    .disabled(!isServerConfigured || viewerMode || model.phase != .loaded)
+            }
         }
     }
 
@@ -338,6 +357,7 @@ struct TimeZonePickerView: View {
             }
         }
         .listStyle(.plain)
+        .readableDashboard()
         .scrollContentBackground(.hidden)
         .background(Color.dsHorizonBackground)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search time zones"))

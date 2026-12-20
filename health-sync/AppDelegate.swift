@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        guard !ViewerMode.isRequired else { return true }
         // Foreground presentation rules and interactive category for morning check-ins.
         UNUserNotificationCenter.current().delegate = self
         PushRegistrationManager.registerNotificationCategories()
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        guard !ViewerMode.isRequired else { return }
         BackgroundSyncManager.shared.recoverAfterUnlock(retryPending: true)
         Task { await PushRegistrationManager.shared.drainPendingDeregistrations() }
     }
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
+        guard !ViewerMode.isRequired else { return }
         PushRegistrationManager.shared.handleDeviceToken(deviceToken)
     }
 

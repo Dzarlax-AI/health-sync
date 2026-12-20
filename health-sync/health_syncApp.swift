@@ -33,6 +33,7 @@ struct HealthSyncApp: App {
             switch phase {
             case .active:
                 SyncEngine.shared.handleAppBecameActive()
+                guard !ViewerMode.isRequired else { return }
                 PushRegistrationManager.registerNotificationCategories()
                 if !SyncRuntime.isTestMode {
                     Task {

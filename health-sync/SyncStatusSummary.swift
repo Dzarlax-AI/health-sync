@@ -37,9 +37,9 @@ struct SyncStatusSummary: Equatable {
     let canSync: Bool
     let viewerOnly: Bool
 
-    init(state: SyncUIState, viewerOnly: Bool = ViewerMode.isOn) {
+    init(state: SyncUIState, viewerOnly: Bool? = nil) {
         status = state.status
-        self.viewerOnly = viewerOnly && state.status == .disabled
+        self.viewerOnly = (viewerOnly ?? ViewerMode.isOn) && state.status == .disabled
         primaryAction = state.primaryAction
         canSync = state.canSync
         // A disabled channel keeps its saved retry and failure, but the engine
@@ -244,6 +244,7 @@ struct SyncStatusSummary: Equatable {
 
     /// Answers "do I need to do anything?".
     var whatToDo: String {
+        if viewerOnly && ViewerMode.isRequired { return String(localized: "This iPad shows data from your server. Your iPhone sends the data.") }
         if viewerOnly { return String(localized: "Nothing. To send data from this device, turn off view only in Account & server.") }
         if status == .notConfigured || primaryAction == .configure || cause == .serverSettings {
             return String(localized: "Yes: open the server settings and check the address and key.")

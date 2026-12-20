@@ -11,7 +11,7 @@ struct ScoreDetailScreen: View {
         let accent: Color = energy ? .dsHorizonEnergyStart : .dsHorizonActivityStart
         let verdict = ScreenBlockPresentation.energyVerdict(response)
         let summary = explanation.blocks.first { $0.kind == .summary || $0.level == 1 }
-        VStack(alignment: .leading, spacing: .dsSpacing) {
+        Group {
             ScoreHeader(hero: ring, explanation: explanation,
                         headline: verdict?.title ?? summary?.text,
                         preliminary: ScreenBlockPresentation.preliminaryText(state: ring.common.state, labels: response.labels),
@@ -24,6 +24,7 @@ struct ScoreDetailScreen: View {
             if !choices.isEmpty {
                 ScoreFactors(choices: choices)
                     .environment(\.explanationDate, explanation.date)
+                    .dashboardCard()
             }
         }
         .foregroundStyle(Color.dsHorizonText)

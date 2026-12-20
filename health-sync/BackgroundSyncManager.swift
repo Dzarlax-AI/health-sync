@@ -103,7 +103,7 @@ final class BackgroundSyncManager {
     private init() {}
 
     func registerBGTask() {
-        guard !SyncRuntime.isTestMode else { return }
+        guard !SyncRuntime.isTestMode, !ViewerMode.isRequired else { return }
         for identifier in [Self.taskIdentifier, Self.dailyResyncIdentifier] {
             let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
                 MainActor.assumeIsolated { Self.shared.handleBGTask(task, daily: identifier == Self.dailyResyncIdentifier) }
@@ -116,7 +116,7 @@ final class BackgroundSyncManager {
     func scheduleDailyResync() { applyConfiguration() }
 
     func applyConfiguration(retryDelivery: Bool = false) {
-        guard !SyncRuntime.isTestMode else { return }
+        guard !SyncRuntime.isTestMode, !ViewerMode.isRequired else { return }
         if !settings.enabled { unlockRetry.record(.disabled, intent: BackgroundRetryIntent()) }
         coordinator.apply(settings, retryDelivery: retryDelivery)
     }
@@ -124,7 +124,7 @@ final class BackgroundSyncManager {
     /// Called at launch, activation, and protected-data availability. Unlock
     /// notifications do not themselves guarantee that iOS launches this app.
     func recoverAfterUnlock(retryPending: Bool = true) {
-        guard !SyncRuntime.isTestMode else { return }
+        guard !SyncRuntime.isTestMode, !ViewerMode.isRequired else { return }
         if UIApplication.shared.isProtectedDataAvailable {
             do { try KeychainStore.shared.migrateAccessibility() }
             catch { BackgroundSyncDiagnostics.shared.record(.keyMigrationFailed) }

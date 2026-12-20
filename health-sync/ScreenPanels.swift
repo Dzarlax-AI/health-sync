@@ -92,10 +92,12 @@ struct ScreenPanels: View {
             PanelParts(key: "sleep_score", title: title, block: block, date: panel.date)
                 .padding(.dsSpacing)
                 .horizonSurface()
+                .dashboardCard()
         }
         ForEach(response.cardPanels, id: \.key) { panel in
             PanelCard(panel: panel, ring: panel.key == "sleep_duration" ? nil : response.sectionReading,
                       state: response.panelState(panel.key), labels: response.labels)
+                .dashboardCard()
         }
     }
 }

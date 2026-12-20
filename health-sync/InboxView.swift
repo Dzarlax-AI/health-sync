@@ -119,7 +119,7 @@ struct InboxView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var page = InboxFeedPage()
     @State private var unreadCount: Int = 0
     @State private var isLoading = false
@@ -242,6 +242,7 @@ struct InboxView: View {
                 }
                 .padding(.horizontal, .dsSpacing)
                 .padding(.vertical, .dsSpacing)
+                .readableDashboard()
             }
             .refreshable {
                 await reloadAll()
@@ -434,7 +435,7 @@ struct InboxDetailView: View {
     var onPromptAnswered: (@MainActor () async -> Void)?
     var onUnreadCountChanged: ((Int) -> Void)?
 
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var detail: InboxDetailResponse?
     @State private var isLoading = false
     @State private var loadError: String?
@@ -504,6 +505,7 @@ struct InboxDetailView: View {
                 }
                 .padding(.horizontal, .dsSpacing)
                 .padding(.vertical, .dsSpacing)
+                .readableDashboard()
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

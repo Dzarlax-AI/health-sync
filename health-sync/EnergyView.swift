@@ -18,7 +18,7 @@ final class EnergyDataController {
     /// Days of energy history requested from the server. The card title says
     /// "14 days", so the app asks for exactly that window and draws every
     /// point the server returns instead of slicing a longer series.
-    static let historyDays = 14
+    nonisolated static let historyDays = 14
 
     init(loadBriefing: @escaping @MainActor () async throws -> BriefingResponse = { try await ServerClient.shared.healthBriefing() },
          loadHistory: @escaping @MainActor () async throws -> EnergyHistoryResponse = {
@@ -33,8 +33,8 @@ final class EnergyDataController {
     }
 
     /// Observe day/account/language changes without coupling loads to AI arrival.
-    func run(loadImmediately: Bool = true) async {
-        if loadImmediately || (try? context()) != lastAttemptContext { await refresh() }
+    func run(loadImmediately: Bool = true, quiet: Bool = false) async {
+        if loadImmediately || (try? context()) != lastAttemptContext { await refresh(quiet: quiet) }
         while !Task.isCancelled {
             do { try await sleep() } catch { return }
             guard !Task.isCancelled else { return }
@@ -91,32 +91,64 @@ final class EnergyDataController {
 }
 
 struct EnergyView: View {
-    @State private var insights = TodayInsightsController()
-    @State private var data = EnergyDataController()
+    @Observable
+    final class Session {
+        let insights = TodayInsightsController()
+        let data = EnergyDataController()
+        let screen: ServerScreenContainerModel
+
+        init(days: Int = EnergyDataController.historyDays) {
+            screen = DashboardScreenRequest.energy.model(days: days)
+        }
+    }
+
+    @State private var session: Session
+    private let inline: Bool
+
+    private let retained: Bool
+
+    init(session: Session? = nil, inline: Bool = false) {
+        retained = session != nil
+        _session = State(initialValue: session ?? Session())
+        self.inline = inline
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let appearance = DomainAppearance.energy
 
     @State private var showsServerScreen = false
-    @State private var screen = DashboardScreenRequest.energy.model(days: EnergyDataController.historyDays)
 
     var body: some View {
-        ScrollView {
-            ServerScreenContainer(key: screen.key, params: screen.host.params, model: screen,
-                                  appearance: appearance, fallbackTitle: String(localized: "Energy"),
-                                  showsServerScreen: $showsServerScreen, insight: { slot in
-                guard slot == "energy" else { return nil }
-                return AnyView(DomainInsightSection(controller: insights, slot: slot, appearance: appearance)
-                    .insightLifecycle(insights))
-            }) {
-                legacyContent
-            } empty: {
-                energyUnavailable
+        Group {
+            if inline {
+                page
+            } else {
+                scrollingPage
             }
-            .environment(\.domainTitleInBar, true)
-            .foregroundStyle(Color.dsHorizonText)
-            .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+        }
+        .modifier(NativeScreenLifecycle(model: session.screen, showsServerScreen: showsServerScreen,
+                                        active: scenePhase == .active, insights: session.insights,
+                                        hasData: session.data.briefing != nil || session.data.history != nil) { loadImmediately in
+            await ServerClient.shared.refreshServerLang()
+            guard !Task.isCancelled else { return }
+            await session.data.run(loadImmediately: loadImmediately, quiet: retained)
+        } refresh: { quiet in
+            async let values: Void = refreshData(quiet: quiet)
+            async let opinions: Void = session.insights.refresh()
+            _ = await (values, opinions)
+        })
+    }
+
+    private var scrollingPage: some View {
+        DashboardViewport { width in
+            ScrollView {
+                page
+                    .frame(width: width, alignment: .leading)
+                    .padding(.vertical, .dsSpacing)
+                    .dsTabBarPadding()
+                    .frame(maxWidth: .infinity)
+            }
         }
         .domainScrollViewport(appearance)
         .accessibilityIdentifier("energy-scroll")
@@ -124,76 +156,81 @@ struct EnergyView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .modifier(NativeScreenLifecycle(model: screen, showsServerScreen: showsServerScreen,
-                                        active: scenePhase == .active, insights: insights,
-                                        hasData: data.briefing != nil || data.history != nil) { loadImmediately in
-            await ServerClient.shared.refreshServerLang()
-            guard !Task.isCancelled else { return }
-            await data.run(loadImmediately: loadImmediately)
-        } refresh: { quiet in
-            async let values: Void = refreshData(quiet: quiet)
-            async let opinions: Void = insights.refresh()
-            _ = await (values, opinions)
-        })
+    }
+
+    private var page: some View {
+        ServerScreenContainer(key: session.screen.key, params: session.screen.host.params, model: session.screen,
+                              appearance: appearance, fallbackTitle: String(localized: "Energy"),
+                              showsServerScreen: $showsServerScreen, insight: { slot in
+            guard slot == "energy" else { return nil }
+            return AnyView(DomainInsightSection(controller: session.insights, slot: slot, appearance: appearance)
+                .insightLifecycle(session.insights))
+        }) {
+            legacyContent
+        } empty: {
+            energyUnavailable
+        }
+        .environment(\.domainTitleInBar, !inline)
+        .foregroundStyle(Color.dsHorizonText)
     }
 
     private var legacyContent: some View {
-        VStack(alignment: .leading, spacing: .dsSpacingLg) {
+        DashboardStack(spacing: .dsSpacingLg) {
             VStack(spacing: 16) {
                 // Until today's bank exists the gauge shows the latest
                 // energy the server has, and the header names its day.
-                let latest = data.briefing?.standaloneEnergy
-                DomainPageHeader(date: data.briefing?.displayedEnergyDate ?? data.briefing?.date)
+                let latest = session.data.briefing?.standaloneEnergy
+                DomainPageHeader(title: inline ? String(localized: "Energy") : nil, date: session.data.briefing?.displayedEnergyDate ?? session.data.briefing?.date)
                 if let latest {
                     DomainGauge(value: latest.wholeNumber.formatted(), label: "Current energy",
                                 fraction: latest.value / 100, appearance: appearance)
                         .accessibilityIdentifier("energy-current")
                 } else {
-                    DomainGauge(value: data.briefing?.displayedEnergyBank?.current.formatted() ?? "—", label: "Current energy",
-                                fraction: data.briefing?.displayedEnergyBank.flatMap { Double($0.current) / 100 },
+                    DomainGauge(value: session.data.briefing?.displayedEnergyBank?.current.formatted() ?? "—", label: "Current energy",
+                                fraction: session.data.briefing?.displayedEnergyBank.flatMap { Double($0.current) / 100 },
                                 appearance: appearance)
                         .accessibilityIdentifier("energy-current")
                 }
-                if let key = data.briefing?.energyExplanationKey {
-                    ExplanationWhyButton(key: key, date: data.briefing?.date, subject: String(localized: "Energy"))
+                if let key = session.data.briefing?.energyExplanationKey {
+                    ExplanationWhyButton(key: key, date: session.data.briefing?.date, subject: String(localized: "Energy"))
                 }
             }.domainHero(appearance)
-            if let bank = data.briefing?.displayedEnergyBank {
+            if let bank = session.data.briefing?.displayedEnergyBank {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: .dsSpacingSm)) : AnyLayout(HStackLayout(alignment: .top, spacing: .dsSpacingSm))) {
                     if let morning = bank.morningLevel {
                         DomainValueCard(title: "Morning level", value: morning.formatted(), icon: "battery.100percent", appearance: appearance)
                     }
                     DomainValueCard(title: "Drain so far", value: bank.drainSoFar.formatted(), icon: "arrow.down.right", appearance: appearance)
                 }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
-                DomainInsightSection(controller: insights, slot: "energy", appearance: appearance)
+                DomainInsightSection(controller: session.insights, slot: "energy", appearance: appearance).dashboardCard()
                 if bank.verdictLabel != nil || !bank.verdictReason.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         if let label = bank.verdictLabel { Text(label).font(.dsBody.weight(.semibold)) }
                         if !bank.verdictReason.isEmpty { Text(bank.verdictReason).font(.dsBodySm).foregroundStyle(Color.dsHorizonTextSecondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16).domainSurface(appearance)
+                    .padding(16).domainSurface(appearance).dashboardCard()
                 }
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))) {
                     DomainValueCard(title: "Strain", value: bank.strain.formatted(), icon: "figure.run", appearance: appearance)
                     DomainValueCard(title: "Stress", value: bank.stress.formatted(), icon: "waveform.path.ecg", appearance: appearance)
                 }.fixedSize(horizontal: false, vertical: true).equalCardHeaders(!dynamicTypeSize.isAccessibilitySize)
-            } else if data.briefing?.standaloneEnergy != nil {
+            } else if session.data.briefing?.standaloneEnergy != nil {
                 // The gauge above already shows the latest value and its day.
                 EmptyView()
-            } else if data.briefingFailed || data.briefing != nil {
+            } else if session.data.briefingFailed || session.data.briefing != nil {
                 energyUnavailable
             } else {
                 ProgressView().accessibilityLabel("Loading").tint(appearance.accent).frame(maxWidth: .infinity)
             }
             historySection
-            if data.briefing?.displayedEnergyBank == nil {
-                DomainInsightSection(controller: insights, slot: "energy", appearance: appearance)
+            if session.data.briefing?.displayedEnergyBank == nil {
+                DomainInsightSection(controller: session.insights, slot: "energy", appearance: appearance).dashboardCard()
             }
-            if insights.unavailable, insights.response == nil {
+            if session.insights.unavailable, session.insights.response == nil {
                 Text("Insights are unavailable. Pull to refresh.").foregroundStyle(Color.dsHorizonTextSecondary)
             }
-            if let flags = data.briefing?.displayedEnergyBank?.flagDetails, !flags.isEmpty {
+            if let flags = session.data.briefing?.displayedEnergyBank?.flagDetails, !flags.isEmpty {
                 VStack(alignment: .leading, spacing: .dsSpacing) {
                     ForEach(flags) { flag in
                         VStack(alignment: .leading, spacing: .dsSpacingXs) {
@@ -203,7 +240,7 @@ struct EnergyView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.dsSpacing).domainSurface(appearance)
+                .padding(.dsSpacing).domainSurface(appearance).dashboardCard()
             }
         }
     }
@@ -215,16 +252,16 @@ struct EnergyView: View {
     private func refreshData(quiet: Bool) async {
         await ServerClient.shared.refreshServerLang()
         guard !Task.isCancelled else { return }
-        await data.refresh(quiet: quiet)
+        await session.data.refresh(quiet: quiet)
     }
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: .dsSpacing) {
             // The server echoes the day count it applied (#350); the
             // requested count labels the card until it does.
-            Text("Energy history · \(data.history?.days ?? EnergyDataController.historyDays) days")
+            Text("Energy history · \(session.data.history?.days ?? EnergyDataController.historyDays) days")
                 .font(.system(.title3, design: .rounded).weight(.semibold))
-            if let history = data.history {
+            if let history = session.data.history {
                 let points = history.points.sorted { $0.date < $1.date }
                 if points.isEmpty {
                     Text("Energy history is not available yet").font(.dsBodySm)
@@ -275,7 +312,7 @@ struct EnergyView: View {
                     }
                     .tint(Color.dsHorizonTextSecondary)
                 }
-            } else if data.historyFailed {
+            } else if session.data.historyFailed {
                 Text("Energy history could not be loaded").font(.dsBodySm)
             } else {
                 ProgressView().accessibilityLabel("Loading")

@@ -1,6 +1,10 @@
 import SwiftUI
+import UIKit
 
 struct MetricsView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.tabBarPlacement) private var placement
+    @State private var chosen: MetricSummary?
     @State private var metrics: [MetricSummary] = []
     @State private var search: String = ""
     @State private var isLoading = false
@@ -30,15 +34,87 @@ struct MetricsView: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
+            let page = DashboardLayout(viewport: proxy.size.width, typeSize: typeSize)
+            if page.twoColumns {
+                let pad = UIDevice.current.userInterfaceIdiom == .pad
+                HStack(spacing: 0) {
+                    Group {
+                        if pad {
+                            catalog(wide: true, inlineSearch: true)
+                        } else {
+                            NavigationStack { drawerCatalog(wide: true) }
+                        }
+                    }
+                    .frame(width: page.metricListWidth)
+                    if !pad { Divider() }
+                    NavigationStack {
+                        Group {
+                            if let chosen {
+                                VStack(spacing: 0) {
+                                    if pad {
+                                        // The tab bar covers the navigation bar title on iPad.
+                                        DomainPageHeader(title: chosen.title)
+                                            .accessibilityIdentifier("metric-title")
+                                            .frame(maxWidth: 700)
+                                            .padding(.horizontal, .dsSpacing)
+                                    }
+                                    detail(chosen).id(chosen.name)
+                                }
+                                // Empty principal item: the system title must not repeat the header.
+                                .toolbar { if pad { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } } }
+                            } else {
+                                Text("Choose a metric to see its chart.")
+                                    .foregroundStyle(Color.dsHorizonTextSecondary)
+                                    .accessibilityIdentifier("metrics-hint")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background { if pad { Color.dsHorizonBackground.ignoresSafeArea() } }
+                        .toolbarBackground(pad ? .hidden : .automatic, for: .navigationBar)
+                    }
+                }
+                .frame(width: page.available + 2 * .dsSpacing)
+                .frame(maxWidth: .infinity)
+                .background { if pad { Color.dsHorizonBackground.ignoresSafeArea() } }
+            } else {
+                NavigationStack {
+                    drawerCatalog(wide: false)
+                        .navigationDestination(item: $chosen) { detail($0) }
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func drawerCatalog(wide: Bool) -> some View {
+        catalog(wide: wide, inlineSearch: false)
+            .navigationTitle(wide || placement == .topBar ? "" : String(localized: "Metrics"))
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
+    }
+
+    private func catalog(wide: Bool, inlineSearch: Bool) -> some View {
         let collisions = collidingNames
-        NavigationStack {
+        return VStack(spacing: 0) {
+            if inlineSearch {
+                DomainPageHeader(title: String(localized: "Metrics"))
+                    .padding([.top, .horizontal], .dsSpacing)
+                MetricSearchBar(text: $search)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, .dsSpacingSm)
+            } else if wide || placement == .topBar {
+                DomainPageHeader(title: String(localized: "Metrics")).padding(.horizontal, .dsSpacing)
+            }
             ZStack {
-                LinearGradient(
-                    colors: [Color.dsHorizonAccent.opacity(0.10), Color.dsHorizonBackground],
-                    startPoint: .top,
-                    endPoint: .center
-                )
-                .ignoresSafeArea()
+                if !inlineSearch {
+                    LinearGradient(
+                        colors: [Color.dsHorizonAccent.opacity(0.10), Color.dsHorizonBackground],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                    .ignoresSafeArea()
+                }
 
                 if isLoading && metrics.isEmpty {
                     DashboardLoadingBlock().frame(maxHeight: .infinity)
@@ -68,24 +144,21 @@ struct MetricsView: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(orderedMetrics.enumerated()), id: \.element.id) { index, metric in
                                     if index > 0 { Divider().padding(.leading, 70) }
-                                    metricRow(metric, hasNameCollision: collisions.contains(metric.title.folding(options: .caseInsensitive, locale: .current)))
+                                    metricRow(metric, wide: wide, hasNameCollision: collisions.contains(metric.title.folding(options: .caseInsensitive, locale: .current)))
                                 }
                             }
                             .dsDetailCard()
                         }
                         .padding(.horizontal, .dsSpacing)
                         .padding(.top, .dsSpacingSm)
-                        .padding(.bottom, .dsTabBarClearance)
+                        .dsTabBarPadding()
                     }
                 }
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .navigationTitle("Metrics")
-            .toolbarTitleDisplayMode(.inlineLarge)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
-            .refreshable { await load() }
-            .task { await load() }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .refreshable { await load() }
     }
 
     private var emptyState: some View {
@@ -94,8 +167,9 @@ struct MetricsView: View {
             .frame(maxHeight: .infinity)
     }
 
-    private func metricRow(_ metric: MetricSummary, hasNameCollision: Bool) -> some View {
-        NavigationLink(destination: MetricDetailView(
+    private func detail(_ metric: MetricSummary) -> some View {
+        let hasNameCollision = collidingNames.contains(metric.title.folding(options: .caseInsensitive, locale: .current))
+        return MetricDetailView(
             metric: metric.name,
             displayName: metric.displayName,
             // Already in the content language when the server names it.
@@ -103,7 +177,12 @@ struct MetricsView: View {
             unitStatus: metric.unitStatus,
             variantLabel: metric.variantDescription(hasNameCollision: hasNameCollision),
             catalogAxis: DashboardChartScale.AxisHint(min: metric.axisMin, max: metric.axisMax).nonEmpty
-        )) {
+        )
+    }
+
+    private func metricRow(_ metric: MetricSummary, wide: Bool, hasNameCollision: Bool) -> some View {
+        let selected = wide && chosen?.name == metric.name
+        return Button { chosen = metric } label: {
             HStack(spacing: .dsSpacing) {
                 Image(systemName: MetricSymbol.name(for: metric.name))
                     .font(.system(size: 14, weight: .semibold))
@@ -136,7 +215,7 @@ struct MetricsView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
+                Image(systemName: selected ? "checkmark" : "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.dsHorizonTextSecondary)
             }
@@ -145,6 +224,7 @@ struct MetricsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("metric-row-\(metric.name)")
     }
 
@@ -166,6 +246,41 @@ struct MetricsView: View {
         } catch {
             guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }
             loadError = mapped
+        }
+    }
+}
+
+// Keep search in the catalog column without a navigation bar drawer.
+private struct MetricSearchBar: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.placeholder = String(localized: "Search metrics")
+        bar.autocapitalizationType = .none
+        bar.autocorrectionType = .no
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        if bar.text != text { bar.text = text }
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        @Binding var text: String
+
+        init(text: Binding<String>) { _text = text }
+
+        func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+            text = searchText
+        }
+
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            searchBar.resignFirstResponder()
         }
     }
 }

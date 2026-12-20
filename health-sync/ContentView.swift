@@ -37,7 +37,7 @@ struct ContentView: View {
                                                   fallbackTitle: score.title ?? "") { EmptyView() }
                                 .foregroundStyle(Color.dsHorizonText)
                                 .padding(.dsSpacing)
-                                .padding(.bottom, .dsTabBarClearance)
+                                .dsTabBarPadding()
                         }
                         .domainScrollViewport(appearance)
                         .background { DomainBackdrop(appearance: appearance) }

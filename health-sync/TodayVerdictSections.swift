@@ -196,13 +196,14 @@ struct TodayFindingsBlock: View {
 
     var body: some View {
         if !findings.isEmpty || !lines.isEmpty {
-            VStack(alignment: .leading, spacing: .dsSpacingSm) {
+            DashboardStack(spacing: .dsSpacingSm) {
                 Text("What to look at")
                     .font(.system(.title3, design: .rounded).weight(.semibold))
                     .foregroundStyle(Color.dsHorizonText)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(findings) { finding in
                     TodayFindingLink(finding: finding, date: date, compact: false, selection: $selection)
+                        .dashboardCard()
                 }
                 if !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
@@ -237,9 +238,9 @@ private struct TodayFindingLink: View {
             case .sleep:
                 Button { selection = .sleep } label: { content }.buttonStyle(.plain)
             case .energy:
-                NavigationLink { EnergyView() } label: { content }.buttonStyle(.plain)
+                TodayLink { EnergyView() } label: { content }.buttonStyle(.plain)
             case .section(let key):
-                NavigationLink { SectionDetailView(sectionKey: key) } label: { content }.buttonStyle(.plain)
+                TodayLink { SectionDetailView(sectionKey: key) } label: { content }.buttonStyle(.plain)
             case .none:
                 if let key = finding.explanationKey {
                     Button { showsExplanation = true } label: { content }
@@ -379,7 +380,7 @@ private struct TodayMonitorTileLink: View {
     var body: some View {
         switch tile.destination {
         case .metric(let metric):
-            NavigationLink {
+            TodayLink {
                 MetricDetailView(metric: metric, displayName: tile.label,
                                  monitor: tile.chartContext(date: date))
             } label: { TodayMonitorTileView(tile: tile, date: date) }

@@ -74,6 +74,7 @@ private struct ScreenChevron: View {
 /// One to three rings, as the Today hero: the gauge, then the title with an
 /// inline "?" when the ring has an explanation, then the server's caption.
 struct ScreenRingRowView: View {
+    @Environment(\.todayPane) private var pane
     let block: ScreenRingRowBlock
     let response: ScreenResponse
     let onAction: (ScreenAction) -> Void
@@ -83,19 +84,47 @@ struct ScreenRingRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             ScreenBlockHeader(common: block.common, response: response)
-            let layout = dynamicTypeSize.isAccessibilitySize
+            let layout = pane?.split == true || dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 20)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
             layout {
                 ForEach(block.items, id: \.id) { item in
-                    ringColumn(item)
+                    if let pane, item.navigation == nil || TodayTarget(item.navigation) != nil {
+                        ringCard(item, pane: pane)
+                    } else {
+                        ringColumn(item)
+                    }
                 }
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
+            pane?.inlineDetail
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("screen-ring-row")
+    }
+
+    private func ringCard(_ item: ScreenRingItem, pane: TodayPane) -> some View {
+        TodayRingCard(pane: pane, choiceID: TodayTarget(item.navigation) == nil ? nil : item.id, identifier: "screen-ring-\(item.id)") {
+            DomainGauge(value: item.valueText, label: Text(verbatim: item.title), fraction: item.fraction,
+                        appearance: ScreenBlockPresentation.ringAppearance(id: item.id),
+                        size: 76, compact: true, showsCaption: false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: item.title))
+                .accessibilityValue(Text(verbatim: ScreenBlockPresentation.ringAccessibilityValue(item)))
+        } caption: {
+            Text(verbatim: item.title).font(.dsBodySm.weight(.semibold))
+            if let caption = item.caption {
+                Text(verbatim: caption).font(.dsCaption)
+                    .foregroundStyle(ScreenBlockPresentation.ringCaptionColor(item.tone))
+            }
+            if let date = ScreenBlockPresentation.asOfText(item.asOf, screenDate: response.date) {
+                Text(verbatim: date).font(.dsCaption).foregroundStyle(Color.dsHorizonTextSecondary)
+            }
+            if let action = item.action {
+                ScreenWhyButton(action: action, subject: item.title, compact: true, onAction: onAction)
+            }
+        }
     }
 
     private func ringColumn(_ item: ScreenRingItem) -> some View {
@@ -104,7 +133,7 @@ struct ScreenRingRowView: View {
             ScreenTap(navigation: item.navigation) {
                 DomainGauge(value: item.valueText, label: Text(verbatim: item.title), fraction: item.fraction,
                             appearance: ScreenBlockPresentation.ringAppearance(id: item.id),
-                            size: max(76, (width - 48) / 3), compact: true, showsCaption: false)
+                            size: DashboardLayout.ringSize(width: width), compact: true, showsCaption: false)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
@@ -164,6 +193,7 @@ struct ScreenValueChartView: View {
     let block: ScreenValueChartBlock
     let response: ScreenResponse
     let isBar: Bool
+    @Environment(\.trendsLayout) private var trendsLayout
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var axisLocale: Locale { ScreenBlockPresentation.axisLocale(lang: response.lang) }
 
@@ -182,7 +212,7 @@ struct ScreenValueChartView: View {
                     .frame(maxWidth: .infinity, minHeight: block.compact ? 44 : 100)
             } else {
                 chart(marks: marks, series: series, colors: colors, dates: dates)
-                    .frame(height: block.compact ? 44 : 160)
+                    .frame(height: block.compact ? 44 : (trendsLayout?.twoColumns == true && response.key == "trends" ? 220 : 160))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: ScreenBlockPresentation.valueChartAccessibilityLabel(block)))
             }
@@ -343,6 +373,7 @@ struct ScreenStatView: View {
     let block: ScreenStatBlock
     let response: ScreenResponse
     let onAction: (ScreenAction) -> Void
+    var fillRow = false
 
     var body: some View {
         let asOf = ScreenBlockPresentation.asOfText(block.asOf ?? block.common.asOf, screenDate: response.date)
@@ -372,7 +403,7 @@ struct ScreenStatView: View {
                 }
                 ScreenCaptionLine(asOf: asOf, preliminary: ScreenBlockPresentation.preliminaryText(state: block.common.state, labels: response.labels))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillRow ? .infinity : nil, alignment: .leading)
             .padding(.dsSpacing)
             .horizonSurface(cornerRadius: 18)
             .contentShape(Rectangle())
@@ -549,15 +580,17 @@ struct ScreenTileView: View {
 
 /// Period comparison: one row per metric, "now / before" values, the change,
 /// a status capsule and day coverage. Every string comes from the server.
-struct ScreenComparisonView: View {
+struct ScreenComparisonView<LeadingCards: View>: View {
     let block: ScreenComparisonBlock
     let response: ScreenResponse
+    var trendsColumns: Int? = nil
+    @ViewBuilder let leadingCards: () -> LeadingCards
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: .dsSpacingSm) {
             let groups = ScreenBlockPresentation.comparisonGroups(block.rows)
-            let headline = groups.cards.isEmpty ? ScreenBlockPresentation.steadyHeadline(response) : nil
+            let headline = trendsColumns == nil && groups.cards.isEmpty ? ScreenBlockPresentation.steadyHeadline(response) : nil
             if headline == nil {
                 ScreenBlockHeader(common: block.common, response: response)
             } else {
@@ -565,10 +598,13 @@ struct ScreenComparisonView: View {
                                   preliminary: ScreenBlockPresentation.preliminaryText(state: block.common.state, labels: response.labels))
             }
             VStack(spacing: .dsSpacingSm) {
-                ForEach(groups.cards, id: \.id) { row in
-                    ScreenTap(navigation: row.navigation) {
-                        ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize)
+                if let trendsColumns {
+                    TrendsCards(columns: trendsColumns) {
+                        leadingCards()
+                        cards(groups.cards)
                     }
+                } else {
+                    cards(groups.cards)
                 }
                 if let first = groups.steady.first {
                     ScreenComparisonSteadyGroup(title: headline?.title ?? first.statusText,
@@ -585,6 +621,15 @@ struct ScreenComparisonView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("screen-comparison")
+    }
+
+    private func cards(_ rows: [ScreenComparisonRow]) -> some View {
+        ForEach(rows, id: \.id) { row in
+            ScreenTap(navigation: row.navigation) {
+                ScreenComparisonRowView(row: row, stacked: dynamicTypeSize.isAccessibilitySize,
+                                        fillRow: (trendsColumns ?? 1) > 1)
+            }
+        }
     }
 }
 
@@ -665,6 +710,7 @@ struct ScreenComparisonSteadyGroup: View {
 struct ScreenComparisonRowView: View {
     let row: ScreenComparisonRow
     let stacked: Bool
+    var fillRow = false
 
     /// A number with its optional small caption underneath.
     private func comparisonCell(_ text: String, caption: String?, font: Font, color: Color) -> some View {
@@ -724,7 +770,7 @@ struct ScreenComparisonRowView: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillRow ? .infinity : nil, alignment: .leading)
         .horizonSurface(cornerRadius: 18)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)

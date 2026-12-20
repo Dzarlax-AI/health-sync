@@ -17,7 +17,7 @@ struct TodayView: View {
     @State private var screenExplanation: ScreenExplanationTarget?
     @State private var inboxController = TodayInboxController()
     @State private var showInbox = false
-    @AppStorage(ViewerMode.defaultsKey) private var viewerMode = false
+    @ViewerSetting private var viewerMode
     @State private var showSyncDetail = false
     @State private var deepLinkedInboxItemID: String?
     private let pushRouter = PushNavigationRouter.shared
@@ -28,53 +28,70 @@ struct TodayView: View {
     // re-renders driven by AI-briefing polls.
     @State private var expandedStressFlag: String?
 
-    var body: some View {
-        NavigationStack {
-            GeometryReader { viewport in
-                let contentWidth = max(0, viewport.size.width - (2 * .dsSpacing))
-                ZStack(alignment: .top) {
-                    DomainBackdrop(appearance: .recovery)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var chosen: String?
+    @State private var sessions = TodaySessions()
+    @State private var pushed: AnyView?
 
-                    ScrollView {
-                        VStack(spacing: .dsSpacingLg) {
-                            if !showingServer, let loadError, briefing != nil {
-                                SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
-                                    Task { await load() }
-                                }
-                                .frame(width: contentWidth)
-                            }
-                            pageHeader(width: contentWidth)
-                            if let bundledScreen {
-                                if todayInsights.isStale {
-                                    SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: nil) {
-                                        Task { await todayInsights.refresh() }
-                                    }
-                                }
-                                ScreenContentView(response: bundledScreen, insight: insightSlot,
-                                                  onAction: { screenExplanation = ScreenExplanationTarget($0) })
-                            } else if bundledBriefing != nil {
-                                content(width: contentWidth)
-                            } else if let screen = layout.serverModel(screen) {
-                                ServerScreenContainer(key: screen.key, model: screen, appearance: .recovery,
-                                                      fallbackTitle: nil, insight: insightSlot) {
-                                    content(width: contentWidth)
-                                } empty: {
-                                    emptyState(width: contentWidth)
-                                }
-                                .environment(\.previousNativeGate, gate)
-                            } else {
-                                content(width: contentWidth)
-                            }
-                        }
-                        .frame(width: contentWidth, alignment: .leading)
-                        .padding(.top, .dsSpacing)
-                        .padding(.bottom, .dsTabBarClearance)
-                        .frame(maxWidth: .infinity)
+    private var choices: [TodayChoice] {
+        if showingServer, let response = bundledScreen ?? screen.renderable?.0 {
+            for block in ScreenBlockPresentation.renderedBlocks(response) {
+                if case .ringRow(let row) = block {
+                    return row.items.compactMap { item in
+                        TodayTarget(item.navigation).map { TodayChoice(id: item.id, target: $0) }
                     }
-                    .domainScrollViewport(.recovery)
-                    .accessibilityIdentifier("today-scroll")
                 }
             }
+            return []
+        }
+        return briefing == nil || !nativeGate.isNative ? [] : TodayChoice.builtIn
+    }
+
+    private func summary(width contentWidth: CGFloat, wide: Bool, pane: TodayPane?) -> some View {
+        NavigationStack {
+            ZStack(alignment: .top) {
+                DomainBackdrop(appearance: .recovery)
+                ScrollView {
+                    VStack(spacing: .dsSpacingLg) {
+                        if !showingServer, let loadError, briefing != nil {
+                            SyncRefreshBanner(message: loadError.message, detail: loadError.detail, lastLoadedAt: lastLoadedAt) {
+                                Task { await load() }
+                            }
+                            .frame(width: contentWidth)
+                        }
+                        pageHeader(width: contentWidth)
+                        if let bundledScreen {
+                            if todayInsights.isStale {
+                                SyncRefreshBanner(message: String(localized: "Showing previous data. Pull to refresh."), lastLoadedAt: nil) {
+                                    Task { await todayInsights.refresh() }
+                                }
+                            }
+                            ScreenContentView(response: bundledScreen, insight: insightSlot,
+                                              onAction: { screenExplanation = ScreenExplanationTarget($0) })
+                        } else if bundledBriefing != nil {
+                            content(width: contentWidth)
+                        } else if let screen = layout.serverModel(screen) {
+                            ServerScreenContainer(key: screen.key, model: screen, appearance: .recovery,
+                                                  fallbackTitle: nil, insight: insightSlot) {
+                                content(width: contentWidth)
+                            } empty: {
+                                emptyState(width: contentWidth)
+                            }
+                            .environment(\.previousNativeGate, gate)
+                        } else {
+                            content(width: contentWidth)
+                        }
+                    }
+                    .frame(width: contentWidth, alignment: .leading)
+                    .padding(.top, .dsSpacing)
+                    .dsTabBarPadding()
+                    .frame(maxWidth: .infinity)
+                }
+                .domainScrollViewport(.recovery)
+                .accessibilityIdentifier("today-scroll")
+            }
+            .environment(\.todayPane, pane)
+            .environment(\.dashboardTwoColumns, wide)
             .background {
                 Color.clear.insightLifecycle(todayInsights)
                     .id(serverURL)
@@ -116,6 +133,38 @@ struct TodayView: View {
                 )
             }
         }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = DashboardLayout(viewport: proxy.size.width, typeSize: typeSize)
+            let choice = TodayChoice.resolve(chosen, in: choices)
+            let split = layout.splitToday && choice != nil
+            let pane = TodayPane(split: split, selected: choice, choose: {
+                chosen = $0
+                pushed = nil
+            }, push: { pushed = $0 }, sessions: sessions)
+            HStack(spacing: 0) {
+                summary(width: split ? layout.summaryWidth : layout.width,
+                        wide: layout.twoColumns && !split, pane: layout.twoColumns ? pane : nil)
+                    .frame(width: split ? layout.summaryWidth + 2 * .dsSpacing : nil)
+                if split, let target = choice?.target {
+                    NavigationStack {
+                        sessions.detail(target, inline: false)
+                            .navigationDestination(isPresented: Binding(
+                                get: { pushed != nil }, set: { if !$0 { pushed = nil } }
+                            )) { pushed }
+                    }
+                    .id(target)
+                }
+            }
+            .frame(maxWidth: split ? layout.available + 2 * .dsSpacing : .infinity)
+            .frame(maxWidth: .infinity)
+            .onChange(of: split) { pushed = nil }
+            .onChange(of: choice?.id, initial: true) { _, id in
+                if let id, layout.twoColumns { chosen = id }
+            }
+        }
         .onChange(of: pushRouter.pendingDestination) { _, _ in
             consumePushDestination()
         }
@@ -153,6 +202,9 @@ struct TodayView: View {
         .onChange(of: serverURL) {
             // A new endpoint must not inherit the previous account's cached
             // dashboard while the first response for this endpoint loads.
+            chosen = nil
+            pushed = nil
+            sessions = TodaySessions()
             core.reset()
             aiBriefing.reset()
             todayInsights.reset()

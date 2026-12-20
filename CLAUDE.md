@@ -41,6 +41,7 @@ GitHub CI does not run the iOS tests, so run them locally. The plans are in
 |---|---|---|
 | `Smoke` | every fix, before a commit or PR | all unit tests and a short UI pass over every screen |
 | `Full` (default) | before a release, or after a change to navigation, layout or fixtures | all unit tests and every UI check |
+| `iPad` | on an iPad simulator | all five tabs, rotation, selections and screenshots |
 | `Capture` | when you need new screenshots or the launch time | App Store and Settings screenshots, score previews, `testLaunchPerformance` |
 
 ```bash

@@ -16,11 +16,14 @@ struct NotificationSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
-                syncAlertsCard
-                pushCard
+                if !ViewerMode.isRequired {
+                    syncAlertsCard
+                    pushCard
+                }
             }
             .padding(.dsSpacing)
-            .padding(.bottom, .dsTabBarClearance)
+            .dsTabBarPadding()
+            .readableDashboard()
         }
         .background(Color.dsHorizonBackground)
         .navigationTitle("Notifications")

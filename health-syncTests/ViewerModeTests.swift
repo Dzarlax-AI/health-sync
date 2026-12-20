@@ -1,7 +1,16 @@
 import Foundation
 import Testing
+import UIKit
 @testable import health_sync
 
+nonisolated struct PhoneDevice: SuiteTrait, TestScoping {
+    func provideScope(for test: Test, testCase: Test.Case?,
+                      performing function: @concurrent @Sendable () async throws -> Void) async throws {
+        try await ViewerMode.$deviceOverride.withValue(.phone) { try await function() }
+    }
+}
+
+@Suite(PhoneDevice())
 @MainActor
 struct ViewerModeTests {
     private func settings(viewer: Bool) -> UserDefaultsSyncConfiguration {
@@ -20,6 +29,45 @@ struct ViewerModeTests {
         #expect(!settings(viewer: true).backgroundSettings.enabled)
         // The same account: saved upload progress survives the mode.
         #expect(viewer.fingerprint == normal.fingerprint)
+    }
+
+    @Test func padRequiresViewOnlyEvenBeforeSetup() throws {
+        try ViewerMode.$deviceOverride.withValue(.pad) {
+            let fresh = UserDefaults(suiteName: UUID().uuidString)!
+            #expect(ViewerMode.isOn(in: fresh))
+            #expect(UserDefaultsSyncConfiguration(defaults: fresh).viewerOnly)
+            let provider = settings(viewer: false)
+            let config = try provider.snapshot()
+            #expect(config.viewerOnly && config.metricGroups.isEmpty)
+            #expect(!provider.backgroundSettings.enabled && !config.backgroundEnabled)
+            #expect(!config.workoutsEnabled && !config.syncOnLaunch)
+            ViewerMode.$override.withValue(false) {
+                ViewerMode.set(false)
+                #expect(ViewerMode.isOn && !ViewerMode.pushEnabled)
+                #expect(ViewerMode.allows(method: "GET"))
+                #expect(!ViewerMode.allows(method: "POST"))
+            }
+        }
+        #expect(!settings(viewer: false).viewerOnly)
+    }
+
+    @Test func padRefusesPushRegistrationAndCleanup() async {
+        await ViewerMode.$deviceOverride.withValue(.pad) {
+            let endpoint = URL(string: "https://example.test")!
+            let request = PushDeviceRegisterRequest(deviceID: "fixture", apnsToken: nil, apnsEnv: "sandbox",
+                                                    bundleID: "test.fixture", locale: "en")
+            await #expect {
+                try await ServerClient.shared.registerPushDevice(request, endpoint: endpoint, apiKey: "fixture")
+            } throws: {
+                if case ServerError.viewerOnly = $0 { true } else { false }
+            }
+            await #expect {
+                try await ServerClient.shared.deletePushDeviceBinding(deviceID: "fixture", bindingID: "fixture",
+                                                                     endpoint: endpoint, apiKey: "fixture")
+            } throws: {
+                if case ServerError.viewerOnly = $0 { true } else { false }
+            }
+        }
     }
 
     @Test func engineNeitherReadsHealthNorUploads() async throws {
