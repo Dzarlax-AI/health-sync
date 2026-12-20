@@ -74,7 +74,8 @@ private struct ScreenChevron: View {
 /// One to three rings, as the Today hero: the gauge, then the title with an
 /// inline "?" when the ring has an explanation, then the server's caption.
 struct ScreenRingRowView: View {
-    @Environment(\.todayPane) private var pane
+    @Environment(\.todayPane) private var todayPane
+    private var pane: TodayPane? { response.key == "today" ? todayPane : nil }
     let block: ScreenRingRowBlock
     let response: ScreenResponse
     let onAction: (ScreenAction) -> Void
@@ -97,7 +98,6 @@ struct ScreenRingRowView: View {
             }
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
-            pane?.inlineDetail
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -105,7 +105,7 @@ struct ScreenRingRowView: View {
     }
 
     private func ringCard(_ item: ScreenRingItem, pane: TodayPane) -> some View {
-        TodayRingCard(pane: pane, choiceID: TodayTarget(item.navigation) == nil ? nil : item.id, identifier: "screen-ring-\(item.id)") {
+        TodayRingCard(pane: pane, choiceID: block.choice(for: item)?.selectionID, identifier: "screen-ring-\(item.id)") {
             DomainGauge(value: item.valueText, label: Text(verbatim: item.title), fraction: item.fraction,
                         appearance: ScreenBlockPresentation.ringAppearance(id: item.id),
                         size: 76, compact: true, showsCaption: false)

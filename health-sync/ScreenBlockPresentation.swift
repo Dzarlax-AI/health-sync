@@ -4,14 +4,26 @@ import SwiftUI
 /// rendered, which icon/color a key maps to, when a date or the
 /// "preliminary" badge shows. Kept separate so it can be unit tested.
 enum ScreenBlockPresentation {
-    /// What `ScreenContentView` draws, in order: the hero ring when valid,
-    /// then every renderable body block. `.unsupported` is never listed.
-    static func renderedBlocks(_ response: ScreenResponse) -> [ScreenBlock] {
+    /// Draw the hero and the renderable body, optionally leading with
+    /// Today's updating status above an inline detail.
+    static func renderedBlocks(_ response: ScreenResponse, statusFirst: Bool = false) -> [ScreenBlock] {
         var out: [ScreenBlock] = []
         if let hero = response.hero, hero.isRenderable { out.append(hero) }
         let promoted = energyVerdict(response)?.common.id ?? steadyHeadline(response)?.common.id
         out.append(contentsOf: response.renderableBlocks.filter { $0.id != promoted })
+        // The inline Today pane can be several pages tall inside the hero.
+        if statusFirst, let index = out.firstIndex(where: { $0.id == "today.verdict" }) {
+            let status = out.remove(at: index)
+            out.insert(status, at: 0)
+        }
         return out
+    }
+
+    static func inlineDetailIndex(in blocks: [ScreenBlock]) -> Int? {
+        blocks.firstIndex {
+            if case .ringRow = $0 { return true }
+            return false
+        }
     }
 
     /// "No noticeable changes" above a list where nothing changed says the same

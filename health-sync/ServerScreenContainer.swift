@@ -81,13 +81,13 @@ final class ServerScreenContainerModel {
     }
 
     /// Runs the host's load loop (snapshot, request, refresh hint); cancelled with the view.
-    func run() async {
-        await host.run()
+    func run(poll: Bool = true) async {
+        await host.run(poll: poll)
         if host.renderable != nil { previous = nil }
     }
 
-    func refresh() async {
-        await host.refresh()
+    func refresh(quiet: Bool = false) async {
+        await host.refresh(quiet: quiet)
         if host.renderable != nil { previous = nil }
     }
 }
@@ -101,6 +101,7 @@ final class ServerScreenContainerModel {
 /// container a model to keep a reference) and skip the legacy loaders while
 /// `showsServerScreen` is true.
 struct ServerScreenContainer<Legacy: View, Empty: View>: View {
+    @ViewerSetting private var viewer
     @State private var model: ServerScreenContainerModel
     @Environment(\.previousNativeGate) private var previousGate
     @State private var explanation: ScreenExplanationTarget?
@@ -149,7 +150,10 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
                 DomainBarTitle(title: model.renderable?.0.title ?? fallbackTitle)
             }
         }
-        .task(id: model.generation) { await model.run() }
+        // NativeScreenLifecycle owns viewer polling. Today has its own lifecycle.
+        .task(id: [model.generation, viewer ? 1 : 0]) {
+            await model.run(poll: !viewer || model.key == "today")
+        }
         .onChange(of: model.isShowingServerScreen, initial: true) { _, showing in showsServerScreen = showing }
         .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
     }

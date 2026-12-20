@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DashboardLayout {
-    static let maximumWidth: CGFloat = 960
+    nonisolated static let maximumWidth: CGFloat = 960
     let available: CGFloat
     let width: CGFloat
     let twoColumns: Bool
@@ -34,7 +34,7 @@ struct DashboardLayout {
     }
 
     // Only pair neighbours. Keep a short trailing card aligned with the pair above it.
-    static func frames(width: CGFloat, spacing: CGFloat, cards: [Bool],
+    nonisolated static func frames(width: CGFloat, spacing: CGFloat, cards: [Bool],
                        height: (Int, CGFloat) -> CGFloat) -> [CGRect] {
         let column = max(0, (width - .dsSpacing) / 2)
         var result: [CGRect] = []

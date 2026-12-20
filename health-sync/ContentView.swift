@@ -54,14 +54,17 @@ struct ContentView: View {
             Tab("Sleep", systemImage: "moon.zzz", value: TabSelection.sleep) {
                 SleepView()
                     .id("sleep-\(configRevision)")
+                    .environment(\.dashboardTabSelected, selection == .sleep)
             }
             Tab("Trends", systemImage: "chart.xyaxis.line", value: TabSelection.trends) {
                 TrendsView()
                     .id("trends-\(configRevision)")
+                    .environment(\.dashboardTabSelected, selection == .trends)
             }
             Tab("Metrics", systemImage: "list.bullet", value: TabSelection.metrics) {
                 MetricsView()
                     .id("metrics-\(configRevision)")
+                    .environment(\.dashboardTabSelected, selection == .metrics)
             }
             Tab("Settings", systemImage: "gearshape", value: TabSelection.settings) {
                 SettingsView(connectionRequest: connectionRequest)

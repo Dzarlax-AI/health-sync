@@ -152,11 +152,13 @@ struct InsightPairView: View {
 private struct InsightLifecycle: ViewModifier {
     let controller: TodayInsightsController
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dashboardTabSelected) private var tabSelected
     func body(content: Content) -> some View {
+        let active = phase == .active && tabSelected
         content
             .onDisappear { controller.invalidateRequest() }
-            .task(id: phase == .active) {
-                guard phase == .active else { return }
+            .task(id: active) {
+                guard active else { return }
                 await controller.run()
             }
     }

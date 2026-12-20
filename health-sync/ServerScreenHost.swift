@@ -19,6 +19,7 @@ final class ServerScreenHost {
     let params: [String: String]
 
     private(set) var machine: ScreenLoadMachine
+    @ObservationIgnored private var requestID: UUID?
     @ObservationIgnored private let cache: ScreenCache
     @ObservationIgnored private let fetch: @MainActor ([String: String]) async throws -> ScreenPayload
     @ObservationIgnored private let accountKey: @MainActor () -> String?
@@ -97,23 +98,27 @@ final class ServerScreenHost {
                               response: stored.response, savedAt: stored.savedAt))
     }
 
-    func refresh() async {
-        await refresh(retryIfStale: true)
+    func refresh(quiet: Bool = false) async {
+        guard !Task.isCancelled, !quiet || requestID == nil else { return }
+        let id = UUID()
+        requestID = id
+        defer { if requestID == id { requestID = nil } }
+        await refresh(id: id, retryIfStale: true, quiet: quiet)
     }
 
     /// Start, refresh, then honour `refresh_after_seconds` of a fresh response
     /// (clamped to 30...900 s) until the task is cancelled. Run it from a
     /// view's `.task`, so the loop ends with the view.
-    func run() async {
+    func run(poll: Bool = true) async {
         start()
         await refresh()
-        while !Task.isCancelled, case .fresh(let response) = machine.state, let interval = response.refreshInterval {
+        while poll, !Task.isCancelled, case .fresh(let response) = machine.state, let interval = response.refreshInterval {
             do { try await sleeper(interval) } catch { return }
             await refresh()
         }
     }
 
-    private func refresh(retryIfStale: Bool) async {
+    private func refresh(id: UUID, retryIfStale: Bool, quiet: Bool) async {
         let current = accountKey()
         if current != machine.account {
             apply(.accountChanged(to: current))
@@ -121,7 +126,7 @@ final class ServerScreenHost {
         guard let account = machine.account else { return }
         let token = cache.generationToken(account: account, screen: key)
         let sequence = cache.beginRequest(account: account, screen: key)
-        let generation = machine.beginRequest()
+        let generation = machine.beginRequest(quiet: quiet)
         let result: ScreenFetchResult
         var cancelled = false
         do {
@@ -142,12 +147,18 @@ final class ServerScreenHost {
             apply(.accountChanged(to: live))
             return
         }
-        if cancelled { return }
+        guard !cancelled, id == requestID, !quiet || !Task.isCancelled else { return }
         // A purge by any host (this account lost access, this screen disabled)
         // while the request was out makes its answer older than the cache: discard it.
         guard cache.isCurrent(token) else {
-            if retryIfStale, !Task.isCancelled { await refresh(retryIfStale: false) }
+            if retryIfStale, !Task.isCancelled { await refresh(id: id, retryIfStale: false, quiet: quiet) }
             return
+        }
+        if quiet {
+            switch result {
+            case .networkError, .httpError(408), .httpError(429), .httpError(500...599): return
+            default: break
+            }
         }
         // Only a validated success (renderable or empty, of this screen and account) takes part in the ordering:
         // an older answer must not replace what a newer one already delivered for the same stored identity.

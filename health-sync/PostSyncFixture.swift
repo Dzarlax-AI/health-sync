@@ -1,14 +1,20 @@
 import Foundation
 
-/// UI-test stand-in for a sync and the server's calculation after it. The test
-/// posts a Darwin notification; the figures change only when the calculation
-/// ends. Unreachable without `--ui-test-mode`.
+/// Synthetic figures change after a simulated sync or, for viewer tests,
+/// with the clock. Both modes require `--ui-test-mode`.
 @MainActor
 enum PostSyncFixture {
     nonisolated static var enabled: Bool {
         let arguments = ProcessInfo.processInfo.arguments
         return arguments.contains("--ui-test-mode") && arguments.contains("--post-sync-fixture")
     }
+    nonisolated static var fastPolling: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--ui-test-mode") && arguments.contains("--fast-viewer-refresh")
+    }
+
+    static var tick: Int { Int(Date().timeIntervalSinceReferenceDate) % 100 }
+
     private static let notification = "com.dzarlax.health-sync.ui-test.sync"
     private static let calculation: TimeInterval = 5
     private static var syncs: [Date] = []
@@ -32,7 +38,7 @@ enum PostSyncFixture {
 
     static func screen(key: String, params: [String: String]) -> Data? {
         guard enabled, ["sleep", "energy", "section"].contains(key) else { return nil }
-        var paragraphs = ["Counted syncs: \(counted)"]
+        var paragraphs = [fastPolling ? "Reading \(tick)" : "Counted syncs: \(counted)"]
         paragraphs += (1...30).map { "Synthetic line \($0)" }
         var body: [String: Any] = [
             "key": key, "enabled": true, "lang": "en", "title": "Synthetic", "date": "2026-01-15", "catalog": 9,

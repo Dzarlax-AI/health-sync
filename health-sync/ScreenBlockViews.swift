@@ -10,6 +10,8 @@ struct ScreenContentView: View {
     let onAction: (ScreenAction) -> Void
     /// Period control placed under the hero (or first without one).
     var rangeControl: AnyView?
+    var statusFirst = false
+    @Environment(\.todayPane) private var pane
     @Environment(\.trendsLayout) private var trendsLayout
     @Environment(\.focusedWorkoutID) private var focusedWorkoutID
 
@@ -30,7 +32,8 @@ struct ScreenContentView: View {
     private var standardContent: some View {
         let combined = response.key == "today" && (response.catalog ?? 1) >= 5 &&
             response.renderableBlocks.contains(where: { $0.id == "today.verdict" }) ? insight("day_summary") : nil
-        let blocks = ScreenBlockPresentation.renderedBlocks(response).filter { combined == nil || $0.id != "today.insight" }
+        let blocks = ScreenBlockPresentation.renderedBlocks(response, statusFirst: statusFirst).filter { combined == nil || $0.id != "today.insight" }
+        let detailIndex = response.key == "today" && pane?.split == false ? ScreenBlockPresentation.inlineDetailIndex(in: blocks) : nil
         let controlIndex = min(ScreenBlockPresentation.rangeControlIndex(response), blocks.count)
         let panelIndex = response.panels.isEmpty ? nil : response.panelIndex
         return DashboardStack {
@@ -64,6 +67,7 @@ struct ScreenContentView: View {
                     ScreenBlockView(block: block, response: response, insight: insight, onAction: onAction)
                         .dashboardCard(block.id != response.hero?.id && DashboardLayout.isCard(block))
                 }
+                if index == detailIndex { pane?.inlineDetail }
             }
             if panelIndex == blocks.count { panels }
             if controlIndex >= blocks.count, let rangeControl { rangeControl }

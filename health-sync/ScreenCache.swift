@@ -83,8 +83,11 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
 
     /// Starts a request. Its generation must come back with the result; every
     /// newer request, disable, access failure or account change makes it stale.
-    mutating func beginRequest() -> Int {
+    mutating func beginRequest(quiet: Bool = false) -> Int {
+        let keepBanner = quiet && refreshFailed
         generation += 1
+        if keepBanner { failedGeneration = generation }
+        if quiet { return generation }
         if snapshot == nil, state != .legacy, state != .accessDenied, state != .signedOut { state = .loading }
         if state == .legacy || state == .accessDenied { state = snapshot.map { .cached($0.response, savedAt: $0.savedAt) } ?? .loading }
         return generation
@@ -145,6 +148,7 @@ nonisolated struct ScreenLoadMachine: Sendable, Equatable {
                 case .success, .empty:
                     // Disk reads started before this answer are older: drop them.
                     epoch += 1
+                    failedGeneration = nil
                     snapshot = (response, now)
                     state = .fresh(response)
                     return [.store(payload, account: acct, screen: screen, now: now)]

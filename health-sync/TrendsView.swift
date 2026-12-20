@@ -335,13 +335,14 @@ struct TrendsView: View {
 
     /// `quiet` leaves the shown history in place, also when the request fails.
     private func load(quiet: Bool = false) async {
-        let quiet = quiet && !isLoading && !history.isEmpty && loadError == nil
+        guard !quiet || !isLoading else { return }
         let requestGeneration = UUID()
         loadGeneration = requestGeneration
         if !quiet {
             isLoading = true
             loadError = nil
         }
+        defer { if requestGeneration == loadGeneration { isLoading = false } }
         // Readiness history is the primary data — its failure shows
         // the empty-state in the readiness card. The sections catalogue
         // is best-effort: a server too old to know `/api/sections`
@@ -352,6 +353,7 @@ struct TrendsView: View {
             async let briefingTask: BriefingResponse? = try? ServerClient.shared.healthBriefing()
             let (history, briefing) = try await (historyTask, briefingTask)
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
+            loadError = nil
             self.history = history.points
             change = history.change
             if briefing != nil || !quiet { currentBriefing = briefing }
@@ -363,12 +365,10 @@ struct TrendsView: View {
                 loadError = mapped
             }
         }
+        guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
         if let s = try? await ServerClient.shared.sections() {
             guard !Task.isCancelled, requestGeneration == loadGeneration else { return }
             sections = s.sections
-        }
-        if requestGeneration == loadGeneration {
-            isLoading = false
         }
     }
 }

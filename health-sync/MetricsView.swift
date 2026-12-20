@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension MetricSummary {
+    func refreshed(in catalog: [MetricSummary]) -> MetricSummary? {
+        catalog.first { $0.name == name }
+    }
+}
+
 struct MetricsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.tabBarPlacement) private var placement
@@ -11,6 +17,13 @@ struct MetricsView: View {
     @State private var loadError: DashboardError?
     @State private var lastLoadedAt: Date?
     @State private var loadGeneration = UUID()
+
+    // Navigation identity stays stable when a new summary changes count or units.
+    private var chosenName: Binding<String?> {
+        Binding(get: { chosen?.name }, set: { name in
+            chosen = metrics.first { $0.name == name }
+        })
+    }
 
     private var filtered: [MetricSummary] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,7 +93,9 @@ struct MetricsView: View {
             } else {
                 NavigationStack {
                     drawerCatalog(wide: false)
-                        .navigationDestination(item: $chosen) { detail($0) }
+                        .navigationDestination(item: chosenName) { name in
+                            if let chosen, chosen.name == name { detail(chosen) }
+                        }
                 }
             }
         }
@@ -158,7 +173,7 @@ struct MetricsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .refreshable { await load() }
+        .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
     }
 
     private var emptyState: some View {
@@ -230,21 +245,29 @@ struct MetricsView: View {
 
     /// `.task` and `.refreshable` can overlap; only the newest request may
     /// publish results or clear the spinner.
-    private func load() async {
+    private func load(quiet: Bool = false) async {
+        guard !Task.isCancelled, !quiet || !isLoading else { return }
         let generation = UUID()
         loadGeneration = generation
-        isLoading = true
+        if !quiet {
+            isLoading = true
+            loadError = nil
+        }
         defer { if generation == loadGeneration { isLoading = false } }
-        loadError = nil
         do {
+            let owner = ServerClient.shared.screenAccountKey()
             let context = await ServerClient.shared.metricCatalogContext()
+            guard generation == loadGeneration, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
             let loaded = try await ServerClient.shared.listMetrics()
-            guard generation == loadGeneration, !Task.isCancelled else { return }
+            guard generation == loadGeneration, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
+            loadError = nil
             metrics = loaded
+            chosen = chosen?.refreshed(in: loaded)
             MetricNameStore.shared.update(loaded, context: context)
             lastLoadedAt = Date()
         } catch {
-            guard generation == loadGeneration, let mapped = DashboardError.make(error) else { return }
+            guard generation == loadGeneration, !Task.isCancelled,
+                  !DashboardError.keepMetricOnFailure(error, quiet: quiet), let mapped = DashboardError.make(error) else { return }
             loadError = mapped
         }
     }

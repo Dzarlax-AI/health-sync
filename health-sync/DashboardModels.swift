@@ -1376,7 +1376,9 @@ extension TodayInsight {
         state = try c.decode(String.self, forKey: .state)
         title = try c.decode(String.self, forKey: .title)
         observation = try c.decode(String.self, forKey: .observation)
-        meaning = try c.decode(String.self, forKey: .meaning)
+        // An updating status has an observation but no interpretation yet.
+        meaning = state == "updating" ? try c.decodeIfPresent(String.self, forKey: .meaning) ?? ""
+                                      : try c.decode(String.self, forKey: .meaning)
         nextStep = try c.decodeIfPresent(TodayInsightAction.self, forKey: .nextStep)
         evidenceIDs = try c.decodeLenientArray(String.self, forKey: .evidenceIDs)
         fallback = try c.decode(Bool.self, forKey: .fallback)

@@ -28,6 +28,62 @@ struct PostSyncRefreshTests {
         }, now: { log.clock })
     }
 
+    @Test(arguments: [0, 14, 15, 125])
+    func viewerResumesFromTheLastRead(age: Int) async {
+        let now = ContinuousClock.now
+        var waits: [Duration] = []
+        var reads = 0
+        let viewer = ViewerRefresh(account: { "a" }, sleep: { delay in
+            waits.append(delay)
+            throw CancellationError()
+        }, now: { now })
+        await viewer.run(lastRead: now - .seconds(age)) { reads += 1 }
+        #expect(reads == (age >= 15 ? 1 : 0))
+        #expect(waits == [.seconds(age >= 15 ? 120 : 120 - age)])
+    }
+
+    @Test func viewerWaitsForSlowReadsAndStopsOnCancel() async {
+        var waits: [Duration] = []
+        var reads = 0
+        var reading = false
+        let viewer = ViewerRefresh(account: { "a" }, sleep: { delay in
+            #expect(!reading)
+            waits.append(delay)
+            if waits.count == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+            if waits.count > 3 { throw CancellationError() }
+        })
+        let task = Task {
+            await viewer.run(lastRead: nil) {
+                #expect(!reading)
+                reading = true
+                await Task.yield()
+                reads += 1
+                reading = false
+            }
+        }
+        await task.value
+        #expect(waits == Array(repeating: Duration.seconds(120), count: 3))
+        #expect(reads == 2)
+    }
+
+    @Test func viewerRestartsForAnotherAccountAndRechecksMissingConfiguration() async {
+        var owner: String? = "a"
+        var waits = 0
+        var reads: [String] = []
+        let viewer = ViewerRefresh(account: { owner }, sleep: { _ in
+            waits += 1
+            switch waits {
+            case 1: owner = "b"
+            case 2: break
+            case 3, 4: owner = nil
+            case 5: owner = "c"
+            default: throw CancellationError()
+            }
+        })
+        await viewer.run(lastRead: nil) { reads.append("\(waits):\(owner ?? "none")") }
+        #expect(reads == ["2:b", "5:c"])
+    }
+
     @Test func rereadsWhenTheCalculationEnds() async {
         let log = Log([.running(retryAfter: 15), .running(retryAfter: 15), .finished])
         #expect(await cycle(log).run(refreshNow: true) { log.refreshes += 1 })

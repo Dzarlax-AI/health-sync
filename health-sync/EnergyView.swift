@@ -8,7 +8,7 @@ final class EnergyDataController {
     private(set) var history: EnergyHistoryResponse?
     private(set) var historyFailed = false
     private(set) var briefingFailed = false
-    private var generation = UUID()
+    private var generation: UUID?
     private var lastAttemptContext: String?
     private let sleep: @MainActor () async throws -> Void
     private let loadBriefing: @MainActor () async throws -> BriefingResponse
@@ -44,9 +44,11 @@ final class EnergyDataController {
 
     /// `quiet` keeps the shown values of the same day and account until new ones
     /// arrive, also when the request fails.
-    func refresh(quiet: Bool = false) async {
+    func refresh(quiet: Bool = false, automatic: Bool = false) async {
+        guard !Task.isCancelled, !automatic || generation == nil else { return }
         let id = UUID()
         generation = id
+        defer { if generation == id { generation = nil } }
         let identity = try? context()
         if !quiet || identity == nil || identity != lastAttemptContext {
             // Do not display a prior day's reserve as the current reserve.
@@ -134,9 +136,7 @@ struct EnergyView: View {
             guard !Task.isCancelled else { return }
             await session.data.run(loadImmediately: loadImmediately, quiet: retained)
         } refresh: { quiet in
-            async let values: Void = refreshData(quiet: quiet)
-            async let opinions: Void = session.insights.refresh()
-            _ = await (values, opinions)
+            await refreshData(quiet: quiet)
         })
     }
 
@@ -252,7 +252,7 @@ struct EnergyView: View {
     private func refreshData(quiet: Bool) async {
         await ServerClient.shared.refreshServerLang()
         guard !Task.isCancelled else { return }
-        await session.data.refresh(quiet: quiet)
+        await session.data.refresh(quiet: quiet, automatic: quiet)
     }
 
     private var historySection: some View {

@@ -228,15 +228,14 @@ struct SleepContent: View {
                 .toolbar(.hidden, for: .navigationBar)
             }
         }
-        .refreshable {
+        .refreshAfterSync(manual: {
             async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, load: load)
             async let insights: Void = session.todayInsights.refresh()
             _ = await (content, insights)
-        }
-        .refreshAfterSync {
-            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, fresh: true, load: load)
-            async let insights: Void = session.todayInsights.refresh()
-            _ = await (content, insights)
+        }) {
+            async let content: Void = session.screen.refresh(builtIn: session.builtInLoads, fresh: true) { await load(quiet: true) }
+            if !ViewerMode.isOn { await session.todayInsights.refresh() }
+            await content
         }
         .task { await MetricNameStore.shared.ensureLoaded() }
         .task {
@@ -551,7 +550,10 @@ struct SleepContent: View {
 
     private var hasData: Bool { session.lastNight != nil || !session.nights.isEmpty }
 
-    private func load() async {
+    private func load() async { await load(quiet: false) }
+
+    private func load(quiet: Bool) async {
+        guard !Task.isCancelled, !quiet || !session.isLoading else { return }
         LoadTrace.event("sleep.builtIn load start")
         if InsightFixtures.enabled {
             session.nights = InsightFixtures.sleepNights(days: session.days)
@@ -560,10 +562,10 @@ struct SleepContent: View {
         }
         let generation = UUID()
         session.loadGeneration = generation
-        session.isLoading = true
+        if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
         defer { if generation == session.loadGeneration { session.isLoading = false } }
-        session.loadError = nil
+        if !quiet { session.loadError = nil }
 
         do {
             // The server resolves "the last N days" in the account time zone
@@ -593,6 +595,7 @@ struct SleepContent: View {
                 guard !Task.isCancelled, generation == session.loadGeneration else { return }
             }
             if let today { session.serverToday = today }
+            session.loadError = nil
             session.nights = series
             session.lastNight = night
             session.comparison = fetched
@@ -601,7 +604,7 @@ struct SleepContent: View {
         } catch {
             guard !Task.isCancelled, generation == session.loadGeneration,
                   let mapped = DashboardError.make(error) else { return }
-            session.loadError = mapped
+            if !quiet { session.loadError = mapped }
         }
     }
 }
@@ -615,11 +618,11 @@ extension SleepScreenController {
     /// that skips them marks the built-in data as needing a refresh.
     func refresh(builtIn: SleepBuiltInLoads, fresh: Bool = false, load: @escaping @MainActor () async -> Void) async {
         if isShowingServerScreen {
-            await refresh()
+            await host.refresh(quiet: fresh)
             if isShowingServerScreen { builtIn.skipped() } else { await builtIn.run(fresh: fresh, load) }
         } else {
             async let content: Void = builtIn.run(fresh: fresh, load)
-            await refresh()
+            await host.refresh(quiet: fresh)
             await content
         }
     }
@@ -635,8 +638,7 @@ extension SleepScreenController {
 /// The Sleep tab's built-in loads started for the server screen's outcome
 /// (appearing, pull-to-refresh, the server screen going away). They share
 /// one load at a time, so two of these paths never send the same requests
-/// twice, and the load runs in its own task, so leaving the tab does not
-/// abort it.
+/// twice. Appearance and manual loads can finish after leaving the tab.
 @MainActor
 final class SleepBuiltInLoads {
     /// Nothing loaded yet, or a refresh skipped the built-in load because the
@@ -649,16 +651,23 @@ final class SleepBuiltInLoads {
     func run(fresh: Bool = false, _ load: @escaping @MainActor () async -> Void) async {
         if let running = inFlight {
             await running.value
-            guard fresh, !Task.isCancelled else { return }
+            guard fresh || running.isCancelled, !Task.isCancelled else { return }
             if let newer = inFlight, newer != running {
                 await newer.value
                 return
             }
         }
+        guard !Task.isCancelled else { return }
         let task = Task { await load() }
         inFlight = task
         needsRefresh = false
-        await task.value
+        // Only an automatic refresh belongs to the polling task. Never
+        // cancel an existing appearance or pull-to-refresh load we joined.
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            if fresh { task.cancel() }
+        }
         if inFlight == task { inFlight = nil }
     }
 

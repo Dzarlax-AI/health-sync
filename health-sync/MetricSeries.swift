@@ -78,6 +78,14 @@ extension MetricSeries {
 }
 
 extension ScreenResponse {
+    @MainActor func retainedMetricDay(_ day: String?) -> String? {
+        guard let day else { return nil }
+        for case .metricSeries(_, let series) in blocks where series.points.contains(where: { $0.date == day }) {
+            return day
+        }
+        return nil
+    }
+
     @MainActor func matchesMetric(_ metric: String, days: Int) -> Bool {
         guard enabled, key == "metric", title?.isEmpty == false, let catalog, [6, 7].contains(catalog), params?["metric"] == metric,
               params?["days"] == String(days), range?.selected == days,
@@ -102,7 +110,7 @@ struct MetricScreenView<Legacy: View>: View {
     @State private var response: ScreenResponse?
     @State private var fallback = false
     @State private var failure: DashboardError?
-    @State private var generation = UUID()
+    @State private var generation: UUID?
     @State private var selection: String?
     @State private var explanation: ScreenExplanationTarget?
 
@@ -122,7 +130,7 @@ struct MetricScreenView<Legacy: View>: View {
                     .padding(.dsSpacing)
                     .readableDashboard()
                     .navigationTitle(Text(verbatim: title))
-                    .refreshable { await load() }
+                    .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
                 } else {
                     legacy(nil)
                 }
@@ -204,37 +212,45 @@ struct MetricScreenView<Legacy: View>: View {
                 .background(Color.dsHorizonBackground)
                 .navigationTitle(Text(verbatim: response?.title ?? title))
                 .navigationBarTitleDisplayMode(.inline)
-                .refreshable { await load() }
                 .task(id: days) { await load() }
-                .onDisappear { generation = UUID() }
+                // Only the visible branch owns polling. A pushed or fallback
+                // native detail has its own period and refresh task.
+                .refreshAfterSync(manual: { await load() }) { await load(quiet: true) }
+                .onDisappear { generation = nil }
                 .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }
             }
         }
         .modifier(ScreenRoutesDestinationModifier())
     }
 
-    private func load() async {
+    private func load(quiet: Bool = false) async {
+        guard !Task.isCancelled, !quiet || generation == nil else { return }
         let request = UUID()
         generation = request
         let period = days
         let timeout = Task { @MainActor in
             try await Task.sleep(for: ServerScreenContainerModel.nativeWaitLimit)
             guard generation == request, days == period else { return }
-            generation = UUID()
+            generation = nil
+            guard !quiet else { return }
             response = nil
             failure = DashboardError.make(URLError(.timedOut))
             fallback = true
         }
-        defer { timeout.cancel() }
+        defer {
+            timeout.cancel()
+            if generation == request { generation = nil }
+        }
         var result: ScreenResponse?
         var failed: DashboardError?
         do {
             result = try await ServerClient.shared.metricScreen(metric: metric, days: period)
         } catch {
+            if DashboardError.keepMetricOnFailure(error, quiet: quiet) { return }
             failed = MetricSeries.failure(error)
         }
         guard !Task.isCancelled, request == generation, period == days else { return }
-        selection = nil
+        selection = result?.retainedMetricDay(selection)
         response = result
         failure = failed
         fallback = result == nil

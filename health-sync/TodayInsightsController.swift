@@ -20,6 +20,9 @@ final class TodayInsightsController {
     /// errors are not shown, but a successful answer for the same context is
     /// still kept, so leaving and returning never empties the screen.
     private var invalidatedSeq = 0
+    private var temporaryFailures = 0
+    private var pendingUntil: ContinuousClock.Instant?
+    private let now: @MainActor () -> ContinuousClock.Instant
     private var appliedContext: String?
     private var lastAttemptContext: String?
     private let loader: @MainActor () async throws -> TodayInsightsResponse
@@ -30,10 +33,12 @@ final class TodayInsightsController {
     init(loader: @escaping @MainActor () async throws -> TodayInsightsResponse = { try await ServerClient.shared.todayInsights() },
          context: @escaping @MainActor () throws -> String = { try ServerClient.shared.dashboardContext() },
          prepare: @escaping @MainActor () async -> Void = { await ServerClient.shared.refreshServerLang() },
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
          sleep: @escaping @MainActor (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.loader = loader
         self.context = context
         self.prepare = prepare
+        self.now = now
         self.sleep = sleep
     }
 
@@ -43,6 +48,8 @@ final class TodayInsightsController {
         response = nil
         appliedContext = nil
         lastAttemptContext = nil
+        temporaryFailures = 0
+        pendingUntil = nil
         isStale = false
         unavailable = false
     }
@@ -54,7 +61,12 @@ final class TodayInsightsController {
         let id = requestSeq
         await prepare()
         guard id == requestSeq, id > appliedSeq, !Task.isCancelled else { return }
-        lastAttemptContext = try? context()
+        let current = try? context()
+        if current != lastAttemptContext {
+            temporaryFailures = 0
+            pendingUntil = nil
+        }
+        lastAttemptContext = current
         do {
             let requestedContext = try context()
             if appliedContext != requestedContext {
@@ -67,7 +79,14 @@ final class TodayInsightsController {
             // newer request is still running; only a newer applied answer or
             // a reset makes it late.
             guard id > appliedSeq else { return }
-            guard try context() == requestedContext else { reset(); return }
+            guard try context() == requestedContext else {
+                if id == requestSeq { reset() }
+                return
+            }
+            temporaryFailures = 0
+            let retry = max(value.generation.retryAfterSeconds ?? 0,
+                            Self.pendingSlots(value.generation).compactMap(\.retryAfterSeconds).max() ?? 0)
+            pendingUntil = Self.spendsBudget(value) && retry > 0 ? now() + .seconds(retry) : nil
             response = value
             appliedSeq = id
             appliedContext = requestedContext
@@ -75,7 +94,11 @@ final class TodayInsightsController {
             unavailable = false
         } catch {
             guard id == requestSeq, id > appliedSeq, id > invalidatedSeq, !Task.isCancelled else { return }
+            // A late success must not undo a newer denial or its retry decision.
+            appliedSeq = id
+            temporaryFailures = DashboardError.isTemporary(error) ? temporaryFailures + 1 : 0
             if (try? context()) != appliedContext || Self.invalidatesContent(error) {
+                pendingUntil = nil
                 response = nil
                 appliedContext = nil
             }
@@ -90,7 +113,16 @@ final class TodayInsightsController {
         var attempts = 0
         while !Task.isCancelled {
             let scheduledFor = appliedSeq
-            let delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
+            let delay: Int?
+            if unavailable {
+                // A saved answer does not describe the outcome of the last request.
+                let retry = (1...5).contains(temporaryFailures) ? 12 : 60
+                let left = max(.zero, (pendingUntil ?? now()) - now()).components
+                let remaining = Int(left.seconds) + (left.attoseconds > 0 ? 1 : 0)
+                delay = response == nil && attempts >= 10 ? nil : max(retry, remaining)
+            } else {
+                delay = response.flatMap { Self.pollDelay($0, attempts: attempts) }
+            }
             do { try await sleep(delay ?? 60) } catch { return }
             guard !Task.isCancelled else { return }
             if (try? context()) != lastAttemptContext {
@@ -102,21 +134,28 @@ final class TodayInsightsController {
                 attempts = 0
                 continue
             } else if delay != nil || (response == nil && attempts < 10) {
+                // Waiting for the first snapshot does not spend its generation budget.
+                pendingUntil = nil
+                let wasMissing = response == nil
                 if response.map(Self.spendsBudget) ?? true { attempts += 1 }
                 await refresh()
-                if let response, !Self.spendsBudget(response) { attempts = 0 }
+                if let response, wasMissing || !Self.spendsBudget(response) { attempts = 0 }
             }
         }
     }
 
+    private static func pendingSlots(_ generation: TodayInsightsGeneration) -> [TodayInsightSlot] {
+        generation.slots?.filter { ["cold", "generating", "failed"].contains($0.state) || !$0.freshForSnapshot } ?? []
+    }
+
     private static func spendsBudget(_ value: TodayInsightsResponse) -> Bool {
-        if value.generation.slots?.contains(where: { ["cold", "generating", "failed"].contains($0.state) || !$0.freshForSnapshot }) == true { return true }
+        if !pendingSlots(value.generation).isEmpty { return true }
         return !["ready", "disabled"].contains(value.generation.state) || !value.generation.freshForSnapshot
     }
 
     static func pollDelay(_ value: TodayInsightsResponse, attempts: Int) -> Int? {
         let generation = value.generation
-        let pending = generation.slots?.filter { ["cold", "generating", "failed"].contains($0.state) || !$0.freshForSnapshot } ?? []
+        let pending = pendingSlots(generation)
         if generation.state == "disabled", pending.isEmpty { return 60 }
         if generation.narrativeMode == "preview", generation.state == "ready",
            generation.freshForSnapshot, pending.isEmpty { return max(120, generation.retryAfterSeconds ?? 0) }

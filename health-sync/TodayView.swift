@@ -31,18 +31,11 @@ struct TodayView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chosen: String?
     @State private var sessions = TodaySessions()
-    @State private var pushed: AnyView?
+    @State private var push = TodayPush()
 
     private var choices: [TodayChoice] {
         if showingServer, let response = bundledScreen ?? screen.renderable?.0 {
-            for block in ScreenBlockPresentation.renderedBlocks(response) {
-                if case .ringRow(let row) = block {
-                    return row.items.compactMap { item in
-                        TodayTarget(item.navigation).map { TodayChoice(id: item.id, target: $0) }
-                    }
-                }
-            }
-            return []
+            return TodayChoice.choices(in: response)
         }
         return briefing == nil || !nativeGate.isNative ? [] : TodayChoice.builtIn
     }
@@ -67,7 +60,8 @@ struct TodayView: View {
                                 }
                             }
                             ScreenContentView(response: bundledScreen, insight: insightSlot,
-                                              onAction: { screenExplanation = ScreenExplanationTarget($0) })
+                                              onAction: { screenExplanation = ScreenExplanationTarget($0) },
+                                              statusFirst: pane?.split == false && verdictSnapshot?.verdict?.state == "updating")
                         } else if bundledBriefing != nil {
                             content(width: contentWidth)
                         } else if let screen = layout.serverModel(screen) {
@@ -101,13 +95,15 @@ struct TodayView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 async let inbox: Void = inboxController.refresh(clearResolved: true)
+                async let detail: Void = sessions.refreshInline(pane?.split == false ? pane?.selected?.target : nil)
                 await refreshToday()
-                await inbox
+                _ = await (inbox, detail)
             }
             .sheet(item: $screenExplanation) { ExplanationSheet(key: $0.key, date: $0.date) }
             .sheet(isPresented: $showSyncDetail) {
                 SyncStatusDetailSheet(openSettings: { selection = .settings })
             }
+            .navigationDestination(isPresented: $push.inSummary) { push.destination }
             .navigationDestination(isPresented: $showInbox) {
                 InboxView(
                     unreadCount: inboxController.unreadCount,
@@ -142,8 +138,8 @@ struct TodayView: View {
             let split = layout.splitToday && choice != nil
             let pane = TodayPane(split: split, selected: choice, choose: {
                 chosen = $0
-                pushed = nil
-            }, push: { pushed = $0 }, sessions: sessions)
+                push.destination = nil
+            }, push: { push.destination = $0 }, sessions: sessions)
             HStack(spacing: 0) {
                 summary(width: split ? layout.summaryWidth : layout.width,
                         wide: layout.twoColumns && !split, pane: layout.twoColumns ? pane : nil)
@@ -151,20 +147,20 @@ struct TodayView: View {
                 if split, let target = choice?.target {
                     NavigationStack {
                         sessions.detail(target, inline: false)
-                            .navigationDestination(isPresented: Binding(
-                                get: { pushed != nil }, set: { if !$0 { pushed = nil } }
-                            )) { pushed }
+                            .environment(\.todayPane, pane)
+                            .navigationDestination(isPresented: $push.inDetail) { push.destination }
                     }
                     .id(target)
                 }
             }
             .frame(maxWidth: split ? layout.available + 2 * .dsSpacing : .infinity)
             .frame(maxWidth: .infinity)
-            .onChange(of: split) { pushed = nil }
-            .onChange(of: choice?.id, initial: true) { _, id in
+            .onChange(of: split, initial: true) { _, split in push.split = split }
+            .onChange(of: choice?.selectionID, initial: true) { _, id in
                 if let id, layout.twoColumns { chosen = id }
             }
         }
+        .environment(\.dashboardTabSelected, selection == .today)
         .onChange(of: pushRouter.pendingDestination) { _, _ in
             consumePushDestination()
         }
@@ -203,7 +199,7 @@ struct TodayView: View {
             // A new endpoint must not inherit the previous account's cached
             // dashboard while the first response for this endpoint loads.
             chosen = nil
-            pushed = nil
+            push.destination = nil
             sessions = TodaySessions()
             core.reset()
             aiBriefing.reset()

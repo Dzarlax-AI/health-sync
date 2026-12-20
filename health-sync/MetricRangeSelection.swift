@@ -93,7 +93,7 @@ final class MetricDetailController {
     private(set) var latest: LatestValue?
     private(set) var isLoading = false
     private(set) var loadError: DashboardError?
-    private var requestID = UUID()
+    private var requestID: UUID?
     private var appliedIdentity: String?
     /// Loads one window. A non-nil day count asks the server for "the last N
     /// days" in the account time zone instead of the device-computed window.
@@ -118,15 +118,22 @@ final class MetricDetailController {
 
     /// `currentDays` marks the current period: the server resolves it and
     /// echoes the window it used, which then labels the chart.
-    func load(metric: String, window: MetricDateWindow, currentDays: Int? = nil) async {
-        guard !Task.isCancelled else { return }
+    func load(metric: String, window: MetricDateWindow, currentDays: Int? = nil, quiet: Bool = false) async {
+        guard !Task.isCancelled, !quiet || requestID == nil else { return }
         let id = UUID()
         requestID = id
-        isLoading = true
-        defer { if requestID == id { isLoading = false } }
-        loadError = nil
-        availableRange = nil
-        latest = nil
+        defer {
+            if requestID == id {
+                requestID = nil
+                isLoading = false
+            }
+        }
+        if !quiet {
+            isLoading = true
+            loadError = nil
+            availableRange = nil
+            latest = nil
+        }
         do {
             let requestedContext = try context()
             let identity = requestedContext + "|" + metric
@@ -147,11 +154,17 @@ final class MetricDetailController {
             do {
                 response = try await data(metric, window, currentDays)
             } catch {
-                if mayPublish() { loadError = DashboardError.make(error) }
+                if mayPublish(), !DashboardError.keepMetricOnFailure(error, quiet: quiet) {
+                    availableRange = nil
+                    latest = nil
+                    loadError = DashboardError.make(error)
+                }
                 return
             }
             guard mayPublish() else { return }
+            loadError = nil
             points = response.points ?? []
+            if !points.isEmpty { latest = nil }
             aggregation = response.agg
             summary = response.summary
             axis = DashboardChartScale.AxisHint(min: response.axisMin, max: response.axisMax).nonEmpty
@@ -160,10 +173,10 @@ final class MetricDetailController {
             // Bounds enrich both the stats card and empty history navigation.
             let bounds = await readRange(metric)
             guard mayPublish() else { return }
-            availableRange = bounds
+            if !quiet || bounds != nil { availableRange = bounds }
             if points.isEmpty {
                 let value = await readLatest(metric, bounds: bounds)
-                if mayPublish() { latest = value }
+                if mayPublish(), !quiet || value != nil { latest = value }
             }
         } catch {
             guard requestID == id, !Task.isCancelled else { return }

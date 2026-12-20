@@ -165,10 +165,10 @@ struct MetricDetailView: View {
         .navigationTitle(Text(verbatim: resolvedName))
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("metric-detail-\(metric)")
-        .refreshable {
+        .refreshAfterSync(manual: {
             if monitor != nil { await MetricNameStore.shared.ensureLoaded() }
             await load()
-        }
+        }) { await load(quiet: true) }
         .task(id: monitor == nil ? "" : metric) {
             if monitor != nil { await MetricNameStore.shared.ensureLoaded() }
         }
@@ -364,12 +364,12 @@ struct MetricDetailView: View {
 
     // MARK: - Load
 
-    private func load() async {
+    private func load(quiet: Bool = false) async {
         let window = selectedWindow
         // The current period is "the last N days" as the server sees them;
         // a historical page keeps its explicit dates.
         await controller.load(metric: metric, window: window,
-                              currentDays: historicalRange == nil ? days : nil)
+                              currentDays: historicalRange == nil ? days : nil, quiet: quiet)
     }
 
     private var unitMetadata: MetricUnitMetadata {

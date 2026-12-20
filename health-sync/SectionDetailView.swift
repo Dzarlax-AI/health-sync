@@ -76,9 +76,7 @@ struct SectionDetailView: View {
             await load(quiet: retained && session.section != nil)
             await names
         } refresh: { quiet in
-            async let charts: Void = load(quiet: quiet)
-            if sectionKey == "recovery" { await session.todayInsights.refresh() }
-            await charts
+            await load(quiet: quiet)
         })
     }
 
@@ -458,14 +456,13 @@ struct SectionDetailView: View {
 
     /// `quiet` leaves the shown section and charts in place, also when a request fails.
     private func load(quiet: Bool = false) async {
-        let quiet = quiet && !session.isLoading && session.section != nil && session.chartError == nil
+        guard !quiet || !session.isLoading else { return }
         let requestGeneration = UUID()
         session.chartLoadGeneration = requestGeneration
         if !quiet { session.isLoading = true }
         // Only the newest generation owns the spinner, including on early return.
         defer { if requestGeneration == session.chartLoadGeneration { session.isLoading = false } }
-        session.loadError = nil
-        session.chartError = nil
+        if !quiet { session.loadError = nil; session.chartError = nil }
         async let overview: Void = loadRecoveryOverview(generation: requestGeneration, quiet: quiet)
         do {
             let s = try await ServerClient.shared.section(sectionKey)
@@ -474,12 +471,14 @@ struct SectionDetailView: View {
                 session.pointsByChart = SectionChart.carry(session.pointsByChart, to: s.charts)
                 session.axisByChart = SectionChart.carry(session.axisByChart, to: s.charts)
             }
+            session.loadError = nil
+            session.chartError = nil
             session.section = s
             session.lastLoadedAt = Date()
             await loadCharts(for: s, days: session.days, generation: requestGeneration, quiet: quiet)
         } catch {
             // Cancelled loads are ignored; the spinner is reset below.
-            if requestGeneration == session.chartLoadGeneration, !Task.isCancelled,
+            if !quiet, requestGeneration == session.chartLoadGeneration, !Task.isCancelled,
                let mapped = DashboardError.make(error) {
                 session.loadError = mapped
             }
