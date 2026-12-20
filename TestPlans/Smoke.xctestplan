@@ -41,6 +41,7 @@
         "SyncStatusUITests/testDetailLeadsToSettingsExplanation()",
         "TrendsScreenUITests/testTrendsScreenRuInBothThemes()",
         "ViewerRefreshUITests/testMetricsKeepSearchSelectionAndPeriod()",
+        "ViewerRefreshUITests/testOnlyVisibleScreensPoll()",
         "ViewerRefreshUITests/testSleepRefreshesWithoutASync()"
       ],
       "target": {

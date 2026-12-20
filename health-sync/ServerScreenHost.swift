@@ -130,6 +130,7 @@ final class ServerScreenHost {
         let result: ScreenFetchResult
         var cancelled = false
         do {
+            if quiet { PostSyncFixture.automaticRead(key) }
             result = .response(try await fetch(params))
         } catch ServerError.configurationChanged {
             apply(.accountChanged(to: accountKey()))

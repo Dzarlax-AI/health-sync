@@ -116,6 +116,7 @@ struct EnergyView: View {
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dashboardTabSelected) private var tabSelected
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let appearance = DomainAppearance.energy
 
@@ -130,7 +131,7 @@ struct EnergyView: View {
             }
         }
         .modifier(NativeScreenLifecycle(model: session.screen, showsServerScreen: showsServerScreen,
-                                        active: scenePhase == .active, insights: session.insights,
+                                        active: scenePhase == .active && tabSelected, insights: session.insights,
                                         hasData: session.data.briefing != nil || session.data.history != nil) { loadImmediately in
             await ServerClient.shared.refreshServerLang()
             guard !Task.isCancelled else { return }

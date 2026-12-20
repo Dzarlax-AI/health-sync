@@ -244,6 +244,7 @@ struct MetricScreenView<Legacy: View>: View {
         var result: ScreenResponse?
         var failed: DashboardError?
         do {
+            if quiet { PostSyncFixture.automaticRead("metric") }
             result = try await ServerClient.shared.metricScreen(metric: metric, days: period)
         } catch {
             if DashboardError.keepMetricOnFailure(error, quiet: quiet) { return }

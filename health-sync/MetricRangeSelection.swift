@@ -152,6 +152,7 @@ final class MetricDetailController {
             }
             let response: MetricDataResponse
             do {
+                if quiet { PostSyncFixture.automaticRead("metric") }
                 response = try await data(metric, window, currentDays)
             } catch {
                 if mayPublish(), !DashboardError.keepMetricOnFailure(error, quiet: quiet) {

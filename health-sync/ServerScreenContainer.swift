@@ -102,6 +102,8 @@ final class ServerScreenContainerModel {
 /// `showsServerScreen` is true.
 struct ServerScreenContainer<Legacy: View, Empty: View>: View {
     @ViewerSetting private var viewer
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dashboardTabSelected) private var tabSelected
     @State private var model: ServerScreenContainerModel
     @Environment(\.previousNativeGate) private var previousGate
     @State private var explanation: ScreenExplanationTarget?
@@ -132,6 +134,9 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
     }
 
     var body: some View {
+        // In view only mode a host that follows the server refresh hint stops while hidden.
+        let poll = !viewer || model.key == "today"
+        let active = !viewer || !poll || (phase == .active && tabSelected)
         VStack(spacing: .dsSpacingLg) {
             if let (response, savedAt) = model.renderable {
                 serverScreen(response, savedAt: savedAt)
@@ -151,8 +156,9 @@ struct ServerScreenContainer<Legacy: View, Empty: View>: View {
             }
         }
         // NativeScreenLifecycle owns viewer polling. Today has its own lifecycle.
-        .task(id: [model.generation, viewer ? 1 : 0]) {
-            await model.run(poll: !viewer || model.key == "today")
+        .task(id: [model.generation, viewer ? 1 : 0, active ? 1 : 0]) {
+            guard active else { return }
+            await model.run(poll: poll)
         }
         .onChange(of: model.isShowingServerScreen, initial: true) { _, showing in showsServerScreen = showing }
         .sheet(item: $explanation) { ExplanationSheet(key: $0.key, date: $0.date) }

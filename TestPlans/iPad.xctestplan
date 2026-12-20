@@ -20,6 +20,7 @@
         "IPadLayoutUITests",
         "ViewerRefreshUITests/testFirstUploadShowsServerStatus()",
         "ViewerRefreshUITests/testMetricsKeepSearchSelectionAndPeriod()",
+        "ViewerRefreshUITests/testOnlyVisibleScreensPoll()",
         "ViewerRefreshUITests/testSleepRefreshesWithoutASync()"
       ],
       "target": {

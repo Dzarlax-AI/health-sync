@@ -1,4 +1,6 @@
 import Foundation
+import SwiftUI
+import UIKit
 
 /// Synthetic figures change after a simulated sync or, for viewer tests,
 /// with the clock. Both modes require `--ui-test-mode`.
@@ -14,6 +16,50 @@ enum PostSyncFixture {
     }
 
     static var tick: Int { Int(Date().timeIntervalSinceReferenceDate) % 100 }
+
+    @Observable fileprivate final class Reads {
+        var counts = ["sleep": 0, "trends": 0, "energy": 0, "section": 0, "metrics": 0, "metric": 0,
+                      "background": 0, "early": 0]
+        var last: [String: ContinuousClock.Instant] = [:]
+    }
+    private static let reads = Reads()
+
+    // Record request starts after the busy/cancellation checks, including failed reads.
+    static func automaticRead(_ key: String) {
+        guard fastPolling else { return }
+        reads.counts[key, default: 0] += 1
+        if UIApplication.shared.applicationState == .background { reads.counts["background", default: 0] += 1 }
+        // During the split-view check each column has its own uninterrupted timer.
+        if key == "metrics" || key == "metric" {
+            let now = ContinuousClock.now
+            if let previous = reads.last.updateValue(now, forKey: key), now - previous < ViewerRefresh().interval {
+                reads.counts["early", default: 0] += 1
+            }
+        }
+    }
+
+    struct ReadProbe: View {
+        @Environment(\.scenePhase) private var phase
+
+        var body: some View {
+            let data = (try? JSONEncoder().encode(reads.counts)) ?? Data()
+            Text(verbatim: String(decoding: data, as: UTF8.self))
+                .font(.system(size: 1))
+                .accessibilityIdentifier("viewer-reads")
+                .allowsHitTesting(false)
+                .task(id: phase) {
+                    guard phase == .background else { return }
+                    // Keep the process runnable. An independent timer proves the screen
+                    // tasks had a chance to poll, even though XCUI cannot read the UI.
+                    let id = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+                    defer { UIApplication.shared.endBackgroundTask(id) }
+                    await ViewerRefresh(account: { "fixture" }).run(lastRead: nil) {
+                        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                            CFNotificationName("com.dzarlax.health-sync.ui-test.background-tick" as CFString), nil, nil, true)
+                    }
+                }
+        }
+    }
 
     private static let notification = "com.dzarlax.health-sync.ui-test.sync"
     private static let calculation: TimeInterval = 5

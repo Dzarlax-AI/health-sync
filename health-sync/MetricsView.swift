@@ -258,6 +258,7 @@ struct MetricsView: View {
             let owner = ServerClient.shared.screenAccountKey()
             let context = await ServerClient.shared.metricCatalogContext()
             guard generation == loadGeneration, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
+            if quiet { PostSyncFixture.automaticRead("metrics") }
             let loaded = try await ServerClient.shared.listMetrics()
             guard generation == loadGeneration, !Task.isCancelled, owner == ServerClient.shared.screenAccountKey() else { return }
             loadError = nil
