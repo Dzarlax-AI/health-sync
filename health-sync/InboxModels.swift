@@ -512,7 +512,7 @@ enum InboxKindHelper {
         case "nudge": return String(localized: "Notice")
         case "prompt_checkin": return String(localized: "Check-in")
         case "prompt_wake_feedback": return String(localized: "Wake time")
-        case "prompt_context": return String(localized: "Sleep context")
+        case "prompt_context": return String(localized: "Quick question")
         default: return String(localized: "Inbox")
         }
     }

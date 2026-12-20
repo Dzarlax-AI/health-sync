@@ -221,6 +221,54 @@ struct PushNotificationTests {
         #expect(manager.loadPendingDeregistrations().isEmpty)
     }
 
+    /// Browser sign-in replaces the shared key: the old registration is removed
+    /// with the old key, the new one uses the id the server issued.
+    @Test
+    func deviceKeyRegistersWithItsOwnIDAfterRemovingTheOldRegistration() async {
+        let endpoint = URL(string: "https://server-a.example.com")!
+        let issuedID = "11111111-2222-4333-8444-555555555555"
+        var config = makeConfig(endpoint: endpoint, apiKey: "shared")
+        var events: [String] = []
+        var cancelError: Error?
+        let manager = PushRegistrationManager(
+            keychain: InMemoryKeychainAccess(),
+            registerCall: { req, _, key in
+                events.append("register \(key) \(req.deviceID == issuedID ? "issued" : "local")")
+                return PushDeviceRegisterResponse(deviceID: req.deviceID, bindingID: "binding-\(key)", enabled: true,
+                                                  registrationVersion: 1, apnsEnv: req.apnsEnv)
+            },
+            deleteCall: { _, _, _, _ in Issue.record("Unexpected binding-wide cleanup") },
+            cancelAttemptCall: { deviceID, _, _, key in
+                events.append("remove \(key) \(deviceID == issuedID ? "issued" : "local")")
+                if let cancelError { throw cancelError }
+            },
+            configSnapshot: { config }, isPushEnabled: { true }, resolveAPNsEnv: { "sandbox" },
+            bundleIDProvider: { "com.dzarlax.health-sync" }, localeProvider: { "en" },
+            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        )
+        await manager.syncRegistration(tokenHex: String(repeating: "a", count: 64))
+
+        let scope = config.accountScope
+        config = makeConfig(endpoint: endpoint, apiKey: "hdk_one")
+        config.continuedScope = scope
+        config.deviceID = issuedID
+        await manager.handleConfigurationChanged(pushEnabled: true)
+        #expect(events == ["register shared local", "remove shared local", "register hdk_one issued"])
+        #expect(manager.activeBindingIDForCurrentProfile() == "binding-hdk_one")
+
+        // A revoked device key cannot remove anything and the server already
+        // stopped its pushes, so the cleanup is not retried forever.
+        cancelError = ServerError.http(401, nil)
+        config = makeConfig(endpoint: endpoint, apiKey: "shared")
+        await manager.handleConfigurationChanged(pushEnabled: true)
+        #expect(events.contains("remove hdk_one issued"))
+        #expect(manager.loadPendingDeregistrations().isEmpty)
+        // A shared key may be refused for a while: that cleanup stays queued.
+        config = makeConfig(endpoint: URL(string: "https://server-b.example.com")!, apiKey: "other")
+        await manager.handleConfigurationChanged(pushEnabled: true)
+        #expect(manager.loadPendingDeregistrations().map(\.apiKey) == ["shared"])
+    }
+
     @Test
     func delayedPostDuringProfileSwitchCancelsOldBindingWithoutOverwritingNewProfile() async {
         let keychain = InMemoryKeychainAccess()

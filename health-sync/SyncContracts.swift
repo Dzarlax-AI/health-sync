@@ -119,6 +119,8 @@ enum ConnectionTestResult: Sendable, Equatable {
 struct SyncConfiguration: Sendable, Equatable {
     let endpoint: URL
     let apiKey: String
+    /// Which server and key requests use. Changes with every new key and
+    /// guards requests in flight. Saved state belongs to `accountScope`.
     let fingerprint: String
     let metricGroups: Set<MetricGroup>
     let workoutsEnabled: Bool
@@ -128,6 +130,14 @@ struct SyncConfiguration: Sendable, Equatable {
     let workoutHRTimeline: Bool
     /// View only: nothing is read from HealthKit and nothing is uploaded.
     var viewerOnly = false
+    /// Set only when the key continues the state of an earlier key.
+    var continuedScope: String? = nil
+    /// The server's id of this device, when the key is a device key.
+    var deviceID: String? = nil
+
+    /// Whose saved state this is: cursors, the unsent queue, the sleep journal
+    /// and the history upload. Survives a new key of the same profile.
+    var accountScope: String { continuedScope ?? fingerprint }
 }
 
 @MainActor

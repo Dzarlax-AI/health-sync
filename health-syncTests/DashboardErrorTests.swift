@@ -10,7 +10,7 @@ struct DashboardErrorTests {
         for code in [401, 403] {
             let mapped = try #require(DashboardError.make(ServerError.http(code, "<html><body>Forbidden</body></html>")))
             #expect(mapped.kind == .unauthorized)
-            #expect(mapped.message == String(localized: "Access denied. Check the API key and server address in Settings."))
+            #expect(mapped.message == String(localized: "The server no longer accepts this sign-in. Sign in again in Settings."))
             #expect(mapped.detail == "HTTP \(code)")
         }
         #expect(kind(ServerError.redirected(to: "https://login.example")) == .unauthorized)

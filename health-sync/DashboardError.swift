@@ -62,7 +62,7 @@ nonisolated struct DashboardError: Equatable, Sendable {
     }
 
     private static var authMessage: String {
-        String(localized: "Access denied. Check the API key and server address in Settings.")
+        String(localized: "The server no longer accepts this sign-in. Sign in again in Settings.")
     }
 
     private static func fromServer(_ error: ServerError) -> DashboardError {

@@ -29,6 +29,7 @@ struct SettingsView: View {
     @State private var showServerDetails = false
     @State private var connectionProbeID = UUID()
     @State private var appliedServerEndpoint: String?
+    @State private var pendingSignIn: DeviceSignIn.Outcome?
     @State private var diagnosticsTaps = DiagnosticsTapCounter()
     @State private var showDiagnostics = false
     @State private var diagnosticsOpenCount = 0
@@ -77,7 +78,8 @@ struct SettingsView: View {
                         connectionState: $connectionState,
                         account: $account,
                         onTestConnection: testConnection,
-                        onCommit: commitServerConfiguration
+                        onCommit: commitServerConfiguration,
+                        onSignedIn: adoptSignIn
                     )
                 case .reports:
                     ReportSettingsView(isServerConfigured: isServerConfigured) {
@@ -111,6 +113,10 @@ struct SettingsView: View {
                 do {
                     try KeychainStore.shared.write(new)
                     invalidateConnection()
+                    if let outcome = pendingSignIn, outcome.apiKey == new {
+                        pendingSignIn = nil
+                        finishSignIn(outcome)
+                    }
                 } catch {
                     connectionState = .failed(String(localized: "Unable to save API key"))
                 }
@@ -169,7 +175,7 @@ struct SettingsView: View {
                     Text("Connect your server")
                         .font(.dsSubhead)
                         .foregroundStyle(Color.dsHorizonText)
-                    Text("A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.")
+                    Text("This app works with your own Health Dashboard server. It does not create an account or provide a hosted server.")
                         .font(.dsCaption)
                         .foregroundStyle(Color.dsHorizonTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -563,6 +569,20 @@ struct SettingsView: View {
             await Task.yield()
             openAccount()
         }
+    }
+
+    /// The new key is already saved and checked. Every screen and the sync
+    /// engine switch to it here, then the key it replaced is revoked.
+    private func adoptSignIn(_ outcome: DeviceSignIn.Outcome) {
+        pendingSignIn = outcome
+        appliedServerEndpoint = normalizedServerURL?.absoluteString
+        apiKey = outcome.apiKey // Continues in `onChange(of: apiKey)`.
+    }
+
+    private func finishSignIn(_ outcome: DeviceSignIn.Outcome) {
+        testConnection()
+        guard let old = outcome.replaced else { return }
+        Task { try? await ServerClient.shared.revokeCurrentDevice(endpoint: old.endpoint, apiKey: old.key) }
     }
 
     private func testConnection() {

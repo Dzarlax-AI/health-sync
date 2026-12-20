@@ -912,7 +912,8 @@ final class PushRegistrationManager {
             let request: PushDeviceRegisterRequest
             var relayAttemptMeta: (attempt: PendingRelayGrantAttempt, grantID: String, relayURL: URL)? = nil
             do {
-                let deviceID = try ensureDeviceID()
+                // The server accepts a device key only with the id it issued.
+                let deviceID = try capturedConfig.deviceID ?? ensureDeviceID()
                 let requestHash: String
                 if case .relay(let relayURL) = resolvedTransport {
                     guard relayCoordinator.isAppAttestSupported else {
@@ -1283,6 +1284,8 @@ final class PushRegistrationManager {
                         try await self.deleteCall(item.deviceID, item.bindingID, item.endpoint, item.apiKey)
                     }
                     self.removePendingDeregistrations { $0.matchesTarget(item) }
+                } catch where Self.isRevoked(item.apiKey, error) {
+                    self.removePendingDeregistrations { $0.matchesTarget(item) }
                 } catch {
                     // Proxy failures and denied requests do not confirm cleanup.
                 }
@@ -1369,6 +1372,8 @@ final class PushRegistrationManager {
             do {
                 try await cancelAttemptCall(attempt.deviceID, attempt.id, attempt.endpoint, attempt.apiKey)
                 try forgetRegistrationAttempt(attempt)
+            } catch where Self.isRevoked(attempt.apiKey, error) {
+                try? forgetRegistrationAttempt(attempt)
             } catch {
                 // Keep the saved intent until the server confirms cleanup.
             }
@@ -1518,6 +1523,13 @@ final class PushRegistrationManager {
     private func savePendingDeregistrations(_ items: [PendingPushDeregistration]) throws {
         let data = items.isEmpty ? nil : try JSONEncoder().encode(items)
         try store.writeData(data, account: PushNotificationConstants.pendingDeregistrationsAccount)
+    }
+
+    /// Revoking a device key removes its push registrations on the server, and
+    /// the key never works again: there is nothing left to retry.
+    private static func isRevoked(_ apiKey: String, _ error: Error) -> Bool {
+        guard DeviceKey.matches(apiKey), case ServerError.http(401, _) = error else { return false }
+        return true
     }
 
     private static func sha256Hex(_ value: String) -> String {

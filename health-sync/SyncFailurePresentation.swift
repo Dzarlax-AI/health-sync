@@ -93,7 +93,7 @@ enum SyncFailureReason: Equatable {
         case .partialWorkoutUpload:
             return String(localized: "The server accepted only part of the workout upload.", bundle: bundle, locale: locale)
         case .authenticationRejected:
-            return String(localized: "The server rejected the sign-in. Check the server URL and API key.", bundle: bundle, locale: locale)
+            return String(localized: "The server no longer accepts this sign-in. Sign in again in Settings. Data that has not been sent is kept.", bundle: bundle, locale: locale)
         case .httpStatus(let code):
             if code == 429 { return String(localized: "The server is busy. The app will try again later.", bundle: bundle, locale: locale) }
             if code == 408 || code >= 500 {

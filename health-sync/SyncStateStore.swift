@@ -27,7 +27,11 @@ enum InitialSleepHistoryState: String, Codable, Equatable {
 struct SyncPersistedState: Codable, Equatable {
     static let schemaVersion = 1
     var version: Int = SyncPersistedState.schemaVersion
+    /// The owner: `SyncConfiguration.accountScope`. Keeps its old name on disk.
     var fingerprint: String
+    /// The key (`SyncConfiguration.fingerprint`) this state was last used with.
+    /// Optional so older state decodes.
+    var credential: String? = nil
     var metrics: ChannelSyncState
     var workouts: ChannelSyncState
     var requestedGeneration: Int

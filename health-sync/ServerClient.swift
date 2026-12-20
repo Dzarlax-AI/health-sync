@@ -284,7 +284,7 @@ final class ServerClient {
         let fingerprint = requestConfiguration.fingerprint
         if !force, let cachedLang, cachedLangFingerprint == fingerprint { return cachedLang }
         do {
-            let settings = try await get(UserSettings.self, path: "/api/settings")
+            let settings = try await userSettings()
             guard let currentConfiguration = try? config(),
                   currentConfiguration.fingerprint == fingerprint else {
                 return "en"
@@ -506,7 +506,70 @@ final class ServerClient {
     }
 
     func userSettings() async throws -> UserSettings {
-        try await get(UserSettings.self, path: "/api/settings")
+        let requested = try? config()
+        let settings = try await get(UserSettings.self, path: "/api/settings")
+        // `get` fails when the configuration changed meanwhile. The name lets a
+        // later sign-in recognize this profile even if its key stops working.
+        if let requested, (try? config()) == requested {
+            try? AccountRecordStore.shared.noteProfile(settings.username, endpoint: requested.base,
+                                                       fingerprint: requested.fingerprint)
+        }
+        return settings
+    }
+
+    // MARK: Device sign-in
+    //
+    // These calls manage this device's own key, so they take the server and key
+    // explicitly and view only mode does not block them. Errors never carry a
+    // response body: it can hold the new key.
+
+    /// Sign-in methods of a server. A server without the route knows only keys.
+    func authMethods(endpoint: URL) async throws -> [String] {
+        struct Methods: Decodable { let methods: [String] }
+        let (data, status) = try await accountRequest("GET", path: "/api/auth/methods", endpoint: endpoint)
+        if status == 404 { return ["manual"] }
+        guard status == 200 else { throw ServerError.http(status, nil) }
+        return (try? decoder.decode(Methods.self, from: data))?.methods ?? ["manual"]
+    }
+
+    func exchangeDeviceCode(endpoint: URL, code: String, verifier: String) async throws -> DeviceToken {
+        let body = try JSONEncoder().encode(["code": code, "verifier": verifier])
+        let (data, status) = try await accountRequest("POST", path: "/api/auth/token", endpoint: endpoint, body: body)
+        guard status == 200 else { throw ServerError.http(status, nil) }
+        guard let token = try? decoder.decode(DeviceToken.self, from: data) else {
+            throw ServerError.decode("token response", sample: "")
+        }
+        return token
+    }
+
+    func userSettings(endpoint: URL, apiKey: String) async throws -> UserSettings {
+        let (data, status) = try await accountRequest("GET", path: "/api/settings", endpoint: endpoint, apiKey: apiKey)
+        guard status == 200 else { throw ServerError.http(status, nil) }
+        return try decoder.decode(UserSettings.self, from: data)
+    }
+
+    /// Revokes the calling device key. A key the server no longer knows is
+    /// already revoked.
+    func revokeCurrentDevice(endpoint: URL, apiKey: String) async throws {
+        let (_, status) = try await accountRequest("DELETE", path: "/api/devices/current", endpoint: endpoint, apiKey: apiKey)
+        guard status == 204 || status == 401 else { throw ServerError.http(status, nil) }
+    }
+
+    private func accountRequest(_ method: String, path: String, endpoint: URL, apiKey: String? = nil,
+                                body: Data? = nil) async throws -> (Data, Int) {
+        guard !SyncRuntime.isTestMode else { throw ServerError.missingConfig }
+        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { throw ServerError.invalidURL }
+        components.path += path
+        guard let url = components.url else { throw ServerError.invalidURL }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if let apiKey { request.setValue(apiKey, forHTTPHeaderField: "X-API-Key") }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ServerError.http(0, nil) }
+        return (data, http.statusCode)
     }
 
     /// Editable profile settings: report language, time zone, sleep source.
