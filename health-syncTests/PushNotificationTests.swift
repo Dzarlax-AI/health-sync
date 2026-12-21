@@ -293,7 +293,8 @@ struct PushNotificationTests {
             },
             configSnapshot: { config }, isPushEnabled: { true }, resolveAPNsEnv: { "production" },
             bundleIDProvider: { "com.dzarlax.health-sync" }, localeProvider: { "en" },
-            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+            now: { Date(timeIntervalSince1970: 1_700_000_000) },
+            issuedDeviceID: { _, _ in config.deviceID }
         )
         let token = String(repeating: "a", count: 64)
         await manager.syncRegistration(tokenHex: token) // No issued id yet.
@@ -305,6 +306,35 @@ struct PushNotificationTests {
         #expect(registered == ["local", "issued"])
         #expect(manager.activeBindingIDForCurrentProfile() == "binding")
         #expect(cancels >= 1)
+    }
+
+    /// A 403 that does not prove the id is foreign may come from a proxy: the
+    /// cleanup stays queued.
+    @Test
+    func refusedCleanupOfTheIssuedIDIsKept() async {
+        let endpoint = URL(string: "https://server-a.example.com")!
+        let issuedID = "11111111-2222-4333-8444-555555555555"
+        var config = makeConfig(endpoint: endpoint, apiKey: "hdk_one")
+        config.deviceID = issuedID
+        var refuse = false
+        let manager = PushRegistrationManager(
+            keychain: InMemoryKeychainAccess(),
+            registerCall: { req, _, _ in
+                PushDeviceRegisterResponse(deviceID: req.deviceID, bindingID: "binding", enabled: true,
+                                           registrationVersion: 1, apnsEnv: req.apnsEnv)
+            },
+            deleteCall: { _, _, _, _ in Issue.record("Unexpected binding-wide cleanup") },
+            cancelAttemptCall: { _, _, _, _ in if refuse { throw ServerError.http(403, "forbidden") } },
+            configSnapshot: { config }, isPushEnabled: { true }, resolveAPNsEnv: { "production" },
+            bundleIDProvider: { "com.dzarlax.health-sync" }, localeProvider: { "en" },
+            now: { Date(timeIntervalSince1970: 1_700_000_000) },
+            issuedDeviceID: { _, key in key == "hdk_one" ? issuedID : nil }
+        )
+        await manager.syncRegistration(tokenHex: String(repeating: "a", count: 64))
+        refuse = true
+        config = makeConfig(endpoint: URL(string: "https://server-b.example.com")!, apiKey: "other")
+        await manager.handleConfigurationChanged(pushEnabled: true)
+        #expect(manager.loadPendingDeregistrations().map(\.apiKey) == ["hdk_one"])
     }
 
     @Test

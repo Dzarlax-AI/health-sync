@@ -553,16 +553,12 @@ struct SettingsView: View {
     private func saveConnection(url: String, key: String) -> Bool {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard url != serverURL || key != apiKey else { return true }
-        let old = (endpoint: UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL),
-                   key: apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
         do { try SavedConnection().replace(url: url, key: key) } catch { return false }
         apiKey = key
         invalidateConnection()
-        // A device key replaced by hand is retired where it was issued, as on
-        // sign out. Sign out revokes it itself before saving.
-        if !key.isEmpty, DeviceKey.matches(old.key), let endpoint = old.endpoint {
-            Task { try? await ServerClient.shared.revokeCurrentDevice(endpoint: endpoint, apiKey: old.key) }
-        }
+        // A device key replaced by hand is not revoked: the new key is not
+        // checked yet and a typo must not lock this device out. Sign out
+        // revokes it; it can also be removed under Devices on the website.
         return true
     }
 

@@ -404,7 +404,9 @@ struct AccountServerView: View {
                                 Label("Test connection", systemImage: "network")
                             }
                             .buttonStyle(DSSecondaryButtonStyle())
-                            .disabled(isSigningIn || isSigningOut)
+                            // An empty key would sign out without revoking it.
+                            .disabled(isSigningIn || isSigningOut
+                                      || draftKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .accessibilityIdentifier("settings-test-connection")
 
                             Spacer()

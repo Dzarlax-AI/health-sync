@@ -993,7 +993,12 @@ final class SyncEngine {
         catch { setStateFailure(); return false }
     }
 
-    private func isCurrent(_ config: SyncConfiguration) -> Bool { (try? configuration.snapshot()) == config }
+    /// The device id only matters to push: learning it must not cancel a sync.
+    private func isCurrent(_ config: SyncConfiguration) -> Bool {
+        guard var current = try? configuration.snapshot() else { return false }
+        current.deviceID = config.deviceID
+        return current == config
+    }
     /// acceptedAt is a receipt (wall-clock) time. After a delayed replay of an
     /// old interval it is newer than the data actually scanned, so only
     /// scannedThrough may advance the data cursor.
