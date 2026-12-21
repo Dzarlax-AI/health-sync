@@ -911,6 +911,7 @@ final class SyncEngine {
                 where [.configuration, .authorization].contains(loaded[keyPath: channel].failure?.code) {
                     loaded[keyPath: channel].failure = nil
                     loaded[keyPath: channel].lastAttemptStatus = nil
+                    lastError = nil // History keeps the failed attempt.
                 }
             }
             loaded.credential = config.fingerprint

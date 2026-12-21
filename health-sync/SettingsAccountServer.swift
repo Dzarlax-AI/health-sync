@@ -287,7 +287,8 @@ struct AccountServerView: View {
         guard !isSigningOut else { return }
         isSigningOut = true
         defer { isSigningOut = false }
-        let key = apiKey
+        // Keys saved by older versions may keep surrounding spaces.
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         var revoked = true
         if DeviceKey.matches(key), let endpoint = UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL) {
             do { try await ServerClient.shared.revokeCurrentDevice(endpoint: endpoint, apiKey: key) }

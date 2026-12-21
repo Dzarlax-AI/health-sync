@@ -140,12 +140,13 @@ struct DeviceSignIn {
                                                   deviceName: deviceName, language: language) else {
             throw DeviceSignInError.invalidURL
         }
+        // Read before any wait: a pair saved meanwhile must stop this sign-in.
+        let oldKey = try savedKey()
+        let oldEndpoint = connection.endpoint
         let available: [String]
         do { available = try await methods(endpoint) } catch { throw DeviceSignInError.unreachable }
         guard available.contains("browser") else { throw DeviceSignInError.unsupported }
 
-        let oldKey = try savedKey()
-        let oldEndpoint = connection.endpoint
         // The key of another server is never sent to this one.
         if let oldKey, oldEndpoint == endpoint {
             try await learnProfile(of: oldKey, endpoint: endpoint)

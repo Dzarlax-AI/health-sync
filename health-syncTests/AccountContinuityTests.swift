@@ -154,10 +154,13 @@ struct AccountContinuityTests {
             workoutHRTimeline: false, continuedScope: old.accountScope)
         transport.metricError = nil
         health.fetches = []
+        #expect(engine.lastError != nil)
         engine.refreshConfiguration()
+        #expect(engine.lastError == nil) // Before any sync with the new key.
         _ = await engine.syncNow(reason: .foregroundTimer)
         #expect(transport.metricUploadCount == 2)
         #expect(try #require(health.fetches.first).since <= pending)
         #expect(state.value.metrics.pendingSince == nil && state.value.metrics.failure == nil)
+        #expect(engine.lastError == nil)
     }
 }
