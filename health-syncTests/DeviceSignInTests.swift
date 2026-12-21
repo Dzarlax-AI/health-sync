@@ -257,6 +257,21 @@ struct DeviceSignInTests {
         #expect(!text.contains("hdk_") && !text.contains("shared-a"))
     }
 
+    @Test func serverRepairsALostDeviceID() async throws {
+        let phone = Phone(deviceID: deviceID)
+        _ = try await phone.run()
+        let fingerprint = try phone.snapshot().fingerprint
+        var lost = try #require(try phone.records.record(for: fingerprint))
+        lost.deviceID = nil
+        try phone.records.save(lost)
+        #expect(try phone.snapshot().deviceID == nil)
+        try phone.records.noteDevice("not-a-uuid", endpoint: server, fingerprint: fingerprint)
+        #expect(try phone.snapshot().deviceID == nil)
+        try phone.records.noteDevice(deviceID, endpoint: server, fingerprint: fingerprint)
+        let repaired = try phone.snapshot()
+        #expect(repaired.deviceID == deviceID && repaired.accountScope != repaired.fingerprint)
+    }
+
     @Test func learningTheProfileDoesNotChangeTheConfiguration() throws {
         // A sync in progress compares whole configurations.
         let phone = Phone(deviceID: deviceID)

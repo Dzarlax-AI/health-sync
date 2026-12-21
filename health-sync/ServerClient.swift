@@ -513,6 +513,10 @@ final class ServerClient {
         if let requested, (try? config()) == requested {
             try? AccountRecordStore.shared.noteProfile(settings.username, tenant: settings.tenant,
                                                        endpoint: requested.base, fingerprint: requested.fingerprint)
+            if DeviceKey.matches(requested.key) {
+                try? AccountRecordStore.shared.noteDevice(settings.deviceID, endpoint: requested.base,
+                                                          fingerprint: requested.fingerprint)
+            }
         }
         return settings
     }

@@ -72,6 +72,17 @@ final class AccountRecordStore {
         try save(record)
     }
 
+    /// Takes the device id from the server, which knows it for certain. Repairs
+    /// a record that lost it, so push can register without a new sign-in.
+    func noteDevice(_ id: String?, endpoint: URL, fingerprint: String) throws {
+        guard let id, UUID(uuidString: id) != nil else { return }
+        var record = try record(for: fingerprint)
+            ?? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint, endpoint: endpoint.absoluteString)
+        guard record.deviceID != id else { return }
+        record.deviceID = id
+        try save(record)
+    }
+
     /// The state a new key of this profile continues: that of the key it
     /// replaces, else that of the profile's most recent key on this device.
     func scope(endpoint: URL, username: String, tenant: String?, replacing fingerprint: String?) throws -> String? {
