@@ -42,6 +42,10 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
         let minutes = max(1, storedMinutes ?? 15)
         let fingerprint = Self.fingerprint(endpoint: endpoint, apiKey: key)
         let record = try records.record(for: fingerprint)
+        // A device key always has a record from sign-in. Without it the app
+        // cannot tell whose state is on this device: wait rather than start
+        // anew, which happened once when the record could not be found.
+        if record == nil, DeviceKey.matches(key) { throw APIKeyError.failure(errSecItemNotFound) }
         return SyncConfiguration(
             endpoint: endpoint,
             apiKey: key,

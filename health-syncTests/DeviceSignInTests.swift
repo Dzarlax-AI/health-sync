@@ -272,6 +272,24 @@ struct DeviceSignInTests {
         #expect(repaired.deviceID == deviceID && repaired.accountScope != repaired.fingerprint)
     }
 
+    @Test func deviceKeyWithoutItsRecordWaitsInsteadOfStartingAnew() async throws {
+        let phone = Phone(deviceID: deviceID)
+        _ = try await phone.run()
+        let before = try phone.snapshot()
+        let saved = phone.keychain.items["records"]
+        phone.keychain.items["records"] = nil
+        let fresh = AccountRecordStore(store: APIKeyStore(access: phone.keychain, account: "records"))
+        phone.records = fresh
+        #expect(throws: APIKeyError.self) { _ = try phone.snapshot() }
+        // Neither answer from the server may create a record for it.
+        try fresh.noteProfile("anna", tenant: "health_anna", endpoint: server, fingerprint: before.fingerprint, create: false)
+        try fresh.noteDevice(deviceID, endpoint: server, fingerprint: before.fingerprint)
+        #expect(phone.keychain.items["records"] == nil)
+        // The empty answer was not remembered: the records come back.
+        phone.keychain.items["records"] = saved
+        #expect(try phone.snapshot() == before)
+    }
+
     @Test func learningTheProfileDoesNotChangeTheConfiguration() throws {
         // A sync in progress compares whole configurations.
         let phone = Phone(deviceID: deviceID)

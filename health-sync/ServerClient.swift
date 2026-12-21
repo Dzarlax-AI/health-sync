@@ -512,7 +512,8 @@ final class ServerClient {
         // later sign-in recognize this profile even if its key stops working.
         if let requested, (try? config()) == requested {
             try? AccountRecordStore.shared.noteProfile(settings.username, tenant: settings.tenant,
-                                                       endpoint: requested.base, fingerprint: requested.fingerprint)
+                                                       endpoint: requested.base, fingerprint: requested.fingerprint,
+                                                       create: !DeviceKey.matches(requested.key))
             if DeviceKey.matches(requested.key) {
                 try? AccountRecordStore.shared.noteDevice(settings.deviceID, endpoint: requested.base,
                                                           fingerprint: requested.fingerprint)

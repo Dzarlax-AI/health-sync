@@ -38,7 +38,9 @@ final class AccountRecordStore {
     /// make a known profile look like a new account and reset its state.
     func all() throws -> [AccountRecord] {
         if let cached { return cached }
-        guard let text = try store.read() else { cached = []; return [] }
+        // An empty answer is not remembered: if it was wrong, the next read
+        // must see the records instead of treating every key as new.
+        guard let text = try store.read() else { return [] }
         let records = try JSONDecoder().decode([AccountRecord].self, from: Data(text.utf8))
         cached = records
         return records
@@ -50,6 +52,7 @@ final class AccountRecordStore {
 
     /// Adds or replaces the record of a key and makes it the most recent one.
     func save(_ record: AccountRecord) throws {
+        cached = nil // Never rewrite the list from a stale read.
         var records = try all()
         guard records.last != record else { return }
         records.removeAll { $0.fingerprint == record.fingerprint }
@@ -61,10 +64,14 @@ final class AccountRecordStore {
 
     /// Remembers which profile the server named for a key, so a later sign-in
     /// can tell the same person from another one even if this key is revoked.
-    func noteProfile(_ username: String?, tenant: String?, endpoint: URL, fingerprint: String) throws {
+    /// A device key gets its record at sign-in; `create` is false for one, so a
+    /// missing record is never replaced by one that starts its state anew.
+    func noteProfile(_ username: String?, tenant: String?, endpoint: URL, fingerprint: String,
+                     create: Bool = true) throws {
         guard let username, !username.isEmpty else { return }
-        var record = try record(for: fingerprint)
-            ?? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint, endpoint: endpoint.absoluteString)
+        guard var record = try record(for: fingerprint)
+            ?? (create ? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint,
+                                       endpoint: endpoint.absoluteString) : nil) else { return }
         // A key belongs to one profile: a different answer later is not trusted.
         if let known = record.username, known != username || record.tenant != tenant { return }
         record.username = username
@@ -74,10 +81,9 @@ final class AccountRecordStore {
 
     /// Takes the device id from the server, which knows it for certain. Repairs
     /// a record that lost it, so push can register without a new sign-in.
+    /// Never creates a record: that would start the key's state anew.
     func noteDevice(_ id: String?, endpoint: URL, fingerprint: String) throws {
-        guard let id, UUID(uuidString: id) != nil else { return }
-        var record = try record(for: fingerprint)
-            ?? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint, endpoint: endpoint.absoluteString)
+        guard let id, UUID(uuidString: id) != nil, var record = try record(for: fingerprint) else { return }
         guard record.deviceID != id else { return }
         record.deviceID = id
         try save(record)
