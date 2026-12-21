@@ -269,6 +269,44 @@ struct PushNotificationTests {
         #expect(manager.loadPendingDeregistrations().map(\.apiKey) == ["shared"])
     }
 
+    /// A build that sent the phone's old id left an attempt the device key may
+    /// not cancel (403). It must not block registering with the issued id.
+    @Test
+    func attemptWithAnotherIDDoesNotBlockTheDeviceKey() async {
+        let endpoint = URL(string: "https://server-a.example.com")!
+        let issuedID = "11111111-2222-4333-8444-555555555555"
+        var config = makeConfig(endpoint: endpoint, apiKey: "hdk_one")
+        var registered: [String] = []
+        var cancels = 0
+        let manager = PushRegistrationManager(
+            keychain: InMemoryKeychainAccess(),
+            registerCall: { req, _, _ in
+                registered.append(req.deviceID == issuedID ? "issued" : "local")
+                guard req.deviceID == issuedID else { throw ServerError.http(403, "forbidden") }
+                return PushDeviceRegisterResponse(deviceID: req.deviceID, bindingID: "binding", enabled: true,
+                                                  registrationVersion: 1, apnsEnv: req.apnsEnv)
+            },
+            deleteCall: { _, _, _, _ in Issue.record("Unexpected binding-wide cleanup") },
+            cancelAttemptCall: { deviceID, _, _, _ in
+                cancels += 1
+                if deviceID != issuedID { throw ServerError.http(403, "forbidden") }
+            },
+            configSnapshot: { config }, isPushEnabled: { true }, resolveAPNsEnv: { "production" },
+            bundleIDProvider: { "com.dzarlax.health-sync" }, localeProvider: { "en" },
+            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        )
+        let token = String(repeating: "a", count: 64)
+        await manager.syncRegistration(tokenHex: token) // No issued id yet.
+        #expect(registered == ["local"])
+
+        config.deviceID = issuedID // Learned from /api/settings.
+        await manager.syncRegistration(tokenHex: token)
+        await manager.syncRegistration(tokenHex: token)
+        #expect(registered == ["local", "issued"])
+        #expect(manager.activeBindingIDForCurrentProfile() == "binding")
+        #expect(cancels >= 1)
+    }
+
     @Test
     func delayedPostDuringProfileSwitchCancelsOldBindingWithoutOverwritingNewProfile() async {
         let keychain = InMemoryKeychainAccess()

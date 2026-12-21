@@ -1284,7 +1284,7 @@ final class PushRegistrationManager {
                         try await self.deleteCall(item.deviceID, item.bindingID, item.endpoint, item.apiKey)
                     }
                     self.removePendingDeregistrations { $0.matchesTarget(item) }
-                } catch where Self.isRevoked(item.apiKey, error) {
+                } catch where Self.cannotSucceed(item.apiKey, error) {
                     self.removePendingDeregistrations { $0.matchesTarget(item) }
                 } catch {
                     // Proxy failures and denied requests do not confirm cleanup.
@@ -1372,7 +1372,7 @@ final class PushRegistrationManager {
             do {
                 try await cancelAttemptCall(attempt.deviceID, attempt.id, attempt.endpoint, attempt.apiKey)
                 try forgetRegistrationAttempt(attempt)
-            } catch where Self.isRevoked(attempt.apiKey, error) {
+            } catch where Self.cannotSucceed(attempt.apiKey, error) {
                 try? forgetRegistrationAttempt(attempt)
             } catch {
                 // Keep the saved intent until the server confirms cleanup.
@@ -1525,11 +1525,15 @@ final class PushRegistrationManager {
         try store.writeData(data, account: PushNotificationConstants.pendingDeregistrationsAccount)
     }
 
-    /// Revoking a device key removes its push registrations on the server, and
-    /// the key never works again: there is nothing left to retry.
-    private static func isRevoked(_ apiKey: String, _ error: Error) -> Bool {
-        guard DeviceKey.matches(apiKey), case ServerError.http(401, _) = error else { return false }
-        return true
+    /// Cleanup with a device key that no retry can complete. 401: the key was
+    /// revoked, which also removed its registrations. 403: the cleanup names a
+    /// device id other than the key's own (one the phone used before signing
+    /// in); the server never lets this key touch it, and signing in already
+    /// turned that registration off. Shared keys keep retrying: a proxy may
+    /// refuse them for a while.
+    private static func cannotSucceed(_ apiKey: String, _ error: Error) -> Bool {
+        guard DeviceKey.matches(apiKey), case ServerError.http(let status, _) = error else { return false }
+        return status == 401 || status == 403
     }
 
     private static func sha256Hex(_ value: String) -> String {
