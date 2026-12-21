@@ -239,6 +239,13 @@ struct ReportSettingsTests {
         try connection.replace(url: "https://b.example.test", key: "key-b")
         #expect(key == "key-b" && connection.url == "https://b.example.test")
         #expect(!pairs.contains("https://b.example.test key-a"))
+
+        // Key B for server C would mean B's key goes to C.
+        #expect(throws: SavedConnection.Refusal.keyOfAnotherServer) { try connection.replace(url: "https://c.example.test", key: "key-b") }
+        #expect(throws: SavedConnection.Refusal.invalidAddress) { try connection.replace(url: "https://u:p@b.example.test", key: "key-c") }
+        #expect(key == "key-b" && connection.url == "https://b.example.test")
+        try connection.replace(url: "https://b.example.test", key: "") // Sign out keeps the address.
+        #expect(key == "" && connection.url == "https://b.example.test")
     }
 
     @Test

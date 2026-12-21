@@ -211,14 +211,17 @@ struct AccountServerView: View {
         .onChange(of: serverURL, initial: true) { _, saved in draftURL = saved }
         .onChange(of: apiKey, initial: true) { _, saved in draftKey = saved }
         .task { await checkMethods(serverURL) }
-        .onChange(of: draftURL) { _, _ in
+        .onChange(of: draftURL) { _, new in
             offersBrowser = true
             signInError = nil
+            // The saved key belongs to the saved server: a new address needs its own.
+            if draftKey == apiKey, UserDefaultsSyncConfiguration.normalizedEndpoint(new)
+                != UserDefaultsSyncConfiguration.normalizedEndpoint(serverURL) { draftKey = "" }
         }
         .onDisappear {
             // A typed key is kept without the test, as before. A changed
             // address alone is not: the saved key belongs to the old server.
-            if draftKey != apiKey, !draftKey.isEmpty { _ = saveDraft() }
+            if draftKey != apiKey, !draftKey.isEmpty, !isSigningOut { _ = saveDraft() }
         }
     }
 
@@ -290,7 +293,9 @@ struct AccountServerView: View {
             do { try await ServerClient.shared.revokeCurrentDevice(endpoint: endpoint, apiKey: key) }
             catch { revoked = false }
         }
-        guard key == apiKey else { return }
+        // Another key may have been saved while the server answered.
+        let connection = SavedConnection()
+        guard (try? connection.key()) == key, connection.url == serverURL else { return }
         if !onSave(serverURL, "") {
             connectionState = .failed(String(localized: "Unable to remove the API key. Try again."))
         } else if !revoked {
@@ -398,6 +403,7 @@ struct AccountServerView: View {
                                 Label("Test connection", systemImage: "network")
                             }
                             .buttonStyle(DSSecondaryButtonStyle())
+                            .disabled(isSigningIn || isSigningOut)
                             .accessibilityIdentifier("settings-test-connection")
 
                             Spacer()

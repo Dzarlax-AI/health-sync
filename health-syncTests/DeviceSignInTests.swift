@@ -196,6 +196,7 @@ struct DeviceSignInTests {
         _ = try await phone.run()
         let config = try phone.snapshot()
         #expect(config.accountScope == config.fingerprint)
+        #expect(try phone.records.scope(endpoint: server, username: "anna", tenant: nil, replacing: nil) == nil)
     }
 
     @Test func everyFailureKeepsThePreviousKey() async throws {

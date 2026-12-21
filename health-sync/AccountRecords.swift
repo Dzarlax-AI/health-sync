@@ -65,6 +65,8 @@ final class AccountRecordStore {
         guard let username, !username.isEmpty else { return }
         var record = try record(for: fingerprint)
             ?? AccountRecord(fingerprint: fingerprint, accountScope: fingerprint, endpoint: endpoint.absoluteString)
+        // A key belongs to one profile: a different answer later is not trusted.
+        if let known = record.username, known != username || record.tenant != tenant { return }
         record.username = username
         record.tenant = tenant
         try save(record)
@@ -73,6 +75,9 @@ final class AccountRecordStore {
     /// The state a new key of this profile continues: that of the key it
     /// replaces, else that of the profile's most recent key on this device.
     func scope(endpoint: URL, username: String, tenant: String?, replacing fingerprint: String?) throws -> String? {
+        // Without the profile's storage name a reused user name could be
+        // another person: such a sign-in starts anew.
+        guard let tenant, !tenant.isEmpty else { return nil }
         let same = try all().filter {
             $0.endpoint == endpoint.absoluteString && $0.username == username && $0.tenant == tenant
         }
