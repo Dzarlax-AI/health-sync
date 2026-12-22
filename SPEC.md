@@ -321,6 +321,9 @@ are actors. Network calls via `async/await` + `URLSession`.
 The user-selected interval drives the foreground timer and the earliest requested
 background sync time. It is not a guaranteed background cadence. HealthKit
 observer events can trigger additional syncs independently of that interval.
+A new blood oxygen reading is sent at once, even within the ten minutes after a
+sync in which other observer events are skipped: the server tells about a drop
+as soon as it has the reading. The app sets no oxygen threshold itself.
 Pending earlier requests, including overdue daily requests, are retained on
 configuration refresh. A changed interval replaces the regular request; daily
 work remains independent. The daily request becomes eligible after 03:00 local
