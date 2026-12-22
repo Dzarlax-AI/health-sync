@@ -1212,7 +1212,6 @@ actor HealthKitManager: HealthDataFetching {
         //
         // Session = consecutive samples from the same source whose gap
         // ≤ 30 min. Inactivity longer than that = different session.
-        let sessionGap = Self.sleepSessionGap
         let sortedBySource = samples.sorted {
             if $0.source == $1.source {
                 return $0.start < $1.start
@@ -1224,25 +1223,61 @@ actor HealthKitManager: HealthDataFetching {
             let source: String
             var samples: [SleepSampleRecord]
             var lastAsleepEnd: Date? // wake-up moment for date assignment
+            var stageEnd: Date?      // latest end of a deep/REM/core sample
+            var coarseEnd: Date?     // latest end of an unspecified sample
+            var hours: [Double] = [] // counted hours, parallel to `samples`
+
+            init(_ first: SleepSampleRecord) {
+                source = first.source
+                samples = []
+                append(first)
+            }
+
+            mutating func append(_ s: SleepSampleRecord) {
+                samples.append(s)
+                guard HealthKitManager.isAsleepValue(s.value) else { return }
+                lastAsleepEnd = max(lastAsleepEnd ?? s.end, s.end)
+                if HealthKitManager.isStageValue(s.value) {
+                    stageEnd = max(stageEnd ?? s.end, s.end)
+                } else {
+                    coarseEnd = max(coarseEnd ?? s.end, s.end)
+                }
+            }
+
+            /// Samples arrive by start, so a short one nested in a longer one
+            /// must not end the session early: that would report the rest of
+            /// the same sleep as a nap. A coarse sample bridges only coarse
+            /// ones, so stage blocks under one overlay keep their boundaries.
+            func continues(with s: SleepSampleRecord) -> Bool {
+                var end = samples.last!.end
+                if let stageEnd { end = max(end, stageEnd) }
+                if HealthKitManager.isCoarse(s.value), let coarseEnd { end = max(end, coarseEnd) }
+                return s.start.timeIntervalSince(end) <= HealthKitManager.sleepSessionGap
+            }
+
+            var hasSpecificStages: Bool { stageEnd != nil }
         }
         var sessions: [Session] = []
 
         for s in sortedBySource {
-            let src = s.source
-            if var last = sessions.last,
-               last.source == src,
-               let prevEnd = last.samples.last?.end,
-               s.start.timeIntervalSince(prevEnd) <= sessionGap {
-                last.samples.append(s)
-                if isAsleepValue(s.value) { last.lastAsleepEnd = s.end }
-                sessions[sessions.count - 1] = last
+            if let last = sessions.last, last.source == s.source, last.continues(with: s) {
+                sessions[sessions.count - 1].append(s)
             } else {
-                sessions.append(Session(
-                    source: src,
-                    samples: [s],
-                    lastAsleepEnd: isAsleepValue(s.value) ? s.end : nil
-                ))
+                sessions.append(Session(s))
             }
+        }
+
+        // Duplicate or overlapping samples of one source must not add up:
+        // every moment counts once. The coarse layer of a staged session is
+        // left out, as in the segments below.
+        var sessionsBySource: [String: [Int]] = [:]
+        for index in sessions.indices { sessionsBySource[sessions[index].source, default: []].append(index) }
+        for indices in sessionsBySource.values {
+            let counted = countedSleepHours(indices.map { index in
+                let session = sessions[index]
+                return session.samples.map { session.hasSpecificStages && isCoarse($0.value) ? nil : $0 }
+            })
+            for (index, hours) in zip(indices, counted) { sessions[index].hours = hours }
         }
 
         // The balance model needs one source-selected set of asleep intervals
@@ -1254,12 +1289,7 @@ actor HealthKitManager: HealthDataFetching {
         // accounting period.
         var periodIntervals: [PeriodSourceKey: [SleepInterval]] = [:]
         for session in sessions {
-            let hasSpecificStages = session.samples.contains { sample in
-                switch HKCategoryValueSleepAnalysis(rawValue: sample.value) {
-                case .asleepDeep, .asleepREM, .asleepCore: return true
-                default:                                   return false
-                }
-            }
+            let hasSpecificStages = session.hasSpecificStages
             for sample in session.samples {
                 let raw = HKCategoryValueSleepAnalysis(rawValue: sample.value)
                 guard isAsleepValue(sample.value),
@@ -1329,30 +1359,12 @@ actor HealthKitManager: HealthDataFetching {
             }
         )
 
-        // Per-session asleep duration (sum of asleep* fragments, no
-        // awake/inBed) so we can classify and split into main vs
-        // nap below.
-        //
-        // Same coarse-vs-fine guard as the aggregate loop: when the
-        // session has per-stage markers (.asleepDeep/.asleepREM/
-        // .asleepCore), skip the coarse `.asleepUnspecified` rows that
-        // overlay the same wall-clock window
-        // — otherwise an 8h night with full stage breakdown reports
-        // ~16h asleep, inflating main_total / nap_total.
+        // Per-session asleep duration (asleep* fragments, no awake/inBed) so
+        // we can classify and split into main vs nap below. It uses the same
+        // counted hours as the aggregate loop, so main + nap equals total.
         func asleepHours(_ session: Session) -> Double {
-            let hasSpecificStages = session.samples.contains { s in
-                switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
-                case .asleepDeep, .asleepREM, .asleepCore: return true
-                default:                                   return false
-                }
-            }
-            return session.samples.reduce(into: 0.0) { acc, s in
-                guard isAsleepValue(s.value) else { return }
-                let raw = HKCategoryValueSleepAnalysis(rawValue: s.value)
-                if hasSpecificStages && raw == .asleepUnspecified {
-                    return
-                }
-                acc += s.end.timeIntervalSince(s.start) / 3600.0
+            zip(session.samples, session.hours).reduce(into: 0.0) { acc, pair in
+                if isAsleepValue(pair.0.value) { acc += pair.1 }
             }
         }
 
@@ -1443,14 +1455,8 @@ actor HealthKitManager: HealthDataFetching {
                 // coarse layer exists (older watch, RingConn, iPhone
                 // Sleep Schedule estimates) we keep using it so
                 // those sources don't silently zero out.
-                let hasSpecificStages = session.samples.contains { s in
-                    switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
-                    case .asleepDeep, .asleepREM, .asleepCore: return true
-                    default:                                   return false
-                    }
-                }
-                for s in session.samples {
-                    let hrs = s.end.timeIntervalSince(s.start) / 3600.0
+                let hasSpecificStages = session.hasSpecificStages
+                for (s, hrs) in zip(session.samples, session.hours) {
                     switch HKCategoryValueSleepAnalysis(rawValue: s.value) {
                     case .asleepDeep:               p.deep += hrs; p.total += hrs
                     case .asleepREM:                p.rem  += hrs; p.total += hrs
@@ -1751,6 +1757,80 @@ actor HealthKitManager: HealthDataFetching {
         source.localizedCaseInsensitiveContains("Ultra")       ||
         source.localizedCaseInsensitiveContains("Apple Watch") ||
         source.localizedCaseInsensitiveContains("Watch")
+    }
+
+    /// Hours each sample of one source contributes, so every moment counts
+    /// once. Input and output are grouped by session; nil samples count as 0.
+    ///
+    /// Where samples overlap, the more specific label takes the moment:
+    /// deep, then REM, then core, then awake, then unspecified. A stage beats
+    /// awake, so a staged total equals the union of its stage segments; awake
+    /// beats unspecified, which only says "asleep somewhere in here". With
+    /// equal labels the earlier sample keeps the time. A sample that overlaps
+    /// nothing keeps its exact duration.
+    nonisolated static func countedSleepHours(_ sessions: [[SleepSampleRecord?]]) -> [[Double]] {
+        struct Entry { let session: Int; let index: Int; let rank: Int; let start: Date; let end: Date }
+        func rank(_ raw: Int) -> Int? {
+            switch HKCategoryValueSleepAnalysis(rawValue: raw) {
+            case .asleepDeep:        return 0
+            case .asleepREM:         return 1
+            case .asleepCore:        return 2
+            case .awake:             return 3
+            case .asleepUnspecified: return 4
+            default:                 return nil // inBed says nothing about sleep
+            }
+        }
+        var hours = sessions.map { [Double](repeating: 0, count: $0.count) }
+        var entries: [Entry] = []
+        for (i, samples) in sessions.enumerated() {
+            for (k, sample) in samples.enumerated() {
+                guard let sample, let rank = rank(sample.value), sample.end > sample.start else { continue }
+                entries.append(Entry(session: i, index: k, rank: rank, start: sample.start, end: sample.end))
+            }
+        }
+        entries.sort { ($0.start, $0.session, $0.index) < ($1.start, $1.session, $1.index) }
+
+        func count(_ cluster: ArraySlice<Entry>) {
+            var taken: [(start: Date, end: Date)] = []
+            // Longer first at an equal start, so the result does not depend on
+            // the order HealthKit returns such samples in.
+            for entry in cluster.sorted(by: { ($0.rank, $0.start, $1.end) < ($1.rank, $1.start, $0.end) }) {
+                var free = [(start: entry.start, end: entry.end)]
+                for used in taken {
+                    free = free.flatMap { part -> [(start: Date, end: Date)] in
+                        guard used.start < part.end, used.end > part.start else { return [part] }
+                        var rest: [(start: Date, end: Date)] = []
+                        if part.start < used.start { rest.append((part.start, used.start)) }
+                        if used.end < part.end { rest.append((used.end, part.end)) }
+                        return rest
+                    }
+                }
+                hours[entry.session][entry.index] = free.reduce(0.0) { $0 + $1.end.timeIntervalSince($1.start) / 3600.0 }
+                taken += free
+            }
+        }
+        // Only samples that really overlap are compared with each other.
+        var first = entries.startIndex
+        var clusterEnd = Date.distantPast
+        for i in entries.indices {
+            if entries[i].start >= clusterEnd, i > first {
+                count(entries[first..<i])
+                first = i
+            }
+            clusterEnd = max(clusterEnd, entries[i].end)
+        }
+        if first < entries.endIndex { count(entries[first...]) }
+        return hours
+    }
+
+    /// True for the coarse "asleep, stage unknown" value.
+    nonisolated private static func isCoarse(_ raw: Int) -> Bool {
+        HKCategoryValueSleepAnalysis(rawValue: raw) == .asleepUnspecified
+    }
+
+    /// True for deep, REM and core.
+    nonisolated private static func isStageValue(_ raw: Int) -> Bool {
+        isAsleepValue(raw) && !isCoarse(raw)
     }
 
     /// True for HKCategoryValueSleepAnalysis values that represent actual
