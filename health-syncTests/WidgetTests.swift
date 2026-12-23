@@ -243,8 +243,11 @@ struct WidgetTests {
                                                        ("large", .systemLarge, .init(width: 364, height: 382)), ("large-se", .systemLarge, .init(width: 321, height: 324)),
                                                        ("rectangular", .accessoryRectangular, .init(width: 172, height: 76)), ("circular", .accessoryCircular, .init(width: 76, height: 76))]
         let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
+        // Ready titles have up to 30 characters; this one needs three lines.
+        let long = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values,
+                                 conclusion: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.")
         for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
-            + [("old", .content(old)), ("signed-out", .signedOut)] {
+            + [("old", .content(old)), ("long", .content(long)), ("signed-out", .signedOut)] {
             for (name, family, size) in sizes {
                 let lock = family == .accessoryRectangular || family == .accessoryCircular
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {
