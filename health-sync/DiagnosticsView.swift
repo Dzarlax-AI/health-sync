@@ -229,7 +229,8 @@ enum DiagnosticsCollector {
             environment: APNsEnvironmentResolver.resolve()
         )
         return DiagnosticsInput(generatedAt: now, app: app, server: server, syncState: syncState,
-                                history: history, sleep: sleep, push: push)
+                                history: history, sleep: sleep, push: push,
+                                widgetRuns: WidgetStore.shared.runs().filter { $0.at > now.addingTimeInterval(-24 * 60 * 60) })
     }
 
     private static func deviceModel() -> String {

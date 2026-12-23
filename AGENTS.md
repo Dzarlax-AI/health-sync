@@ -145,6 +145,30 @@ when tokens change, update both.
   `KeychainStore.apiKey`. URLSession.data() releases the main actor
   while awaiting, so concurrent network overlap is preserved anyway.
 
+### Widget
+
+`health-sync-widget/` is the WidgetKit extension ("Horizon"); `WidgetShared/` is
+compiled into both the app and the extension, so unit tests reach the loader,
+the content rules and the views.
+
+- **The server decides the content**: `GET /api/screens/widget`. The first value
+  is the large one, a small widget shows the first two. The client only dates
+  values of an earlier day and hides an old conclusion.
+- **Access**: the app keeps its own API key item and gives the widget a copy of
+  the endpoint and key in the Keychain of the App Group
+  `group.com.dzarlax.health-sync` (`WidgetStore`). `SyncEngine.refreshConfiguration`
+  keeps the copy in step; signing out or changing the account removes the stored values.
+- **Refresh**: every 30 minutes by the widget itself, after a sync that sent data
+  (at most every 30 minutes) and on leaving the app. iOS may allow fewer.
+- **The widget does not wake the app.** Each run also asks HealthKit whether oxygen is
+  readable and counts the answer for the hidden diagnostics screen; it sends nothing.
+- **SwiftData stays in the app's own folder** (`SyncHistoryStore.configuration`): with an
+  App Group in the entitlements the default store moves to the shared folder and starts empty.
+- **Versions**: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` of the extension must
+  equal those of the app, `WidgetTests` checks it.
+- Render every size to PNG with
+  `TEST_RUNNER_SCREENSHOT_DIR=/tmp/widgets … -only-testing:health-syncTests/WidgetTests`.
+
 ## Payload Format
 
 Compatible with existing server (`POST /health`):

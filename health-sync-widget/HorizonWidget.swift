@@ -1,0 +1,77 @@
+import HealthKit
+import SwiftUI
+import WidgetKit
+
+@main
+struct HorizonWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetStore.kind, provider: HorizonProvider()) { entry in
+            HorizonEntryView(entry: entry)
+        }
+        .configurationDisplayName(Text("Today", tableName: "Widget"))
+        .description(Text("Recovery, energy, sleep and the conclusion of the day.", tableName: "Widget"))
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct HorizonEntry: TimelineEntry {
+    let date: Date
+    let state: WidgetState
+}
+
+private struct HorizonEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: HorizonEntry
+
+    var body: some View {
+        WidgetHorizonView(state: entry.state, family: family)
+            .containerBackground(for: .widget) {
+                switch family {
+                case .accessoryCircular, .accessoryRectangular: Color.clear
+                default: WidgetHorizonBackground(family: family)
+                }
+            }
+    }
+}
+
+struct HorizonProvider: TimelineProvider {
+    func placeholder(in context: Context) -> HorizonEntry { HorizonEntry(date: Date(), state: .content(.sample)) }
+
+    func getSnapshot(in context: Context, completion: @escaping @Sendable (HorizonEntry) -> Void) {
+        let now = Date()
+        // The gallery shows an example, never the person's own values.
+        let content = context.isPreview ? .sample : WidgetStore.shared.content()?.shown(on: now)
+        completion(HorizonEntry(date: now, state: content.map(WidgetState.content) ?? .empty))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<HorizonEntry>) -> Void) {
+        Task {
+            async let health = OxygenProbe.read()
+            let result = await WidgetLoader().load()
+            WidgetStore.shared.record(.init(at: Date(), health: await health))
+            let now = Date()
+            var entries = [HorizonEntry(date: now, state: result.state(on: now))]
+            // Without a new answer the values of today turn into dated ones at midnight.
+            if let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
+                entries.append(HorizonEntry(date: midnight, state: result.state(on: midnight)))
+            }
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(result.refreshAfter))))
+        }
+    }
+}
+
+/// Asks whether a run of the widget can read oxygen at all: Apple does not say
+/// it. The answer is only counted for the hidden diagnostics screen; no reading
+/// is stored or sent.
+private enum OxygenProbe {
+    static func read() async -> WidgetStore.HealthRead {
+        guard HKHealthStore.isHealthDataAvailable() else { return .failed }
+        let store = HKHealthStore(), type = HKQuantityType(.oxygenSaturation)
+        if let status = try? await store.statusForAuthorizationRequest(toShare: [], read: [type]), status == .shouldRequest { return .notAsked }
+        let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: type)],
+                                            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        do { return try await query.result(for: store).isEmpty ? .failed : .readable }
+        catch let error as HKError where error.code == .errorDatabaseInaccessible { return .locked }
+        catch { return .failed }
+    }
+}

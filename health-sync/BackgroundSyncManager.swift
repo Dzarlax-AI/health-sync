@@ -26,9 +26,7 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
                 let acknowledgement = HealthObserverCompletion(completion)
                 Task { @MainActor [weak self] in
                     var reason = SyncReason.observer
-                    if isOxygen, !failed, let id = await self?.latestOxygenReading(), OxygenWakeMark().isNew(id) {
-                        reason = .oxygenObserver
-                    }
+                    if isOxygen, !failed, let self, await self.hasNewOxygenReading() { reason = .oxygenObserver }
                     onUpdate(acknowledgement, failed, reason)
                 }
             }
@@ -37,11 +35,16 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
         }
     }
 
-    /// nil while HealthKit is locked or empty: the wake is then an ordinary one.
-    private func latestOxygenReading() async -> UUID? {
-        let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: oxygen)],
-                                            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
-        return try? await query.result(for: store).first?.uuid
+    private func hasNewOxygenReading() async -> Bool {
+        await OxygenWakeMark().hasNewReading { since, anchor in
+            let query = HKAnchoredObjectQueryDescriptor(
+                predicates: [.quantitySample(type: self.oxygen, predicate: HKQuery.predicateForSamples(withStart: since, end: nil))],
+                // An unreadable anchor starts over, it must not look like a locked phone.
+                anchor: anchor.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) })
+            let result = try await query.result(for: self.store)
+            return (!result.addedSamples.isEmpty,
+                    try NSKeyedArchiver.archivedData(withRootObject: result.newAnchor, requiringSecureCoding: true))
+        }
     }
 
     func stopObservers() { queries.forEach { store.stop($0) }; queries.removeAll() }
@@ -70,16 +73,26 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
     }
 }
 
-/// Remembers the last oxygen reading that woke the app. HealthKit also calls every
-/// observer when the app launches; without the mark each launch would count as a new reading.
+/// Remembers up to which oxygen reading the app was woken. HealthKit also calls every
+/// observer when the app launches; without the mark each launch would count as a new
+/// reading. The mark is a HealthKit anchor, which follows the order in which readings
+/// were stored: a reading that a ring delivers late, dated before one already known, is new too.
 struct OxygenWakeMark {
-    private static let key = "background.lastOxygenWake"
+    private static let anchorKey = "background.oxygenWakeAnchor", sinceKey = "background.oxygenWakeSince"
     var defaults = UserDefaults.standard
+    var now = Date()
 
-    func isNew(_ id: UUID) -> Bool {
-        guard defaults.string(forKey: Self.key) != id.uuidString else { return false }
-        defaults.set(id.uuidString, forKey: Self.key)
-        return true
+    /// `read` returns whether readings were added after the anchor, and the new anchor.
+    /// It throws while the phone is locked. The reading that woke the app cannot be seen
+    /// then, so the wake counts as a new one: its sync fails as locked and is repeated
+    /// right after the unlock, instead of being skipped after a recent sync.
+    func hasNewReading(read: (_ since: Date, _ anchor: Data?) async throws -> (added: Bool, anchor: Data)) async -> Bool {
+        // An anchor belongs to one query, so its start stays fixed.
+        let since = defaults.object(forKey: Self.sinceKey) as? Date ?? now.addingTimeInterval(-24 * 60 * 60)
+        guard let result = try? await read(since, defaults.data(forKey: Self.anchorKey)) else { return true }
+        defaults.set(since, forKey: Self.sinceKey)
+        defaults.set(result.anchor, forKey: Self.anchorKey)
+        return result.added
     }
 }
 
@@ -162,8 +175,9 @@ final class BackgroundSyncManager {
         if retryPending, let intent = unlockRetry.beginRecovery(enabled: settings.enabled,
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable) {
             BackgroundSyncDiagnostics.shared.record(.unlock)
+            // What the locked phone could not send must not be skipped after a recent sync.
             handleObserver(completion: { self.unlockRetry.finishRecovery() }, failed: false,
-                           recordTrigger: false, intent: intent)
+                           reason: .oxygenObserver, recordTrigger: false, intent: intent)
         }
     }
 

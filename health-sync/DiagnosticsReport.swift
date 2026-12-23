@@ -70,6 +70,8 @@ struct DiagnosticsInput {
     var history: [SyncEntry]
     var sleep: Sleep?
     var push: Push?
+    /// Runs of the widget in the last 24 hours, and how they could read Apple Health.
+    var widgetRuns: [WidgetStore.Run] = []
 }
 
 enum DiagnosticsReportBuilder {
@@ -80,6 +82,7 @@ enum DiagnosticsReportBuilder {
         if !input.history.isEmpty { result.append(history(input.history)) }
         result.append(sleep(input.sleep))
         if let push = input.push { result.append(pushSection(push)) }
+        if !input.widgetRuns.isEmpty { result.append(widget(input.widgetRuns)) }
         return result
     }
 
@@ -130,6 +133,18 @@ enum DiagnosticsReportBuilder {
     private typealias Row = DiagnosticsSection.Row
 
     // MARK: - Sections
+
+    private static func widget(_ runs: [WidgetStore.Run]) -> DiagnosticsSection {
+        func count(_ read: WidgetStore.HealthRead) -> String { String(runs.count { $0.health == read }) }
+        return DiagnosticsSection(title: "Widget", rows: [
+            Row(label: "runs in 24 h", value: String(runs.count)),
+            Row(label: "last run", value: date(runs.last?.at)),
+            Row(label: "health readable", value: count(.readable)),
+            Row(label: "health locked", value: count(.locked)),
+            Row(label: "health not asked", value: count(.notAsked)),
+            Row(label: "health failed or empty", value: count(.failed)),
+        ])
+    }
 
     private static func app(_ app: DiagnosticsInput.App) -> DiagnosticsSection {
         var rows = [Row(label: "version", value: app.version ?? none),

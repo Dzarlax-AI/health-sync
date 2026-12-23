@@ -6,7 +6,18 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		DDF2A00130E0000000E78E5 /* health-sync-widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DDF2A00230E0000000E78E5 /* health-sync-widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
+		DDF2A00C30E0000000E78E5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DDF293F12F9659B2001E78E5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DDF2A00930E0000000E78E5;
+			remoteInfo = "health-sync-widget";
+		};
 		DDF294092F9659B3001E78E5 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = DDF293F12F9659B2001E78E5 /* Project object */;
@@ -23,7 +34,22 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		DDF2A00A30E0000000E78E5 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DDF2A00130E0000000E78E5 /* health-sync-widget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		DDF2A00230E0000000E78E5 /* health-sync-widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "health-sync-widget.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDF293F92F9659B2001E78E5 /* health-sync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "health-sync.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDF294082F9659B3001E78E5 /* health-syncTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "health-syncTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDF294122F9659B3001E78E5 /* health-syncUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "health-syncUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -36,6 +62,13 @@
 				Info.plist,
 			);
 			target = DDF293F82F9659B2001E78E5 /* health-sync */;
+		};
+		DDF2A00330E0000000E78E5 /* Exceptions for "health-sync-widget" folder in "health-sync-widget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -56,6 +89,19 @@
 		DDF294152F9659B3001E78E5 /* health-syncUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "health-syncUITests";
+			sourceTree = "<group>";
+		};
+		DDF2A00430E0000000E78E5 /* health-sync-widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DDF2A00330E0000000E78E5 /* Exceptions for "health-sync-widget" folder in "health-sync-widget" target */,
+			);
+			path = "health-sync-widget";
+			sourceTree = "<group>";
+		};
+		DDF2A00530E0000000E78E5 /* WidgetShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WidgetShared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -82,6 +128,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DDF2A00730E0000000E78E5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -89,6 +142,8 @@
 			isa = PBXGroup;
 			children = (
 				DDF293FB2F9659B2001E78E5 /* health-sync */,
+				DDF2A00430E0000000E78E5 /* health-sync-widget */,
+				DDF2A00530E0000000E78E5 /* WidgetShared */,
 				DDF2940B2F9659B3001E78E5 /* health-syncTests */,
 				DDF294152F9659B3001E78E5 /* health-syncUITests */,
 				DDF293FA2F9659B2001E78E5 /* Products */,
@@ -99,6 +154,7 @@
 			isa = PBXGroup;
 			children = (
 				DDF293F92F9659B2001E78E5 /* health-sync.app */,
+				DDF2A00230E0000000E78E5 /* health-sync-widget.appex */,
 				DDF294082F9659B3001E78E5 /* health-syncTests.xctest */,
 				DDF294122F9659B3001E78E5 /* health-syncUITests.xctest */,
 			);
@@ -115,13 +171,16 @@
 				DDF293F52F9659B2001E78E5 /* Sources */,
 				DDF293F62F9659B2001E78E5 /* Frameworks */,
 				DDF293F72F9659B2001E78E5 /* Resources */,
+				DDF2A00A30E0000000E78E5 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DDF2A00B30E0000000E78E5 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DDF293FB2F9659B2001E78E5 /* health-sync */,
+				DDF2A00530E0000000E78E5 /* WidgetShared */,
 			);
 			name = "health-sync";
 			packageProductDependencies = (
@@ -176,6 +235,29 @@
 			productReference = DDF294122F9659B3001E78E5 /* health-syncUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		DDF2A00930E0000000E78E5 /* health-sync-widget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDF2A00D30E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-widget" */;
+			buildPhases = (
+				DDF2A00630E0000000E78E5 /* Sources */,
+				DDF2A00730E0000000E78E5 /* Frameworks */,
+				DDF2A00830E0000000E78E5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DDF2A00430E0000000E78E5 /* health-sync-widget */,
+				DDF2A00530E0000000E78E5 /* WidgetShared */,
+			);
+			name = "health-sync-widget";
+			packageProductDependencies = (
+			);
+			productName = "health-sync-widget";
+			productReference = DDF2A00230E0000000E78E5 /* health-sync-widget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -216,6 +298,7 @@
 			projectRoot = "";
 			targets = (
 				DDF293F82F9659B2001E78E5 /* health-sync */,
+				DDF2A00930E0000000E78E5 /* health-sync-widget */,
 				DDF294072F9659B3001E78E5 /* health-syncTests */,
 				DDF294112F9659B3001E78E5 /* health-syncUITests */,
 			);
@@ -238,6 +321,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DDF294102F9659B3001E78E5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A00830E0000000E78E5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -268,6 +358,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DDF2A00630E0000000E78E5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -280,6 +377,11 @@
 			isa = PBXTargetDependency;
 			target = DDF293F82F9659B2001E78E5 /* health-sync */;
 			targetProxy = DDF294132F9659B3001E78E5 /* PBXContainerItemProxy */;
+		};
+		DDF2A00B30E0000000E78E5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
+			targetProxy = DDF2A00C30E0000000E78E5 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -579,6 +681,68 @@
 			};
 			name = Release;
 		};
+		DDF2A00E30E0000000E78E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "health-sync-widget/health-sync-widget.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-widget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		DDF2A00F30E0000000E78E5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "health-sync-widget/health-sync-widget.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 18;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-widget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -614,6 +778,15 @@
 			buildConfigurations = (
 				DDF294232F9659B3001E78E5 /* Debug */,
 				DDF294242F9659B3001E78E5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDF2A00D30E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-widget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DDF2A00E30E0000000E78E5 /* Debug */,
+				DDF2A00F30E0000000E78E5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

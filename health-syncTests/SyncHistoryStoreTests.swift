@@ -5,6 +5,13 @@ import Testing
 
 @MainActor
 struct SyncHistoryStoreTests {
+    /// The App Group of the widget must not move the history of existing installations.
+    @Test func historyStaysInTheFolderOfTheApp() {
+        let path = SyncHistoryStore.configuration().url.standardizedFileURL.path()
+        #expect(path.hasPrefix(URL.applicationSupportDirectory.standardizedFileURL.path()))
+        #expect(!path.contains("AppGroup"))
+    }
+
     @Test func migratesLegacyHistoryOnceAndSortsNewestFirst() throws {
         let defaults = try makeDefaults()
         let older = SyncEntry(date: Date(timeIntervalSince1970: 100), points: 1, success: true, error: nil)

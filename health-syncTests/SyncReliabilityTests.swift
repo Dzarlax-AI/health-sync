@@ -84,14 +84,36 @@ struct SyncReliabilityTests {
         #expect(transport.metricUploadCount == 2)
     }
 
-    @Test func oxygenWakeCountsEachReadingOnce() throws {
+    @Test func oxygenWakeCountsEachReadingOnce() async throws {
         let name = "oxygen-wake-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let first = UUID(), second = UUID()
-        #expect(OxygenWakeMark(defaults: defaults).isNew(first))
-        #expect(!OxygenWakeMark(defaults: defaults).isNew(first))
-        #expect(OxygenWakeMark(defaults: defaults).isNew(second))
+        let start = Date(timeIntervalSince1970: 10 * day)
+        // The store keeps readings in the order they were saved, whatever their dates.
+        var stored = 1
+        func wake(at now: Date) async -> Bool {
+            await OxygenWakeMark(defaults: defaults, now: now).hasNewReading { since, anchor in
+                #expect(since == start.addingTimeInterval(-day))
+                let seen = anchor.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
+                return (stored > seen, Data(String(stored).utf8))
+            }
+        }
+        #expect(await wake(at: start))
+        #expect(await !wake(at: start.addingTimeInterval(60)))
+        stored = 2 // a late reading, older than the known one
+        #expect(await wake(at: start.addingTimeInterval(120)))
+        #expect(await !wake(at: start.addingTimeInterval(180)))
+    }
+
+    @Test func oxygenWakeOfALockedPhoneIsNotLost() async throws {
+        let name = "oxygen-wake-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let mark = OxygenWakeMark(defaults: defaults)
+        #expect(await mark.hasNewReading { _, _ in throw CocoaError(.fileReadNoPermission) })
+        // The mark did not move: the reading is still new after the unlock.
+        #expect(await mark.hasNewReading { _, anchor in (anchor == nil, Data("1".utf8)) })
+        #expect(await !mark.hasNewReading { _, anchor in (anchor == nil, Data("1".utf8)) })
     }
 
     @Test func observerIsNotSkippedWhilePreviousSyncFailed() async throws {
