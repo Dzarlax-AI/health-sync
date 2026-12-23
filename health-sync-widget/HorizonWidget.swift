@@ -1,3 +1,4 @@
+import AppIntents
 import HealthKit
 import SwiftUI
 import WidgetKit
@@ -5,13 +6,21 @@ import WidgetKit
 @main
 struct HorizonWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetStore.kind, provider: HorizonProvider()) { entry in
+        AppIntentConfiguration(kind: WidgetStore.kind, intent: HorizonOptions.self, provider: HorizonProvider()) { entry in
             HorizonEntryView(entry: entry)
         }
         .configurationDisplayName(Text("Today", tableName: "Widget"))
-        .description(Text("Recovery, energy, sleep and the conclusion of the day.", tableName: "Widget"))
+        .description(Text("The number you choose and the conclusion of the day.", tableName: "Widget"))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
+}
+
+/// "Edit Widget": every widget has its own main number.
+struct HorizonOptions: WidgetConfigurationIntent {
+    static let title = LocalizedStringResource("Today", table: "Widget")
+
+    @Parameter(title: LocalizedStringResource("Main number", table: "Widget"), default: .energy)
+    var metric: WidgetMetric
 }
 
 struct HorizonEntry: TimelineEntry {
@@ -34,29 +43,27 @@ private struct HorizonEntryView: View {
     }
 }
 
-struct HorizonProvider: TimelineProvider {
+struct HorizonProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> HorizonEntry { HorizonEntry(date: Date(), state: .content(.sample)) }
 
-    func getSnapshot(in context: Context, completion: @escaping @Sendable (HorizonEntry) -> Void) {
+    func snapshot(for options: HorizonOptions, in context: Context) async -> HorizonEntry {
         let now = Date()
         // The gallery shows an example, never the person's own values.
         let content = context.isPreview ? .sample : WidgetStore.shared.content()?.shown(on: now)
-        completion(HorizonEntry(date: now, state: content.map(WidgetState.content) ?? .empty))
+        return HorizonEntry(date: now, state: content.map { .content($0.leading(with: options.metric)) } ?? .empty)
     }
 
-    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<HorizonEntry>) -> Void) {
-        Task {
-            async let health = OxygenProbe.read()
-            let result = await WidgetLoader().load()
-            WidgetStore.shared.record(.init(at: Date(), health: await health))
-            let now = Date()
-            var entries = [HorizonEntry(date: now, state: result.state(on: now))]
-            // Without a new answer the values of today turn into dated ones at midnight.
-            if let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
-                entries.append(HorizonEntry(date: midnight, state: result.state(on: midnight)))
-            }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(result.refreshAfter))))
+    func timeline(for options: HorizonOptions, in context: Context) async -> Timeline<HorizonEntry> {
+        async let health = OxygenProbe.read()
+        let result = await WidgetLoader().load()
+        WidgetStore.shared.record(.init(at: Date(), health: await health))
+        let now = Date()
+        var entries = [HorizonEntry(date: now, state: result.state(on: now, leading: options.metric))]
+        // Without a new answer the values of today turn into dated ones at midnight.
+        if let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
+            entries.append(HorizonEntry(date: midnight, state: result.state(on: midnight, leading: options.metric)))
         }
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(result.refreshAfter)))
     }
 }
 

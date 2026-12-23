@@ -1,213 +1,282 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "Recovery": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recovery"
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recovery"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Восстановление"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Восстановление"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oporavak"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oporavak"
           }
         }
       }
     },
-    "Energy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Energy"
+    "Energy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Energy"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Энергия"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Энергия"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Energija"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Energija"
           }
         }
       }
     },
-    "Sleep": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sleep"
+    "Sleep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сон"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сон"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "San"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "San"
           }
         }
       }
     },
-    "A comfortable pace today": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A comfortable pace today"
+    "A comfortable pace today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A comfortable pace today"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сегодня комфортный темп"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня комфортный темп"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danas umeren tempo"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danas umeren tempo"
           }
         }
       }
     },
-    "Open the app to sign in": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the app to sign in"
+    "Open the app to sign in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the app to sign in"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Откройте приложение, чтобы войти"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте приложение, чтобы войти"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Otvorite aplikaciju da se prijavite"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otvorite aplikaciju da se prijavite"
           }
         }
       }
     },
-    "Open the app to load data": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the app to load data"
+    "Open the app to load data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the app to load data"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Откройте приложение, чтобы загрузить данные"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте приложение, чтобы загрузить данные"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Otvorite aplikaciju da učitate podatke"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otvorite aplikaciju da učitate podatke"
           }
         }
       }
     },
-    "Updated at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Updated at %@"
+    "Updated at %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated at %@"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновлено в %@"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлено в %@"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ažurirano u %@"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ažurirano u %@"
           }
         }
       }
     },
-    "Today": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Today"
+    "Today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сегодня"
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danas"
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danas"
           }
         }
       }
     },
-    "Recovery, energy, sleep and the conclusion of the day.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recovery, energy, sleep and the conclusion of the day."
+    "Steps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps"
           }
         },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Восстановление, энергия, сон и вывод дня."
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шаги"
           }
         },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oporavak, energija, san i zaključak dana."
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koraci"
+          }
+        }
+      }
+    },
+    "Exercise minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exercise minutes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Минуты упражнений"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minuti vežbanja"
+          }
+        }
+      }
+    },
+    "Main number" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main number"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Главный показатель"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glavni pokazatelj"
+          }
+        }
+      }
+    },
+    "The number you choose and the conclusion of the day." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number you choose and the conclusion of the day."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показатель, который ты выберешь, и вывод дня."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazatelj koji izabereš i zaključak dana."
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

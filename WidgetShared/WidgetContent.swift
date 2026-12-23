@@ -31,7 +31,8 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     static func reply(_ data: Data) -> Reply {
         guard let screen = try? JSONDecoder().decode(Screen.self, from: data) else { return .unreadable }
         guard screen.enabled else { return .off }
-        let values = (screen.hero?.ring_row?.items ?? []).compactMap { item -> Value? in
+        let rows = [screen.hero].compactMap(\.self) + (screen.blocks ?? [])
+        let values = rows.flatMap { $0.ring_row?.items ?? [] }.compactMap { item -> Value? in
             guard let id = item.id, let title = item.title, let text = item.value_text, !text.isEmpty else { return nil }
             return Value(id: id, title: title, text: text, fraction: item.fraction.map { min(1, max(0, $0)) },
                          caption: item.caption.flatMap { $0.isEmpty ? nil : $0 }, asOf: item.as_of)
@@ -66,6 +67,13 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         }, conclusion: nil)
     }
 
+    /// The chosen value first, the others behind it in the order of the server,
+    /// so no value appears twice. Without the chosen one the order stays.
+    func leading(with metric: WidgetMetric) -> WidgetContent {
+        guard let lead = values.first(where: { $0.id == metric.rawValue }) else { return self }
+        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, conclusion: conclusion)
+    }
+
     private static func day(_ date: Date, _ calendar: Calendar) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -97,9 +105,11 @@ nonisolated struct WidgetContent: Equatable, Sendable {
 
     /// Shown in the widget gallery, before any answer of the server.
     static let sample = WidgetContent(date: "9999-12-31", generatedAt: nil, values: [
-        Value(id: "recovery", title: WidgetText.string("Recovery"), text: "78", fraction: 0.78, caption: nil, asOf: nil),
         Value(id: "energy", title: WidgetText.string("Energy"), text: "64", fraction: 0.64, caption: nil, asOf: nil),
+        Value(id: "recovery", title: WidgetText.string("Recovery"), text: "78", fraction: 0.78, caption: nil, asOf: nil),
         Value(id: "sleep", title: WidgetText.string("Sleep"), text: "7:20", fraction: nil, caption: nil, asOf: nil),
+        Value(id: "steps", title: WidgetText.string("Steps"), text: 8412.formatted(), fraction: nil, caption: nil, asOf: nil),
+        Value(id: "exercise", title: WidgetText.string("Exercise minutes"), text: "42", fraction: nil, caption: nil, asOf: nil),
     ], conclusion: WidgetText.string("A comfortable pace today"))
 }
 

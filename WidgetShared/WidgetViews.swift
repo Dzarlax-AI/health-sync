@@ -8,8 +8,8 @@ nonisolated enum WidgetState: Equatable, Sendable {
     case empty
 }
 
-/// "Horizon": the landscape of the app fills the widget, Recovery is the large
-/// number. The background is drawn by `WidgetHorizonBackground`.
+/// "Horizon": the landscape of the app fills the widget, the number
+/// the person chose is the large one. The background is drawn by `WidgetHorizonBackground`.
 struct WidgetHorizonView: View {
     let state: WidgetState
     let family: WidgetFamily
@@ -35,7 +35,7 @@ struct WidgetHorizonView: View {
 
     private func small(_ content: WidgetContent) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let first = content.values.first { lead(first) }
+            if let first = content.values.first { lead(first, updated: content.generatedAt) }
             Spacer(minLength: 4)
             if content.values.count > 1 { row(content.values[1]) }
         }
@@ -59,12 +59,12 @@ struct WidgetHorizonView: View {
 
     private func medium(_ content: WidgetContent) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 18) {
-                if let first = content.values.first { lead(first) }
+            HStack(alignment: .top, spacing: 10) {
+                if let first = content.values.first { lead(first, durationSize: 30).layoutPriority(1) }
                 Spacer(minLength: 0)
                 ForEach(content.values.dropFirst().prefix(2)) { value in
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text(verbatim: value.title).font(.system(size: 13, weight: .semibold))
+                        Text(verbatim: value.title).font(.system(size: 13, weight: .semibold)).minimumScaleFactor(0.5)
                         Text(verbatim: value.text).font(.system(size: 24, weight: .bold, design: .rounded)).privacySensitive()
                         if let caption = value.caption { captionText(caption) }
                     }
@@ -80,21 +80,24 @@ struct WidgetHorizonView: View {
                         .lineLimit(1).minimumScaleFactor(0.75).privacySensitive()
                 }
                 Spacer(minLength: 0)
-                if let at = content.generatedAt {
-                    Text(at, format: .dateTime.hour().minute()).font(.system(size: 11)).foregroundStyle(WidgetColor.secondary)
-                        .accessibilityLabel(Text(verbatim: WidgetText.string("Updated at \(at.formatted(date: .omitted, time: .shortened))")))
-                }
+                if let at = content.generatedAt { time(at) }
             }
         }
         .foregroundStyle(WidgetColor.text)
     }
 
-    private func lead(_ value: WidgetContent.Value) -> some View {
+    private func time(_ at: Date) -> some View {
+        Text(at, format: .dateTime.hour().minute()).font(.system(size: 11)).foregroundStyle(WidgetColor.secondary)
+            .accessibilityLabel(Text(verbatim: WidgetText.string("Updated at \(at.formatted(date: .omitted, time: .shortened))")))
+    }
+
+    private func lead(_ value: WidgetContent.Value, updated: Date? = nil, durationSize: CGFloat = 54) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: value.title).font(.system(size: 13, weight: .semibold))
-            Text(verbatim: value.text).font(.system(size: 54, weight: .bold, design: .rounded))
-                .privacySensitive().widgetAccentable()
-            if let caption = value.caption { captionText(caption) }
+            // "7 h 20 min" at full size would push the other values out.
+            Text(verbatim: value.text).font(.system(size: value.text.contains(where: \.isLetter) ? durationSize : 54, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.4).privacySensitive().widgetAccentable()
+            if let caption = value.caption { captionText(caption) } else if let updated { time(updated) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -109,22 +112,39 @@ struct WidgetHorizonView: View {
 
     @ViewBuilder private func circular(_ content: WidgetContent) -> some View {
         if let first = content.values.first {
-            Gauge(value: first.fraction ?? 0) {
-                Text(verbatim: first.title)
-            } currentValueLabel: {
-                VStack(spacing: -2) {
-                    Text(verbatim: first.text).font(.system(first.caption == nil ? .title2 : .headline, design: .rounded, weight: .bold)).privacySensitive()
-                    if let caption = first.caption {
-                        Text(verbatim: caption).font(.system(size: 9, weight: .medium)).minimumScaleFactor(0.6)
+            Group {
+                if let fraction = first.fraction {
+                    Gauge(value: fraction) { Text(verbatim: first.title) } currentValueLabel: { circularText(first) }
+                        .gaugeStyle(.accessoryCircularCapacity)
+                } else {
+                    // No arc: an empty one would read as zero.
+                    ZStack {
+                        AccessoryWidgetBackground().clipShape(.circle)
+                        VStack(spacing: 0) {
+                            Image(systemName: Self.symbols[first.id] ?? "heart").font(.system(size: 13, weight: .medium))
+                            circularText(first)
+                        }
+                        .padding(.horizontal, 7)
                     }
                 }
-                .lineLimit(1)
             }
-            .gaugeStyle(.accessoryCircularCapacity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: first.title))
             .accessibilityValue(Text(verbatim: [first.text, first.caption].compactMap { $0 }.joined(separator: ", ")))
         }
+    }
+
+    private static let symbols = ["sleep": "bed.double.fill", "steps": "figure.walk", "exercise": "figure.run"]
+
+    private func circularText(_ value: WidgetContent.Value) -> some View {
+        VStack(spacing: -2) {
+            Text(verbatim: value.text).font(.system(value.caption == nil ? .title2 : .headline, design: .rounded, weight: .bold))
+                .minimumScaleFactor(0.4).privacySensitive()
+            if let caption = value.caption {
+                Text(verbatim: caption).font(.system(size: 9, weight: .medium)).minimumScaleFactor(0.6)
+            }
+        }
+        .lineLimit(1)
     }
 
     private func rectangular(_ content: WidgetContent) -> some View {

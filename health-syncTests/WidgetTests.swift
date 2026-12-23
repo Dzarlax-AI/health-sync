@@ -35,7 +35,7 @@ struct WidgetTests {
     @Test func contentIsTheAnswerOfTheServer() throws {
         let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
         #expect(content.date == "2026-12-11")
-        #expect(content.values.map(\.id).sorted() == ["energy", "recovery", "sleep"])
+        #expect(content.values.map(\.id) == ["energy", "recovery", "sleep", "steps", "exercise"])
         #expect(content.values.first { $0.id == "sleep" }?.text == "7 ч 20 мин")
         #expect(content.values.first { $0.id == "sleep" }?.caption == "10 декабря")
         #expect(content.conclusion == "Умеренная нагрузка")
@@ -59,6 +59,21 @@ struct WidgetTests {
         #expect(next.values.first { $0.id == "recovery" }?.caption == "11 декабря")
         #expect(next.values.first { $0.id == "sleep" }?.caption == "10 декабря")
         #expect(next.values.map(\.text) == content.values.map(\.text))
+    }
+
+    @Test func theChosenNumberLeadsAndNothingAppearsTwice() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        #expect(Set(content.values.map(\.id)) == Set(WidgetMetric.allCases.map(\.rawValue)))
+        let shown = [WidgetMetric.energy: ["energy", "recovery", "sleep"], .recovery: ["recovery", "energy", "sleep"], .sleep: ["sleep", "energy", "recovery"],
+                     .steps: ["steps", "energy", "recovery"], .exercise: ["exercise", "energy", "recovery"]]
+        for metric in WidgetMetric.allCases {
+            let ids = content.leading(with: metric).values.map(\.id)
+            #expect(Array(ids.prefix(3)) == shown[metric])
+            #expect(Set(ids).count == ids.count)
+        }
+        // An answer without the chosen value keeps its own order.
+        let short = WidgetContent(date: content.date, generatedAt: nil, values: Array(content.values.prefix(3)), conclusion: nil)
+        #expect(short.leading(with: .steps) == short)
     }
 
     // MARK: Loading
@@ -172,7 +187,8 @@ struct WidgetTests {
                                                        ("small-se", .systemSmall, .init(width: 148, height: 148)), ("medium-se", .systemMedium, .init(width: 321, height: 148)),
                                                        ("rectangular", .accessoryRectangular, .init(width: 172, height: 76)), ("circular", .accessoryCircular, .init(width: 76, height: 76))]
         let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
-        for (state, value) in [("today", WidgetState.content(content)), ("old", .content(old)), ("signed-out", .signedOut)] {
+        for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
+            + [("old", .content(old)), ("signed-out", .signedOut)] {
             for (name, family, size) in sizes {
                 let lock = family == .accessoryRectangular || family == .accessoryCircular
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {

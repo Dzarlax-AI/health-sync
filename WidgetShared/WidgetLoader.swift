@@ -7,9 +7,9 @@ nonisolated struct WidgetLoader: Sendable {
         let source: Source
         let refreshAfter: TimeInterval
 
-        func state(on date: Date) -> WidgetState {
+        func state(on date: Date, leading metric: WidgetMetric) -> WidgetState {
             switch source {
-            case .content(let content): .content(content.shown(on: date))
+            case .content(let content): .content(content.shown(on: date).leading(with: metric))
             case .signedOut: .signedOut
             case .empty: .empty
             }

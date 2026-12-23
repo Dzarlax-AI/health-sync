@@ -151,9 +151,10 @@ when tokens change, update both.
 compiled into both the app and the extension, so unit tests reach the loader,
 the content rules and the views.
 
-- **The server decides the content**: `GET /api/screens/widget`. The first value
-  is the large one, a small widget shows the first two. The client only dates
-  values of an earlier day and hides an old conclusion.
+- **The server decides the content**: `GET /api/screens/widget`. "Edit Widget"
+  lets the person choose the main number (`WidgetMetric`, energy by default); the
+  others follow in the order of the server, so none appears twice. The client only
+  dates values of an earlier day and hides an old conclusion.
 - **Access**: the app keeps its own API key item and gives the widget a copy of
   the endpoint and key in the Keychain of the App Group
   `group.com.dzarlax.health-sync` (`WidgetStore`). `SyncEngine.refreshConfiguration`
