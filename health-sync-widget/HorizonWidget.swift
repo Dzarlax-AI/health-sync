@@ -11,7 +11,7 @@ struct HorizonWidget: Widget {
         }
         .configurationDisplayName(Text("Today", tableName: "Widget"))
         .description(Text("The number you choose and the conclusion of the day.", tableName: "Widget"))
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
 }
 
@@ -36,7 +36,7 @@ private struct HorizonEntryView: View {
         WidgetHorizonView(state: entry.state, family: family)
             .containerBackground(for: .widget) {
                 switch family {
-                case .accessoryCircular, .accessoryRectangular: Color.clear
+                case .accessoryInline, .accessoryCircular, .accessoryRectangular: Color.clear
                 default: WidgetHorizonBackground(family: family)
                 }
             }

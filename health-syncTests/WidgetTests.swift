@@ -79,6 +79,13 @@ struct WidgetTests {
         #expect(short.leading(with: .steps) == short)
     }
 
+    @Test func theLineAboveTheClockNamesTheChosenNumber() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        let energy = try #require(content.values.first { $0.id == "energy" })
+        #expect(WidgetHorizonView.inlineText(content) == "\(energy.title) \(energy.text)")
+        #expect(WidgetHorizonView.inlineText(content.leading(with: .sleep)).hasSuffix("7 ч 20 мин · 10 декабря"))
+    }
+
     // MARK: Loading
 
     @Test func requestCarriesTheKeyAndNoLanguage() {
@@ -233,6 +240,7 @@ struct WidgetTests {
         let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
         let sizes: [(String, WidgetFamily, CGSize)] = [("small", .systemSmall, .init(width: 170, height: 170)), ("medium", .systemMedium, .init(width: 364, height: 170)),
                                                        ("small-se", .systemSmall, .init(width: 148, height: 148)), ("medium-se", .systemMedium, .init(width: 321, height: 148)),
+                                                       ("large", .systemLarge, .init(width: 364, height: 382)), ("large-se", .systemLarge, .init(width: 321, height: 324)),
                                                        ("rectangular", .accessoryRectangular, .init(width: 172, height: 76)), ("circular", .accessoryCircular, .init(width: 76, height: 76))]
         let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
         for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })

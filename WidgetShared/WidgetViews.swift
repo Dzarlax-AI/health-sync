@@ -26,7 +26,9 @@ struct WidgetHorizonView: View {
         switch family {
         case .accessoryCircular: circular(content)
         case .accessoryRectangular: rectangular(content)
+        case .accessoryInline: Text(verbatim: Self.inlineText(content)).privacySensitive()
         case .systemSmall: small(content)
+        case .systemLarge: large(content)
         default: medium(content)
         }
     }
@@ -43,9 +45,11 @@ struct WidgetHorizonView: View {
         .foregroundStyle(WidgetColor.text)
     }
 
-    private func row(_ value: WidgetContent.Value) -> some View {
+    /// `oneLine` puts the date beside the title: the large widget has four rows.
+    private func row(_ value: WidgetContent.Value, oneLine: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            VStack(alignment: .leading, spacing: 0) {
+            let layout = oneLine ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            layout {
                 Text(verbatim: value.title).font(.system(size: 13, weight: .semibold))
                 if let caption = value.caption { captionText(caption) }
             }
@@ -86,6 +90,28 @@ struct WidgetHorizonView: View {
         .foregroundStyle(WidgetColor.text)
     }
 
+    /// Every value the server sends, and the whole conclusion.
+    private func large(_ content: WidgetContent) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                if let first = content.values.first { lead(first) }
+                Spacer(minLength: 0)
+                if let at = content.generatedAt { time(at) }
+            }
+            Spacer(minLength: 8)
+            VStack(spacing: 6) {
+                ForEach(content.values.dropFirst()) { row($0, oneLine: true) }
+            }
+            if let conclusion = content.conclusion {
+                Text(verbatim: conclusion).font(.system(size: 17, weight: .semibold))
+                    .lineLimit(3).minimumScaleFactor(0.75).privacySensitive()
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(WidgetColor.text)
+    }
+
     private func time(_ at: Date) -> some View {
         Text(at, format: .dateTime.hour().minute()).font(.system(size: 11)).foregroundStyle(WidgetColor.secondary)
             .accessibilityLabel(Text(verbatim: WidgetText.string("Updated at \(at.formatted(date: .omitted, time: .shortened))")))
@@ -109,6 +135,15 @@ struct WidgetHorizonView: View {
     }
 
     // MARK: Lock Screen
+
+    /// The line above the clock. A value of an earlier day keeps its date.
+    static func inlineText(_ content: WidgetContent) -> String {
+        content.values.first.map(lineText) ?? ""
+    }
+
+    private static func lineText(_ value: WidgetContent.Value) -> String {
+        "\(value.title) \(value.text)" + (value.caption.map { " · \($0)" } ?? "")
+    }
 
     @ViewBuilder private func circular(_ content: WidgetContent) -> some View {
         if let first = content.values.first {
@@ -166,14 +201,16 @@ struct WidgetHorizonView: View {
     }
 
     private func line(_ value: WidgetContent.Value) -> some View {
-        Text(verbatim: "\(value.title) \(value.text)" + (value.caption.map { " · \($0)" } ?? ""))
+        Text(verbatim: Self.lineText(value))
             .minimumScaleFactor(0.6).privacySensitive()
     }
 
     // MARK: No content
 
     @ViewBuilder private func message(_ text: String) -> some View {
-        if family == .accessoryCircular {
+        if family == .accessoryInline {
+            Text(verbatim: text)
+        } else if family == .accessoryCircular {
             Image(systemName: "heart").font(.title2).accessibilityLabel(Text(verbatim: text))
         } else {
             Text(verbatim: text)
@@ -190,19 +227,27 @@ struct WidgetHorizonBackground: View {
 
     var body: some View {
         GeometryReader { proxy in
-            Image(family == .systemSmall ? "WidgetHorizonSmall" : "WidgetHorizonMedium")
+            Image(picture)
                 .resizable()
                 .scaledToFill()
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .clipped()
                 .overlay {
                     LinearGradient(stops: [.init(color: WidgetColor.background.opacity(0.25), location: 0),
-                                           .init(color: WidgetColor.background.opacity(0.08), location: 0.4),
-                                           .init(color: WidgetColor.background, location: 0.88)],
+                                           .init(color: WidgetColor.background.opacity(0.08), location: family == .systemLarge ? 0.3 : 0.4),
+                                           .init(color: WidgetColor.background, location: family == .systemLarge ? 0.7 : 0.88)],
                                    startPoint: .top, endPoint: .bottom)
                 }
         }
         .accessibilityHidden(true)
+    }
+
+    private var picture: String {
+        switch family {
+        case .systemSmall: "WidgetHorizonSmall"
+        case .systemLarge: "WidgetHorizonLarge"
+        default: "WidgetHorizonMedium"
+        }
     }
 }
 
