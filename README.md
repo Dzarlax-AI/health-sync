@@ -47,7 +47,7 @@ Settings includes background status and recent diagnostic events to help disting
 ## Setup
 
 1. Open `health-sync.xcodeproj` in Xcode and select your signing team.
-2. Verify the **HealthKit**, **HealthKit Background Delivery** and **Background Modes** capabilities. The repository includes HealthKit entitlements and the `fetch` / `processing` background modes.
+2. Verify the **HealthKit**, **HealthKit Background Delivery** and **Background Modes** capabilities. The repository includes HealthKit entitlements and the `fetch` / `processing` / `remote-notification` background modes.
 3. Build and run on your iPhone.
 4. In Settings, enter your server URL (for example, `https://your-health-dashboard.example.com`) and the API key issued for your server account. Check the displayed account information.
 5. Grant HealthKit read access, choose the metric categories and workout options you want to upload, then run a manual sync.

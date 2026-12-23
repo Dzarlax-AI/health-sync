@@ -11,8 +11,22 @@ enum WidgetRefresh {
 
     /// Called with every read of the configuration; nil means signed out.
     static func setConnection(_ connection: WidgetConnection?) {
-        guard !SyncRuntime.isTestMode, WidgetStore.shared.setConnection(connection) else { return }
+        guard !SyncRuntime.isTestMode else { return }
+        guard WidgetStore.shared.setConnection(connection) else { return }
         reload()
+    }
+
+    /// What the widget may send by itself. Called with every read of the
+    /// configuration and after every sync.
+    static func setUpload(_ config: SyncConfiguration, appSentAt: Date?) {
+        guard !SyncRuntime.isTestMode else { return }
+        WidgetStore.shared.setUploadPlan(uploadPlan(config, appSentAt: appSentAt))
+    }
+
+    static func uploadPlan(_ config: SyncConfiguration, appSentAt: Date?) -> WidgetUploadPlan? {
+        guard !config.viewerOnly, config.backgroundEnabled else { return nil }
+        let groups = config.metricGroups.subtracting([.sleep]).map(\.rawValue).sorted()
+        return groups.isEmpty ? nil : WidgetUploadPlan(groups: groups, appSentAt: appSentAt)
     }
 
     static func afterSync(_ outcome: SyncOutcome, now: Date = Date()) {

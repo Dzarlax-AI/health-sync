@@ -48,6 +48,7 @@ nonisolated struct WidgetStore: Sendable {
         let old = connection()
         if old == .locked || old == new.map(Connection.ready) ?? .signedOut { return false }
         clearContent()
+        setUploadPlan(nil)
         guard let new, let data = try? JSONEncoder().encode(new) else {
             SecItemDelete(query as CFDictionary)
             return true
@@ -96,6 +97,8 @@ nonisolated struct WidgetStore: Sendable {
     struct Run: Codable, Equatable, Sendable {
         let at: Date
         let health: HealthRead
+        /// Readings the widget sent in this run.
+        var sent: Int?
     }
 
     private var defaults: UserDefaults? { UserDefaults(suiteName: Self.group) }

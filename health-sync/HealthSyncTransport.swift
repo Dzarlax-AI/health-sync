@@ -5,8 +5,11 @@ import Foundation
 /// local checkpoint can advance.
 final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCandidateUploading, SyncRequestExporting {
     private let session: URLSession
+    /// Names the sender when it is not the app itself.
+    private let automationName: String?
 
-    init(session: URLSession? = nil) {
+    init(session: URLSession? = nil, automationName: String? = nil) {
+        self.automationName = automationName
         if let session {
             self.session = session
         } else {
@@ -186,6 +189,7 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
         request.httpBody = body
         request.setValue(metricsContract, forHTTPHeaderField: healthMetricsContractHeader)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(automationName, forHTTPHeaderField: "automation-name")
         if let session {
             request.setValue(session.id, forHTTPHeaderField: "X-Sync-Session")
             request.setValue(String(session.total), forHTTPHeaderField: "X-Sync-Session-Total")

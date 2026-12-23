@@ -66,7 +66,7 @@ nonisolated struct WidgetLoader: Sendable {
     static func request(_ connection: WidgetConnection) -> URLRequest {
         var request = URLRequest(url: connection.endpoint.appending(path: "api/screens/widget")
             .appending(queryItems: [URLQueryItem(name: "catalog", value: "5")]),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue(connection.key, forHTTPHeaderField: "X-API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request

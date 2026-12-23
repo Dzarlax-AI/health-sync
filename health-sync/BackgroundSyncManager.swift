@@ -215,6 +215,14 @@ final class BackgroundSyncManager {
         run.start()
     }
 
+    /// A silent push. The server asked because data is missing, so this sync is
+    /// not skipped after a recent one; a locked phone retries after the unlock.
+    func handleSyncWake(completion: @escaping (Bool) -> Void) {
+        guard settings.enabled else { completion(false); return }
+        BackgroundSyncDiagnostics.shared.record(.serverWake)
+        handleObserver(completion: { completion(true) }, failed: false, reason: .backgroundTask, recordTrigger: false)
+    }
+
     private func handleObserver(completion: @escaping () -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,
                                 intent: BackgroundRetryIntent = BackgroundRetryIntent()) {
         let acknowledgement = BackgroundCompletion { _ in completion() }

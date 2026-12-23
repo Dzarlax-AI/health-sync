@@ -155,6 +155,46 @@ struct WidgetTests {
 
     // MARK: App side
 
+    @Test func widgetSendsOnlyWhatTheAppHasNotJustSent() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
+        func start(app: Double?, sent: Double? = nil, tried: Double? = nil) -> Date? {
+            WidgetUploadPlan(groups: ["vitals"], appSentAt: app.map(ago))
+                .start(now: now, sentAt: sent.map(ago), triedAt: tried.map(ago))
+        }
+        #expect(start(app: 0.2) == nil)
+        #expect(start(app: 5, tried: 0.1) == nil)
+        #expect(start(app: 5) == ago(7))
+        #expect(start(app: 5, sent: 1, tried: 1) == ago(3))
+        // A long silence, or an app that never sent, is cut: the app sends the rest.
+        #expect(start(app: 40) == ago(12))
+        #expect(start(app: nil) == ago(12))
+        // A clock that was set back must not stop the widget.
+        #expect(start(app: -3, tried: -3) == ago(12))
+        #expect(WidgetUploadPlan(groups: [], appSentAt: nil).start(now: now, sentAt: nil, triedAt: nil) == nil)
+    }
+
+    @Test func widgetSendsOnlyWhatThePersonAllowsAndNeverSleep() throws {
+        func plan(groups: Set<MetricGroup> = [.vitals, .sleep, .activity], background: Bool = true, viewer: Bool = false) throws -> WidgetUploadPlan? {
+            WidgetRefresh.uploadPlan(SyncConfiguration(
+                endpoint: try #require(URL(string: "https://health.example")), apiKey: "k", fingerprint: "f", metricGroups: groups,
+                workoutsEnabled: true, backgroundEnabled: background, syncOnLaunch: true, interval: 900,
+                workoutHRTimeline: true, viewerOnly: viewer), appSentAt: nil)
+        }
+        #expect(try plan()?.groups == ["activity", "vitals"])
+        #expect(try plan(groups: [.sleep]) == nil)
+        #expect(try plan(background: false) == nil)
+        #expect(try plan(viewer: true) == nil)
+    }
+
+    @Test func onlyTheSilentPushStartsASync() {
+        #expect(PushNotificationConstants.isSyncWake(["kind": "sync_wake", "aps": ["content-available": 1]]))
+        #expect(!PushNotificationConstants.isSyncWake(["kind": "morning_report"]))
+        #expect(!PushNotificationConstants.isSyncWake([:]))
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
+        #expect(modes?.contains("remote-notification") == true)
+    }
+
     @Test func syncsAskForARefreshAtMostTwiceAnHour() {
         let now = Date(timeIntervalSince1970: 1_000_000), sent = SyncOutcome.accepted(points: 3, workouts: 0)
         #expect(WidgetRefresh.shouldReload(after: sent, last: nil, now: now))

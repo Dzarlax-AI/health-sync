@@ -161,8 +161,15 @@ the content rules and the views.
   keeps the copy in step; signing out or changing the account removes the stored values.
 - **Refresh**: every 30 minutes by the widget itself, after a sync that sent data
   (at most every 30 minutes) and on leaving the app. iOS may allow fewer.
-- **The widget does not wake the app.** Each run also asks HealthKit whether oxygen is
-  readable and counts the answer for the hidden diagnostics screen; it sends nothing.
+- **The widget does not wake the app; it sends readings itself** (`WidgetUpload`): what is
+  new since the last upload, at most the last 12 hours and once in 15 minutes, with the
+  app's own reader and uploader (files of `health-sync/` listed as members of the widget
+  target in the project). Never sleep or workouts, and it never moves the app's cursor, so
+  the app sends everything again and the server drops repeats. `WidgetUploadPlan` is the
+  permission the app writes: none in view only or with background sync off. Its header
+  `automation-name: widget` tells the server that the app itself is still silent.
+- **Silent push** (`sync_wake`, `AppDelegate`): the server sends it after two hours without
+  data; the app syncs within about 30 seconds. iOS drops it when the app was force-quit.
 - **SwiftData stays in the app's own folder** (`SyncHistoryStore.configuration`): with an
   App Group in the entitlements the default store moves to the shared folder and starts empty.
 - **Versions**: `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` of the extension must

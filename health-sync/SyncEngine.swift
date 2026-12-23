@@ -188,6 +188,7 @@ final class SyncEngine {
             state = loaded; lastSync = later(loaded.metrics.acceptedAt, loaded.workouts.acceptedAt)
             lastPointCount = loaded.metrics.acceptedCount + loaded.workouts.acceptedCount
             publish(config, loaded)
+            if productionComposition { WidgetRefresh.setUpload(config, appSentAt: loaded.metrics.acceptedAt) }
             if timer != nil { startForegroundTimer() }
             if productionComposition { BackgroundSyncManager.shared.applyConfiguration() }
         } catch { setStateFailure() }
@@ -865,7 +866,10 @@ final class SyncEngine {
         else if case .disabled = metrics, case .disabled = workouts { result = .disabled }
         else { result = .acceptedNoData }
         record(result, config)
-        if productionComposition { WidgetRefresh.afterSync(result) }
+        if productionComposition {
+            WidgetRefresh.setUpload(config, appSentAt: state?.metrics.acceptedAt)
+            WidgetRefresh.afterSync(result)
+        }
         return result
     }
 

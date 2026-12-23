@@ -1667,6 +1667,29 @@
         }
       }
     },
+    "Woken by the server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Woken by the server"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разбужено сервером"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probudio server"
+          }
+        }
+      }
+    },
     "Background upload accepted": {
       "extractionState": "manual",
       "localizations": {

@@ -139,6 +139,8 @@ enum DiagnosticsReportBuilder {
         return DiagnosticsSection(title: "Widget", rows: [
             Row(label: "runs in 24 h", value: String(runs.count)),
             Row(label: "last run", value: date(runs.last?.at)),
+            Row(label: "runs that sent readings", value: String(runs.count { ($0.sent ?? 0) > 0 })),
+            Row(label: "last sent", value: date(runs.last { ($0.sent ?? 0) > 0 }?.at)),
             Row(label: "health readable", value: count(.readable)),
             Row(label: "health locked", value: count(.locked)),
             Row(label: "health not asked", value: count(.notAsked)),

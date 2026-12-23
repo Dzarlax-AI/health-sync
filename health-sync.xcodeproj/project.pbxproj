@@ -70,6 +70,28 @@
 			);
 			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
 		};
+		DDF2A01030E0000000E78E5 /* Exceptions for "health-sync" folder in "health-sync-widget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				HealthKitBackfill.swift,
+				HealthKitIngress.generated.swift,
+				HealthKitManager.swift,
+				HealthSyncTransport.swift,
+				HistoryUpload.swift,
+				MetricSource.swift,
+				NoRedirectDelegate.swift,
+				ServerPayload.swift,
+				SleepCandidateCapture.swift,
+				SleepCandidatePacket.swift,
+				SummedSampleDedup.swift,
+				SyncContracts.swift,
+				SyncModels.swift,
+				SyncStateStore.swift,
+				ViewerMode.swift,
+				WorkoutSync.swift,
+			);
+			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -77,6 +99,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				DDF294342F9663B0001E78E5 /* Exceptions for "health-sync" folder in "health-sync" target */,
+				DDF2A01030E0000000E78E5 /* Exceptions for "health-sync" folder in "health-sync-widget" target */,
 			);
 			path = "health-sync";
 			sourceTree = "<group>";
