@@ -109,15 +109,22 @@ extension View {
     /// Content dissolves over a short top edge instead of being cut hard
     /// under the floating back button; the clip keeps the status bar inset
     /// itself untouched, which a system scroll-edge material would repaint.
+    /// The bottom stays open: content scrolls on under the floating tab bar.
     func domainScrollViewport(_ appearance: DomainAppearance) -> some View {
-        clipped()
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, Color.dsHorizonBackground], startPoint: .top, endPoint: .bottom)
-                        .frame(height: DomainScrollEdge.fadeHeight)
-                    Rectangle()
-                }
+        scrollViewport(topFade: DomainScrollEdge.fadeHeight)
+    }
+
+    /// Cuts scrolled content at the top inset only. `clipped()` would also cut
+    /// it above the tab bar and leave an empty strip around the bar.
+    func scrollViewport(topFade: CGFloat = 0) -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: topFade)
+                Rectangle()
             }
+            .padding(.bottom, -DomainScrollEdge.belowBottomInset)
+        }
     }
 
     func domainSurface(_ appearance: DomainAppearance) -> some View {
@@ -131,6 +138,8 @@ extension View {
 enum DomainScrollEdge {
     /// Matches the pages' resting top padding, so nothing fades at rest.
     static let fadeHeight: CGFloat = .dsSpacing
+    /// More than the tab bar and the home indicator take on any device.
+    static let belowBottomInset: CGFloat = 200
 }
 
 struct DomainPageHeader: View {
