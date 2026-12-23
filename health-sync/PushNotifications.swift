@@ -12,6 +12,9 @@ enum PushNotificationConstants {
     static let inboxContractVersion = 2
     static let enabledDefaultsKey = "morningPushEnabled"
 
+    /// The kind of the silent push; it has no text and never opens a screen.
+    static func isSyncWake(_ userInfo: [AnyHashable: Any]) -> Bool { userInfo["kind"] as? String == "sync_wake" }
+
     static let deviceIDAccount = "health-sync.push.device-id"
     static let activeRegistrationAccount = "health-sync.push.active-registration"
     static let pendingDeregistrationsAccount = "health-sync.push.pending-deregistrations"

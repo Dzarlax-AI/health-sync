@@ -42,6 +42,13 @@ final class SyncHistoryRecord {
 
 @MainActor
 final class SyncHistoryStore {
+    /// The store stays in the app's own folder. With an App Group in the entitlements
+    /// SwiftData would move to the shared one by itself and start with an empty history.
+    static func configuration() -> ModelConfiguration { ModelConfiguration(groupContainer: .none) }
+    static func makeContainer() throws -> ModelContainer {
+        try ModelContainer(for: SyncHistoryRecord.self, configurations: configuration())
+    }
+
     private let legacyHistoryKey = "health-sync.history"
     private let migrationKey = "health-sync.history-migrated-to-swiftdata.v1"
     private let limit = 50
@@ -53,7 +60,7 @@ final class SyncHistoryStore {
         self.defaults = defaults
         if let container {
             self.context = ModelContext(container)
-        } else if let container = try? ModelContainer(for: SyncHistoryRecord.self) {
+        } else if let container = try? Self.makeContainer() {
             self.context = ModelContext(container)
         } else {
             self.context = nil

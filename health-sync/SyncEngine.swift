@@ -174,8 +174,12 @@ final class SyncEngine {
             return
         } catch {
             state = nil; clearVisibleAccountState(); uiState = Self.ui(metrics: .idle, workouts: .idle, configured: false, syncing: isSyncing)
+            if productionComposition { WidgetRefresh.setConnection(nil) }
             return
         }
+        if productionComposition { WidgetRefresh.setConnection(WidgetConnection(endpoint: config.endpoint, key: config.apiKey)) }
+        // A permission taken back, whole or in part, counts even if the saved state cannot be read.
+        if productionComposition { WidgetRefresh.setUpload(config, appSentAt: WidgetStore.shared.uploadPlan?.appSentAt) }
         do {
             if historyScope != nil && historyScope != config.accountScope { clearVisibleAccountState() }
             historyScope = config.accountScope
@@ -186,6 +190,7 @@ final class SyncEngine {
             state = loaded; lastSync = later(loaded.metrics.acceptedAt, loaded.workouts.acceptedAt)
             lastPointCount = loaded.metrics.acceptedCount + loaded.workouts.acceptedCount
             publish(config, loaded)
+            if productionComposition { WidgetRefresh.setUpload(config, appSentAt: loaded.metrics.acceptedAt) }
             if timer != nil { startForegroundTimer() }
             if productionComposition { BackgroundSyncManager.shared.applyConfiguration() }
         } catch { setStateFailure() }
@@ -862,7 +867,12 @@ final class SyncEngine {
         else if case .accepted = workouts { result = .accepted(points: metricCount, workouts: workoutCount) }
         else if case .disabled = metrics, case .disabled = workouts { result = .disabled }
         else { result = .acceptedNoData }
-        record(result, config); return result
+        record(result, config)
+        if productionComposition {
+            if isCurrent(config) { WidgetRefresh.setUpload(config, appSentAt: state?.metrics.acceptedAt) }
+            WidgetRefresh.afterSync(result)
+        }
+        return result
     }
 
     /// UI tests only: a sync as the screens see it, without HealthKit or a request.

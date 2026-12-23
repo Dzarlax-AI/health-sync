@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import UIKit
 import UserNotifications
 
@@ -29,7 +28,6 @@ struct HealthSyncApp: App {
                 .preferredColorScheme(testColorSchemeOverride)
 
         }
-        .modelContainer(for: SyncHistoryRecord.self)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
@@ -54,6 +52,7 @@ struct HealthSyncApp: App {
             case .background, .inactive:
                 SyncEngine.shared.stopForegroundTimer()
                 if phase == .background {
+                    WidgetRefresh.afterLeavingApp()
                     // Deep history runs only in the foreground (D8); so does
                     // the Diagnostics export, which stops cleanly instead of hanging.
                     SyncEngine.shared.pauseHistoryUpload()

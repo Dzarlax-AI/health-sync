@@ -48,6 +48,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Non-fatal: Inbox and Today remain functional without remote push.
     }
 
+    /// The server sends a silent push when it has not heard from the app for a
+    /// while. iOS gives about 30 seconds, and none at all to a force-quit app.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard !SyncRuntime.isTestMode, !ViewerMode.isOn, PushNotificationConstants.isSyncWake(userInfo) else {
+            completionHandler(.noData)
+            return
+        }
+        BackgroundSyncManager.shared.handleSyncWake { completionHandler($0 ? .newData : .failed) }
+    }
+
     // UNUserNotificationCenterDelegate — display notifications in foreground
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
