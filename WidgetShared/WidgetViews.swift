@@ -45,16 +45,16 @@ struct WidgetHorizonView: View {
         .foregroundStyle(WidgetColor.text)
     }
 
-    /// `oneLine` puts the date beside the title: the large widget has four rows.
-    private func row(_ value: WidgetContent.Value, oneLine: Bool = false) -> some View {
+    /// The large widget has four rows, so the date stands beside the title.
+    private func row(_ value: WidgetContent.Value, large: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            let layout = oneLine ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            let layout = large ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             layout {
-                Text(verbatim: value.title).font(.system(size: 13, weight: .semibold))
+                Text(verbatim: value.title).font(.system(size: large ? 16 : 13, weight: .semibold))
                 if let caption = value.caption { captionText(caption) }
             }
             Spacer(minLength: 4)
-            Text(verbatim: value.text).font(.system(size: 22, weight: .bold, design: .rounded)).privacySensitive()
+            Text(verbatim: value.text).font(.system(size: large ? 26 : 22, weight: .bold, design: .rounded)).privacySensitive()
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -98,14 +98,14 @@ struct WidgetHorizonView: View {
                 Spacer(minLength: 0)
                 if let at = content.generatedAt { time(at) }
             }
-            Spacer(minLength: 8)
-            VStack(spacing: 6) {
-                ForEach(content.values.dropFirst()) { row($0, oneLine: true) }
-            }
             if let conclusion = content.conclusion {
-                Text(verbatim: conclusion).font(.system(size: 17, weight: .semibold))
+                Text(verbatim: conclusion).font(.system(size: 19, weight: .semibold))
                     .lineLimit(3).minimumScaleFactor(0.75).privacySensitive()
-                    .padding(.top, 12)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 8)
+            VStack(spacing: 12) {
+                ForEach(content.values.dropFirst()) { row($0, large: true) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,8 +234,8 @@ struct WidgetHorizonBackground: View {
                 .clipped()
                 .overlay {
                     LinearGradient(stops: [.init(color: WidgetColor.background.opacity(0.25), location: 0),
-                                           .init(color: WidgetColor.background.opacity(0.08), location: family == .systemLarge ? 0.3 : 0.4),
-                                           .init(color: WidgetColor.background, location: family == .systemLarge ? 0.7 : 0.88)],
+                                           .init(color: WidgetColor.background.opacity(0.08), location: family == .systemLarge ? 0.25 : 0.4),
+                                           .init(color: WidgetColor.background, location: family == .systemLarge ? 0.6 : 0.88)],
                                    startPoint: .top, endPoint: .bottom)
                 }
         }
