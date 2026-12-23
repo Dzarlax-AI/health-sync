@@ -61,7 +61,7 @@ final class SleepCandidateDelivery {
             // Known before deletion evidence is matched against stored nights.
             ledger.noteFirstPartySources(capture.firstPartySourceIDs)
             var captured = capture
-            let scope = configuration.fingerprint
+            let scope = configuration.accountScope
             let fresh = SleepDeletionEvidence(fingerprint: scope, now: sampleReadStartedAt)
             var evidence = ledger.deletionEvidence.flatMap { $0.belongs(to: scope) ? $0 : nil } ?? fresh
             do {

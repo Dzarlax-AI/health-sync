@@ -171,6 +171,7 @@ final class SettingsScreenUITests: XCTestCase {
         connect.tap()
         XCTAssertTrue(app.navigationBars["Account & server"].appears(timeout: 5))
         XCTAssertTrue(app.textFields["https://health.example.com"].appears(timeout: 5))
+        XCTAssertTrue(app.buttons["settings-browser-sign-in"].exists)
         XCTAssertTrue(app.secureTextFields["your-secret-key"].exists)
         XCTAssertTrue(app.buttons["settings-test-connection"].exists)
         goBack(app)

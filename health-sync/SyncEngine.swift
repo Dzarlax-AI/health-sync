@@ -47,7 +47,7 @@ final class SyncEngine {
     private var task: Task<SyncOutcome, Never>?
     private var activeFingerprint: String?
     private var runOwner: UUID?
-    private var historyFingerprint: String?
+    private var historyScope: String?
     private var activeMetricsSince: Date?
     private var activeWorkoutsSince: Date?
     private var lastActiveLaunch: Date?
@@ -96,8 +96,8 @@ final class SyncEngine {
     static let rejectedRetryFloor: TimeInterval = 60 * 60
 
     private func recentlySynced(_ config: SyncConfiguration) -> Bool {
-        guard let current = (state?.fingerprint == config.fingerprint ? state : nil)
-                ?? (try? stateStore.load(fingerprint: config.fingerprint)),
+        guard let current = (state?.fingerprint == config.accountScope ? state : nil)
+                ?? (try? stateStore.load(fingerprint: config.accountScope)),
               current.fullResyncStart == nil,
               current.metrics.failure == nil || isOnlyOversizedFailure(current), current.metrics.pendingSince == nil,
               current.workouts.failure == nil, current.workouts.pendingSince == nil,
@@ -177,11 +177,11 @@ final class SyncEngine {
             return
         }
         do {
-            if historyFingerprint != nil && historyFingerprint != config.fingerprint { clearVisibleAccountState() }
-            historyFingerprint = config.fingerprint
+            if historyScope != nil && historyScope != config.accountScope { clearVisibleAccountState() }
+            historyScope = config.accountScope
             let loaded = try loadState(config)
             discardStaleHistoryRequest(config, loaded)
-            history = loadVisibleHistory(config.fingerprint)
+            history = loadVisibleHistory(config.accountScope)
             legacyHistory = loadLegacyHistory()
             state = loaded; lastSync = later(loaded.metrics.acceptedAt, loaded.workouts.acceptedAt)
             lastPointCount = loaded.metrics.acceptedCount + loaded.workouts.acceptedCount
@@ -394,7 +394,7 @@ final class SyncEngine {
         defer { deferredSleepCaptures.removeAll() }
         var result: SyncOutcome = .acceptedNoData
         while !Task.isCancelled {
-            guard var current = state, current.fingerprint == config.fingerprint else { return configurationFailure() }
+            guard var current = state, current.fingerprint == config.accountScope else { return configurationFailure() }
             let generation = current.requestedGeneration
             // A new pass reads fresh data; the next observer burst may queue
             // one more follow-up.
@@ -411,7 +411,7 @@ final class SyncEngine {
             result = await runOne(config: config, cutoff: cutoff, reason: reason)
             guard isCurrent(config) else { return configurationFailure() }
             if Task.isCancelled { return await cancelled(config) }
-            guard let after = state, after.fingerprint == config.fingerprint else { return configurationFailure() }
+            guard let after = state, after.fingerprint == config.accountScope else { return configurationFailure() }
             if after.requestedGeneration <= generation {
                 var completed = after
                 completed.completedGeneration = generation
@@ -567,7 +567,7 @@ final class SyncEngine {
 
     private func sendMetrics(_ config: SyncConfiguration, _ cutoff: Date, _ reason: SyncReason) async -> ChannelResult {
         guard !config.metricGroups.isEmpty else { return .disabled }
-        guard var current = state, current.fingerprint == config.fingerprint else { return .deferred(configurationFailureValue) }
+        guard var current = state, current.fingerprint == config.accountScope else { return .deferred(configurationFailureValue) }
         if !reason.bypassesRetryDelay,
            let failure = current.metrics.failure,
            failure.code == .configuration || failure.code == .authorization || failure.code == .partialAck { return .deferred(failure) }
@@ -786,7 +786,7 @@ final class SyncEngine {
 
     private func sendWorkouts(_ config: SyncConfiguration, _ cutoff: Date, _ reason: SyncReason) async -> ChannelResult {
         guard config.workoutsEnabled else { return .disabled }
-        guard var current = state, current.fingerprint == config.fingerprint else { return .deferred(configurationFailureValue) }
+        guard var current = state, current.fingerprint == config.accountScope else { return .deferred(configurationFailureValue) }
         if !reason.bypassesRetryDelay,
            let failure = current.workouts.failure,
            failure.code == .configuration || failure.code == .authorization || failure.code == .partialAck { return .deferred(failure) }
@@ -847,8 +847,8 @@ final class SyncEngine {
     }
 
     private func failBoth(_ config: SyncConfiguration, _ cutoff: Date, _ error: Error) async -> SyncOutcome {
-        _ = await fail(.metrics, config, metricsSince(state ?? .empty(fingerprint: config.fingerprint), cutoff), error)
-        _ = await fail(.workouts, config, workoutsSince(state ?? .empty(fingerprint: config.fingerprint), cutoff), error)
+        _ = await fail(.metrics, config, metricsSince(state ?? .empty(fingerprint: config.accountScope), cutoff), error)
+        _ = await fail(.workouts, config, workoutsSince(state ?? .empty(fingerprint: config.accountScope), cutoff), error)
         let value = failure(error)
         return value.code == .locked ? .locked : .deferred(value)
     }
@@ -874,7 +874,7 @@ final class SyncEngine {
     private func count(_ result: ChannelResult) -> Int { if case .accepted(let n) = result { return n }; return 0 }
 
     private func record(_ result: SyncOutcome, _ config: SyncConfiguration) {
-        guard isCurrent(config), state?.fingerprint == config.fingerprint else { return }
+        guard isCurrent(config), state?.fingerprint == config.accountScope else { return }
         let date = clock()
         switch result {
         case .accepted(let p, let w): lastSync = date; lastPointCount = p + w; lastError = nil; recordHistory(.init(date: date, points: p + w, success: true, error: nil)); notify(p + w)
@@ -888,7 +888,7 @@ final class SyncEngine {
     }
 
     private func scheduleFollowUp(_ config: SyncConfiguration) throws {
-        guard var updated = state, updated.fingerprint == config.fingerprint else { throw SyncTransportError.configuration }
+        guard var updated = state, updated.fingerprint == config.accountScope else { throw SyncTransportError.configuration }
         updated.requestedGeneration += 1
         updated.followUpMetricsSince = earlier(updated.followUpMetricsSince, earlier(activeMetricsSince, updated.metrics.pendingSince))
         updated.followUpWorkoutsSince = earlier(updated.followUpWorkoutsSince, earlier(activeWorkoutsSince, updated.workouts.pendingSince))
@@ -896,13 +896,26 @@ final class SyncEngine {
     }
 
     private func loadState(_ config: SyncConfiguration) throws -> SyncPersistedState {
-        var loaded = try stateStore.load(fingerprint: config.fingerprint)
+        var loaded = try stateStore.load(fingerprint: config.accountScope)
         if loaded.initialSleepHistoryState == nil {
             let hasExistingCheckpoint = loaded.metrics.acceptedAt != nil ||
                 loaded.metrics.scannedThrough != nil ||
                 loaded.fullResyncStart != nil ||
                 loaded.fullResyncEnd != nil
             loaded.initialSleepHistoryState = hasExistingCheckpoint ? .notRequired : .pending
+        }
+        if loaded.credential != config.fingerprint {
+            // A new key of the same profile: the refusal was about the old key
+            // and must not keep holding automatic syncs back.
+            if loaded.credential != nil {
+                for channel in [\SyncPersistedState.metrics, \.workouts]
+                where [.configuration, .authorization].contains(loaded[keyPath: channel].failure?.code) {
+                    loaded[keyPath: channel].failure = nil
+                    loaded[keyPath: channel].lastAttemptStatus = nil
+                    lastError = nil // History keeps the failed attempt.
+                }
+            }
+            loaded.credential = config.fingerprint
         }
         // `load` deliberately returns a fresh state for a different account;
         // persist it immediately so A → B → A cannot revive A's pending work.
@@ -976,12 +989,17 @@ final class SyncEngine {
     }
 
     private func save(_ updated: SyncPersistedState, _ config: SyncConfiguration) -> Bool {
-        guard updated.fingerprint == config.fingerprint, isCurrent(config) else { return false }
+        guard updated.fingerprint == config.accountScope, isCurrent(config) else { return false }
         do { try stateStore.save(updated); transientPersistenceFailure = nil; state = updated; publish(config, updated); return true }
         catch { setStateFailure(); return false }
     }
 
-    private func isCurrent(_ config: SyncConfiguration) -> Bool { (try? configuration.snapshot()) == config }
+    /// The device id only matters to push: learning it must not cancel a sync.
+    private func isCurrent(_ config: SyncConfiguration) -> Bool {
+        guard var current = try? configuration.snapshot() else { return false }
+        current.deviceID = config.deviceID
+        return current == config
+    }
     /// acceptedAt is a receipt (wall-clock) time. After a delayed replay of an
     /// old interval it is newer than the data actually scanned, so only
     /// scannedThrough may advance the data cursor.
@@ -1009,11 +1027,11 @@ final class SyncEngine {
                 : .init(.credentialsUnavailable, .apiKeyUnavailable)
         }
         if let error = error as? SyncTransportError { switch error {
-        case .configuration, .unauthorized: return configurationFailureValue
+        case .configuration: return configurationFailureValue
         case .invalidAcknowledgement: return .init(.rejectedAck, .noAcknowledgement)
         case .partialAcknowledgement: return .init(.partialAck, .partialWorkoutUpload)
         case .cancelled: return cancelledFailure
-        case .redirected: return .init(.authorization, .authenticationRejected)
+        case .redirected, .unauthorized: return .init(.authorization, .authenticationRejected)
         case .http(let code, _):
             let transient = code == 408 || code == 429 || code >= 500
             return .init(transient ? .transport : .rejectedAck, .httpStatus(code))
@@ -1141,14 +1159,14 @@ final class SyncEngine {
         }
     }
     private func recordHistory(_ entry: SyncEntry) {
-        guard let config = try? configuration.snapshot(), state?.fingerprint == config.fingerprint else { return }
+        guard let config = try? configuration.snapshot(), state?.fingerprint == config.accountScope else { return }
         let returned = historyStore.append(entry)
         var accounts = defaults.dictionary(forKey: "health-sync.history-accounts.v1") as? [String: String] ?? [:]
-        accounts[entry.id.uuidString] = config.fingerprint
+        accounts[entry.id.uuidString] = config.accountScope
         let retained = Set(returned.map { $0.id.uuidString })
         accounts = accounts.filter { retained.contains($0.key) }
         defaults.set(accounts, forKey: "health-sync.history-accounts.v1")
-        history = returned.filter { accounts[$0.id.uuidString] == config.fingerprint }
+        history = returned.filter { accounts[$0.id.uuidString] == config.accountScope }
         legacyHistory = returned.filter { accounts[$0.id.uuidString] == nil }
     }
     private func loadVisibleHistory(_ fingerprint: String) -> [SyncEntry] {
@@ -1160,7 +1178,7 @@ final class SyncEngine {
         return historyStore.loadHistory().filter { accounts[$0.id.uuidString] == nil }
     }
     private func clearVisibleAccountState() {
-        history = []; legacyHistory = []; lastError = nil; lastSync = nil; lastPointCount = 0; historyFingerprint = nil; transientPersistenceFailure = nil
+        history = []; legacyHistory = []; lastError = nil; lastSync = nil; lastPointCount = 0; historyScope = nil; transientPersistenceFailure = nil
     }
     private func notify(_ count: Int) { guard defaults.bool(forKey: "notifyOnSync") else { return }; if let localNotificationHook { localNotificationHook(count); return }; guard !SyncRuntime.isTestMode else { return }; let content = UNMutableNotificationContent(); content.title = String(localized: "Health Sync"); content.body = String(localized: "Synced \(count) data points"); content.sound = .default; UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: content, trigger: nil)) }
 }
@@ -1447,7 +1465,7 @@ extension SyncEngine {
     }
 
     private func historyState(_ config: SyncConfiguration) -> SyncPersistedState? {
-        if let state, state.fingerprint == config.fingerprint { return state }
+        if let state, state.fingerprint == config.accountScope { return state }
         guard let loaded = try? loadState(config) else { return nil }
         state = loaded
         return loaded
@@ -1536,7 +1554,7 @@ extension SyncEngine {
         guard let wire = transport as? SyncRequestExporting else { return .failed(configurationFailureValue) }
         do {
             let inFlight: HistoryInFlightRequest
-            if let saved = historyInFlight.load(), saved.fingerprint == config.fingerprint,
+            if let saved = historyInFlight.load(), saved.fingerprint == config.accountScope,
                saved.jobID == job.id, saved.chunk == chunk {
                 // Saved bytes are resent exactly, unless the server can never
                 // accept them (a request saved by an older build).
@@ -1555,7 +1573,7 @@ extension SyncEngine {
                 case .tooLarge: return .tooLarge
                 case .request(let built, let points): request = built; count = points
                 }
-                inFlight = HistoryInFlightRequest(fingerprint: config.fingerprint, jobID: job.id, chunk: chunk,
+                inFlight = HistoryInFlightRequest(fingerprint: config.accountScope, jobID: job.id, chunk: chunk,
                                                   request: request, count: count)
                 do { try historyInFlight.save(inFlight) } catch { return .failed(stateFailureValue) }
             }
@@ -1610,7 +1628,7 @@ extension SyncEngine {
     /// account's unfinished job.
     private func discardStaleHistoryRequest(_ config: SyncConfiguration, _ loaded: SyncPersistedState) {
         guard let saved = historyInFlight.load() else { return }
-        if saved.fingerprint != config.fingerprint || loaded.historyJob?.id != saved.jobID
+        if saved.fingerprint != config.accountScope || loaded.historyJob?.id != saved.jobID
             || loaded.historyJob?.isFinished != false {
             historyInFlight.delete()
         }

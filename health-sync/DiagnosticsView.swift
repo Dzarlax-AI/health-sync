@@ -214,7 +214,7 @@ enum DiagnosticsCollector {
             server.fingerprint = config.fingerprint
             server.metricGroups = config.metricGroups
             server.workoutsEnabled = config.workoutsEnabled
-            syncState = try? SyncStateStore().load(fingerprint: config.fingerprint)
+            syncState = try? SyncStateStore().load(fingerprint: config.accountScope)
             let writer = SleepCandidateAuthorization.automatic(for: config, now: now)
             sleep = .init(uploadEnabled: config.metricGroups.contains(.sleep), profileID: writer.profileID,
                           peek: SleepCandidateJournal().peek(endpoint: config.endpoint, authorization: writer))

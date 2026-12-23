@@ -7,9 +7,12 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
 
     private let defaults: UserDefaults
     private let readAPIKey: @MainActor () throws -> String?
+    private let records: AccountRecordStore
 
-    init(defaults: UserDefaults = .standard, readAPIKey: @escaping @MainActor () throws -> String? = { try KeychainStore.shared.read() }) {
+    init(defaults: UserDefaults = .standard, records: AccountRecordStore? = nil,
+         readAPIKey: @escaping @MainActor () throws -> String? = { try KeychainStore.shared.read() }) {
         self.defaults = defaults
+        self.records = records ?? .shared
         self.readAPIKey = readAPIKey
     }
 
@@ -37,17 +40,25 @@ final class UserDefaultsSyncConfiguration: SyncConfigurationProviding {
         }
         let storedMinutes = defaults.object(forKey: "syncIntervalMinutes") as? Int
         let minutes = max(1, storedMinutes ?? 15)
+        let fingerprint = Self.fingerprint(endpoint: endpoint, apiKey: key)
+        let record = try records.record(for: fingerprint)
+        // A device key always has a record from sign-in. Without it the app
+        // cannot tell whose state is on this device: wait rather than start
+        // anew, which happened once when the record could not be found.
+        if record == nil, DeviceKey.matches(key) { throw APIKeyError.failure(errSecItemNotFound) }
         return SyncConfiguration(
             endpoint: endpoint,
             apiKey: key,
-            fingerprint: Self.fingerprint(endpoint: endpoint, apiKey: key),
+            fingerprint: fingerprint,
             metricGroups: groups,
             workoutsEnabled: !viewerOnly && bool("syncWorkouts", defaultValue: true),
             backgroundEnabled: !viewerOnly && bool("backgroundSync", defaultValue: true),
             syncOnLaunch: !viewerOnly && bool("syncOnLaunch", defaultValue: true),
             interval: TimeInterval(minutes * 60),
             workoutHRTimeline: bool("workoutHRTimeline", defaultValue: true),
-            viewerOnly: viewerOnly
+            viewerOnly: viewerOnly,
+            continuedScope: record.flatMap { $0.accountScope == fingerprint ? nil : $0.accountScope },
+            deviceID: record?.deviceID
         )
     }
 

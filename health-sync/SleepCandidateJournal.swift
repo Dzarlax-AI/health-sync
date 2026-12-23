@@ -26,17 +26,20 @@ struct SleepCandidateAuthorization: Equatable {
     var earlyObservations = false
     var notBefore: Date? = nil
 
-    /// The journal is partitioned by the endpoint and credential fingerprint,
+    /// The journal is partitioned by the endpoint and account scope,
     /// so packets never move to another server account. The enrollment is
     /// derived from the partition; the device-only Keychain marker written with
     /// the first journal survives a reinstall and reveals a recreated journal.
     static func automatic(for config: SyncConfiguration, now: Date = Date()) -> Self {
-        let profile = uuid(SleepCandidateCapture.digest(["health-sleep-writer-v1", config.fingerprint]))
+        let profile = uuid(SleepCandidateCapture.digest(["health-sleep-writer-v1", config.accountScope]))
         let partition = SleepCandidateJournal.partition(config.endpoint, profile)
         let enrollment = uuid(SleepCandidateCapture.digest(["health-sleep-enrollment-v1", partition]))
         let period = Int64((now.timeIntervalSince1970 / confirmationPeriod).rounded(.down))
+        // A new key starts a new confirmation, so a packet held because the
+        // old key was refused goes out at once.
         let confirmation = uuid(SleepCandidateCapture.digest(["health-sleep-confirmation-v1",
-                                                              enrollment.uuidString, String(period)]))
+                                                              enrollment.uuidString, String(period)]
+                                                             + (config.continuedScope == nil ? [] : [config.fingerprint])))
         return Self(profileID: profile, enrollment: enrollment, confirmation: confirmation,
                     verifiedBundleOnly: [], allowNewJournal: true, revisionBound: true,
                     observeConfirmedDeletions: true, earlyObservations: false, notBefore: historyFloor)

@@ -17,7 +17,7 @@ struct ReportSettingsView: View {
         ScrollView {
             VStack(spacing: .dsSpacingLg) {
                 if !isServerConfigured && !ViewerMode.isRequired {
-                    notice("Add the server URL and API key in Account & server to change these settings.",
+                    notice("Sign in under Account & server to change these settings.",
                            id: "report-not-configured")
                 }
                 if viewerMode {
