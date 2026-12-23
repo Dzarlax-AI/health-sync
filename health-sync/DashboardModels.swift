@@ -1221,11 +1221,14 @@ struct UserSettings: Decodable, Sendable {
     let username: String?
     let tenant: String?
     let isAdmin: Bool?
+    /// Sent only for a device key: the id push registration must use.
+    var deviceID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case timezone, username, tenant
         case reportLang = "report_lang"
         case isAdmin = "is_admin"
+        case deviceID = "device_id"
     }
 }
 

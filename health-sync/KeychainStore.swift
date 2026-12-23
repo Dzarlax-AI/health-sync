@@ -32,9 +32,12 @@ private struct SystemKeychainAccess: KeychainAccess {
 final class APIKeyStore {
     private let access: KeychainAccess
     // Preserve the existing item's identity during migration.
-    private let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "health-sync.api-key"]
+    private let query: [CFString: Any]
 
-    init(access: KeychainAccess) { self.access = access }
+    init(access: KeychainAccess, account: String = "health-sync.api-key") {
+        self.access = access
+        query = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: account]
+    }
 
     func read() throws -> String? {
         let (status, result) = access.copy(query.merging([kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]) { $1 })
@@ -78,6 +81,8 @@ final class APIKeyStore {
 @MainActor
 enum KeychainStore {
     static let shared = APIKeyStore(access: SystemKeychainAccess())
+    /// Contents belong to `AccountRecordStore`.
+    static let accountRecords = APIKeyStore(access: SystemKeychainAccess(), account: "health-sync.account-records.v1")
     /// The journal must belong to the enrollment in the device-only marker.
     /// `create` succeeds only when no marker exists yet; an existing matching
     /// marker without a journal means the journal was recreated.

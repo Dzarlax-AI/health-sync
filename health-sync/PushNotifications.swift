@@ -418,6 +418,7 @@ final class PushRegistrationManager {
     private let bundleIDProvider: () -> String
     private let localeProvider: () -> String
     private let now: () -> Date
+    private let issuedDeviceID: @MainActor (URL, String) -> String?
     private let onRegistrationWait: (() -> Void)?
     private let resetBadge: @MainActor () -> Void
     private struct InFlightDeregistration {
@@ -470,6 +471,10 @@ final class PushRegistrationManager {
             }
         },
         now: @escaping () -> Date = { Date() },
+        issuedDeviceID: @escaping @MainActor (URL, String) -> String? = { endpoint, key in
+            try? AccountRecordStore.shared.record(
+                for: UserDefaultsSyncConfiguration.fingerprint(endpoint: endpoint, apiKey: key))?.deviceID
+        },
         onRegistrationWait: (() -> Void)? = nil,
         resetBadge: @escaping @MainActor () -> Void = { AppBadgeSync.update(unreadCount: 0) }
     ) {
@@ -486,6 +491,7 @@ final class PushRegistrationManager {
         self.bundleIDProvider = bundleIDProvider
         self.localeProvider = localeProvider
         self.now = now
+        self.issuedDeviceID = issuedDeviceID
         self.onRegistrationWait = onRegistrationWait
         self.resetBadge = resetBadge
     }
@@ -915,7 +921,8 @@ final class PushRegistrationManager {
             let request: PushDeviceRegisterRequest
             var relayAttemptMeta: (attempt: PendingRelayGrantAttempt, grantID: String, relayURL: URL)? = nil
             do {
-                let deviceID = try ensureDeviceID()
+                // The server accepts a device key only with the id it issued.
+                let deviceID = try capturedConfig.deviceID ?? ensureDeviceID()
                 let requestHash: String
                 if case .relay(let relayURL) = resolvedTransport {
                     guard relayCoordinator.isAppAttestSupported else {
@@ -1286,6 +1293,8 @@ final class PushRegistrationManager {
                         try await self.deleteCall(item.deviceID, item.bindingID, item.endpoint, item.apiKey)
                     }
                     self.removePendingDeregistrations { $0.matchesTarget(item) }
+                } catch where self.cannotSucceed(item.deviceID, item.endpoint, item.apiKey, error) {
+                    self.removePendingDeregistrations { $0.matchesTarget(item) }
                 } catch {
                     // Proxy failures and denied requests do not confirm cleanup.
                 }
@@ -1372,6 +1381,8 @@ final class PushRegistrationManager {
             do {
                 try await cancelAttemptCall(attempt.deviceID, attempt.id, attempt.endpoint, attempt.apiKey)
                 try forgetRegistrationAttempt(attempt)
+            } catch where cannotSucceed(attempt.deviceID, attempt.endpoint, attempt.apiKey, error) {
+                try? forgetRegistrationAttempt(attempt)
             } catch {
                 // Keep the saved intent until the server confirms cleanup.
             }
@@ -1521,6 +1532,19 @@ final class PushRegistrationManager {
     private func savePendingDeregistrations(_ items: [PendingPushDeregistration]) throws {
         let data = items.isEmpty ? nil : try JSONEncoder().encode(items)
         try store.writeData(data, account: PushNotificationConstants.pendingDeregistrationsAccount)
+    }
+
+    /// Cleanup with a device key that no retry can complete. 401: the key was
+    /// revoked, which also removed its registrations. 403, only when the cleanup
+    /// names a device id other than the one the server issued to this key (the
+    /// id the phone used before signing in): the server never lets this key
+    /// touch it, and signing in already turned that registration off. Any other
+    /// refusal may come from a proxy and is retried.
+    private func cannotSucceed(_ deviceID: String, _ endpoint: URL, _ apiKey: String, _ error: Error) -> Bool {
+        guard DeviceKey.matches(apiKey), case ServerError.http(let status, _) = error else { return false }
+        if status == 401 { return true }
+        guard status == 403, let issued = issuedDeviceID(endpoint, apiKey) else { return false }
+        return issued.lowercased() != deviceID.lowercased()
     }
 
     private static func sha256Hex(_ value: String) -> String {

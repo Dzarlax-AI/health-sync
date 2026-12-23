@@ -1,6 +1,380 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Quick question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick question"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Короткий вопрос"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kratko pitanje"
+          }
+        }
+      }
+    },
+    "Use an API key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use an API key"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти по API-ключу"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijava API ključem"
+          }
+        }
+      }
+    },
+    "Sign in with browser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with browser"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через браузер"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijavi se preko pregledača"
+          }
+        }
+      }
+    },
+    "This app works with your own Health Dashboard server. It does not create an account or provide a hosted server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app works with your own Health Dashboard server. It does not create an account or provide a hosted server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение работает с вашим собственным сервером Health Dashboard. Оно не создаёт аккаунт и не предоставляет сервер."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikacija radi sa vašim Health Dashboard serverom. Ne kreira nalog niti obezbeđuje server."
+          }
+        }
+      }
+    },
+    "Ask your Health Dashboard server administrator for the server URL. In Settings, open Account & server, enter it and tap Sign in with browser. If your server offers only API keys, expand Use an API key, enter the key and tap Test connection. The app does not create server accounts or provide a hosted server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask your Health Dashboard server administrator for the server URL. In Settings, open Account & server, enter it and tap Sign in with browser. If your server offers only API keys, expand Use an API key, enter the key and tap Test connection. The app does not create server accounts or provide a hosted server."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Узнайте адрес сервера у администратора Health Dashboard. В настройках откройте «Аккаунт и сервер», введите адрес и нажмите «Войти через браузер». Если сервер принимает только API-ключи, раскройте «Войти по API-ключу», введите ключ и нажмите «Проверить подключение». Приложение не создаёт аккаунты на сервере и не предоставляет сервер."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatražite adresu od administratora Health Dashboard servera. U podešavanjima otvorite „Nalog i server”, unesite adresu i dodirnite „Prijavi se preko pregledača”. Ako server prihvata samo API ključeve, otvorite „Prijava API ključem”, unesite ključ i proverite vezu. Aplikacija ne kreira naloge na serveru niti obezbeđuje server."
+          }
+        }
+      }
+    },
+    "To see your data on another device, open Account & server there and choose View only before you sign in. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To see your data on another device, open Account & server there and choose View only before you sign in. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы смотреть данные на другом устройстве, откройте на нём «Аккаунт и сервер» и выберите «Только просмотр» до входа. Устройство покажет то, что уже есть на сервере. На iPhone, который собирает данные, оставьте «Отправлять и смотреть данные»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste podatke gledali na drugom uređaju, otvorite na njemu „Nalog i server” i izaberite „Samo pregled” pre prijave. Uređaj prikazuje ono što je već na serveru. Na iPhone-u koji prikuplja podatke ostavite „Slanje i pregled podataka”."
+          }
+        }
+      }
+    },
+    "The server no longer accepts this sign-in. Sign in again in Settings. Data that has not been sent is kept.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server no longer accepts this sign-in. Sign in again in Settings. Data that has not been sent is kept."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер больше не принимает этот вход. Войдите снова в настройках. Неотправленные данные сохранены."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server više ne prihvata ovu prijavu. Prijavite se ponovo u podešavanjima. Neposlati podaci su sačuvani."
+          }
+        }
+      }
+    },
+    "The server no longer accepts this sign-in. Sign in again in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server no longer accepts this sign-in. Sign in again in Settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер больше не принимает этот вход. Войдите снова в настройках."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server više ne prihvata ovu prijavu. Prijavite se ponovo u podešavanjima."
+          }
+        }
+      }
+    },
+    "Enter a server address that starts with https://.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a server address that starts with https://."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите адрес сервера, который начинается с https://."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unesite adresu servera koja počinje sa https://."
+          }
+        }
+      }
+    },
+    "This server does not support browser sign-in. Use an API key.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server does not support browser sign-in. Use an API key."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот сервер не поддерживает вход через браузер. Используйте API-ключ."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovaj server ne podržava prijavu preko pregledača. Koristite API ključ."
+          }
+        }
+      }
+    },
+    "Could not reach the server. Check the address and your internet connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach the server. Check the address and your internet connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с сервером. Проверьте адрес и подключение к интернету."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server nije dostupan. Proverite adresu i internet vezu."
+          }
+        }
+      }
+    },
+    "The server did not confirm the sign-in. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server did not confirm the sign-in. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сервер не подтвердил вход. Попробуйте ещё раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server nije potvrdio prijavu. Pokušajte ponovo."
+          }
+        }
+      }
+    },
+    "The new key did not pass the check. Your previous connection has not changed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new key did not pass the check. Your previous connection has not changed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый ключ не прошёл проверку. Прежнее подключение не изменилось."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novi ključ nije prošao proveru. Prethodna veza nije promenjena."
+          }
+        }
+      }
+    },
+    "The connection settings changed during sign-in. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection settings changed during sign-in. Try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки подключения изменились во время входа. Попробуйте ещё раз."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podešavanja veze su se promenila tokom prijave. Pokušajte ponovo."
+          }
+        }
+      }
+    },
+    "Signed out on this device only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed out on this device only"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выход только на этом устройстве"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odjava samo na ovom uređaju"
+          }
+        }
+      }
+    },
+    "The server could not be reached. To disconnect this device there too, remove it under Devices on the website.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not be reached. To disconnect this device there too, remove it under Devices on the website."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связаться с сервером не удалось. Чтобы отключить устройство и там, удалите его на сайте в разделе «Устройства»."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server nije dostupan. Da biste uređaj isključili i tamo, uklonite ga na sajtu u odeljku „Uređaji”."
+          }
+        }
+      }
+    },
+    "The app could not check the current key, so it cannot tell whose data is waiting to be sent. Try again. To start over, sign out, then sign in again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app could not check the current key, so it cannot tell whose data is waiting to be sent. Try again. To start over, sign out, then sign in again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение не смогло проверить текущий ключ и не знает, чьи данные ждут отправки. Попробуйте ещё раз. Чтобы начать заново, выйдите и войдите снова."
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikacija nije mogla da proveri trenutni ključ i ne zna čiji podaci čekaju slanje. Pokušajte ponovo. Da počnete iznova, odjavite se i ponovo se prijavite."
+          }
+        }
+      }
+    },
     "Choose a metric to see its chart.": {
       "localizations": {
         "en": {
@@ -173,28 +547,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Drugi uređaj"
-          }
-        }
-      }
-    },
-    "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "To see your data on another device, open Account & server there and choose View only before you enter the API key. The device shows what your server already has. Keep Send and view data on the iPhone that collects your Health data."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чтобы смотреть данные на другом устройстве, откройте на нём «Аккаунт и сервер» и выберите «Только просмотр» до ввода API-ключа. Устройство покажет то, что уже есть на сервере. На iPhone, который собирает данные, оставьте «Отправлять и смотреть данные»."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Da biste podatke gledali na drugom uređaju, otvorite na njemu „Nalog i server” i izaberite „Samo pregled” pre unosa API ključa. Uređaj prikazuje ono što je već na serveru. Na iPhone-u koji prikuplja podatke ostavite „Slanje i pregled podataka”."
           }
         }
       }
@@ -2819,46 +3171,46 @@
         }
       }
     },
-    "Add a server URL and API key before reading Health data.": {
+    "Sign in to your server before reading Health data.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a server URL and API key before reading Health data."
+            "value": "Sign in to your server before reading Health data."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавьте адрес сервера и ключ API перед чтением данных из «Здоровья»."
+            "value": "Войдите на свой сервер, прежде чем читать данные из «Здоровья»."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodajte adresu servera i API ključ pre čitanja Health podataka."
+            "value": "Prijavite se na svoj server pre čitanja podataka iz aplikacije Zdravlje."
           }
         }
       }
     },
-    "Add the server URL and API key to read dashboard data.": {
+    "Enter the server address and sign in.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key to read dashboard data."
+            "value": "Enter the server address and sign in."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавьте URL сервера и API-ключ, чтобы читать данные дашборда."
+            "value": "Введите адрес сервера и войдите."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodajte URL servera i API ključ da biste čitali podatke kontrolne table."
+            "value": "Unesite adresu servera i prijavite se."
           }
         }
       }
@@ -3331,28 +3683,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Povezano"
-          }
-        }
-      }
-    },
-    "Connection details": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connection details"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Детали подключения"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detalji veze"
           }
         }
       }
@@ -8241,28 +8571,6 @@
         }
       }
     },
-    "Sleep context": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sleep context"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Контекст сна"
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontekst sna"
-          }
-        }
-      }
-    },
     "Accurate": {
       "localizations": {
         "en": {
@@ -9341,28 +9649,6 @@
         }
       }
     },
-    "A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A compatible Health Dashboard server and an API key from its administrator are required. This app does not create an account or provide a hosted server."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нужны совместимый сервер Health Dashboard и API-ключ от его администратора. Приложение не создаёт аккаунт и не предоставляет сервер."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Potrebni su kompatibilan Health Dashboard server i API ključ njegovog administratora. Aplikacija ne kreira nalog niti obezbeđuje server."
-          }
-        }
-      }
-    },
     "Apple Health access": {
       "localizations": {
         "en": {
@@ -9693,28 +9979,6 @@
         }
       }
     },
-    "Ask your Health Dashboard server administrator for the server URL and an API key. In Settings, expand Connection details, enter them and tap Test connection. The app does not create server accounts or provide a hosted server.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask your Health Dashboard server administrator for the server URL and an API key. In Settings, expand Connection details, enter them and tap Test connection. The app does not create server accounts or provide a hosted server."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Получите адрес сервера и API-ключ у администратора Health Dashboard. В настройках раскройте раздел «Детали подключения», введите их и нажмите «Проверить подключение». Приложение не создаёт аккаунты на сервере и не предоставляет сервер."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zatražite adresu servera i API ključ od administratora Health Dashboard servera. U podešavanjima otvorite detalje veze, unesite ih i proverite vezu. Aplikacija ne kreira naloge na serveru niti obezbeđuje server."
-          }
-        }
-      }
-    },
     "Choose Health access": {
       "localizations": {
         "en": {
@@ -10041,28 +10305,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gotovo"
-          }
-        }
-      }
-    },
-    "Access denied. Check the API key and server address in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Access denied. Check the API key and server address in Settings."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Доступ запрещён. Проверьте API-ключ и адрес сервера в настройках."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pristup je odbijen. Proverite API ključ i adresu servera u podešavanjima."
           }
         }
       }
@@ -10612,25 +10854,24 @@
         }
       }
     },
-    "Add the server URL and API key in Settings.": {
-      "comment": "Sync failure detail shown under the failure title and in sync history.",
+    "Sign in to your server in Settings.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key in Settings."
+            "value": "Sign in to your server in Settings."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Укажите адрес сервера и ключ API в настройках."
+            "value": "Войдите на свой сервер в настройках."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unesite adresu servera i API ključ u podešavanjima."
+            "value": "Prijavite se na svoj server u podešavanjima."
           }
         }
       }
@@ -10700,29 +10941,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Server je prihvatio samo deo treninga."
-          }
-        }
-      }
-    },
-    "The server rejected the sign-in. Check the server URL and API key.": {
-      "comment": "Sync failure detail shown under the failure title and in sync history.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server rejected the sign-in. Check the server URL and API key."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сервер отклонил авторизацию. Проверьте адрес сервера и ключ API."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server je odbio prijavu. Proverite adresu servera i API ključ."
           }
         }
       }
@@ -13955,24 +14173,24 @@
         }
       }
     },
-    "Add the server URL and API key in Account & server to change these settings.": {
+    "Sign in under Account & server to change these settings.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the server URL and API key in Account & server to change these settings."
+            "value": "Sign in under Account & server to change these settings."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Чтобы менять эти настройки, укажите URL сервера и ключ API в разделе «Аккаунт и сервер»."
+            "value": "Чтобы менять эти настройки, войдите на сервер в разделе «Аккаунт и сервер»."
           }
         },
         "sr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da biste menjali ova podešavanja, unesite URL servera i API ključ u odeljku „Nalog i server“."
+            "value": "Da biste menjali ova podešavanja, prijavite se u odeljku „Nalog i server”."
           }
         }
       }

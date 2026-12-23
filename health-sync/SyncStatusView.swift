@@ -367,7 +367,7 @@ struct SyncStatusView: View {
 
     private func statusDetail(_ status: SyncStatus) -> LocalizedStringKey {
         switch status {
-        case .notConfigured: return "Add a server URL and API key before reading Health data."
+        case .notConfigured: return "Sign in to your server before reading Health data."
         case .noData: return "No Health data was available for this attempt."
         case .sending: return "The selected channels are being uploaded."
         case .accepted: return "The server accepted the upload; processing is not confirmed."
