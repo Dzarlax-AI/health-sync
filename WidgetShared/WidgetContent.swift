@@ -19,6 +19,8 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     let values: [Value]
     /// The conclusion of the day, absent when the server has none.
     let conclusion: String?
+    /// What happened and what to do today, under the conclusion.
+    let detail: String?
 
     /// What the server answered instead of content.
     enum Reply: Equatable, Sendable {
@@ -38,13 +40,13 @@ nonisolated struct WidgetContent: Equatable, Sendable {
                          caption: item.caption.flatMap { $0.isEmpty ? nil : $0 }, asOf: item.as_of)
         }
         guard !values.isEmpty, let date = screen.date else { return .unreadable }
-        let conclusion = screen.blocks?.lazy.compactMap { $0.callout?.title }.first { !$0.isEmpty }
+        let callout = screen.blocks?.lazy.compactMap(\.callout).first { $0.title?.isEmpty == false }
         return .content(WidgetContent(date: date, generatedAt: screen.generated_at.flatMap { try? Date($0, strategy: .iso8601) },
-                                      values: values, conclusion: conclusion))
+                                      values: values, conclusion: callout?.title, detail: callout?.body.flatMap { $0.isEmpty ? nil : $0 }))
     }
 
-    init(date: String, generatedAt: Date?, values: [Value], conclusion: String?) {
-        self.date = date; self.generatedAt = generatedAt; self.values = values; self.conclusion = conclusion
+    init(date: String, generatedAt: Date?, values: [Value], conclusion: String?, detail: String? = nil) {
+        self.date = date; self.generatedAt = generatedAt; self.values = values; self.conclusion = conclusion; self.detail = detail
     }
 
     init?(response data: Data) {
@@ -74,7 +76,7 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     /// so no value appears twice. Without the chosen one the order stays.
     func leading(with metric: WidgetMetric) -> WidgetContent {
         guard let lead = values.first(where: { $0.id == metric.rawValue }) else { return self }
-        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, conclusion: conclusion)
+        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, conclusion: conclusion, detail: detail)
     }
 
     private static func day(_ date: Date, _ calendar: Calendar) -> String {
@@ -100,7 +102,7 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         let callout: Callout?
     }
     private struct Row: Decodable { let items: [Item] }
-    private struct Callout: Decodable { let title: String? }
+    private struct Callout: Decodable { let title, body: String? }
     private struct Item: Decodable {
         let id, title, value_text, caption, as_of: String?
         let fraction: Double?
@@ -113,7 +115,7 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         Value(id: "sleep", title: WidgetText.string("Sleep"), text: "7:20", fraction: nil, caption: nil, asOf: nil),
         Value(id: "steps", title: WidgetText.string("Steps"), text: 8412.formatted(), fraction: nil, caption: nil, asOf: nil),
         Value(id: "exercise", title: WidgetText.string("Exercise minutes"), text: "42", fraction: nil, caption: nil, asOf: nil),
-    ], conclusion: WidgetText.string("A comfortable pace today"))
+    ], conclusion: WidgetText.string("A comfortable pace today"), detail: WidgetText.string("You slept almost as usual. An ordinary day suits you."))
 }
 
 /// Texts of the widget itself live in their own table, which both the app and

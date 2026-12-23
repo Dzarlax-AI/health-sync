@@ -276,6 +276,29 @@
           }
         }
       }
+    },
+    "You slept almost as usual. An ordinary day suits you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You slept almost as usual. An ordinary day suits you."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сон почти как обычно. Подойдёт обычный день."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "San je skoro kao i obično. Prijaće ti običan dan."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

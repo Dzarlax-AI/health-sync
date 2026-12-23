@@ -39,6 +39,7 @@ struct WidgetTests {
         #expect(content.values.first { $0.id == "sleep" }?.text == "7 ч 20 мин")
         #expect(content.values.first { $0.id == "sleep" }?.caption == "10 декабря")
         #expect(content.conclusion == "Умеренная нагрузка")
+        #expect(content.detail == "Сон почти как обычно.")
         #expect(content.generatedAt != nil)
     }
 
@@ -55,6 +56,7 @@ struct WidgetTests {
         #expect(content.shown(on: try at("2026-12-11T22:59:00Z"), calendar: calendar, locale: ru) == content)
         let next = content.shown(on: try at("2026-12-11T23:00:00Z"), calendar: calendar, locale: ru)
         #expect(next.conclusion == nil)
+        #expect(next.detail == nil)
         #expect(next.generatedAt == nil)
         #expect(next.values.first { $0.id == "recovery" }?.caption == "11 декабря")
         #expect(next.values.first { $0.id == "sleep" }?.caption == "10 декабря")
@@ -243,11 +245,14 @@ struct WidgetTests {
                                                        ("large", .systemLarge, .init(width: 364, height: 382)), ("large-se", .systemLarge, .init(width: 321, height: 324)),
                                                        ("rectangular", .accessoryRectangular, .init(width: 172, height: 76)), ("circular", .accessoryCircular, .init(width: 76, height: 76))]
         let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
-        // Ready titles have up to 30 characters; this one needs three lines.
+        // The server allows a title of six words and an explanation of 290 characters.
         let long = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values,
-                                 conclusion: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.")
+                                 conclusion: "Сегодня можно потренироваться",
+                                 detail: "Ночью удалось хорошо отдохнуть, пульс во сне вернулся к твоему обычному. Нагрузка за последние дни была небольшой, силы накопились. Обычно после таких ночей тренировка идёт легче. Если чувствуешь силы, сегодня хороший день для тренировки. Если нет, обычный день тоже подойдёт, заставлять себя не надо.")
+        let usual = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values, conclusion: "Сегодня можно двигаться",
+                                  detail: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.")
         for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
-            + [("old", .content(old)), ("long", .content(long)), ("signed-out", .signedOut)] {
+            + [("old", .content(old)), ("long", .content(long)), ("usual", .content(usual)), ("signed-out", .signedOut)] {
             for (name, family, size) in sizes {
                 let lock = family == .accessoryRectangular || family == .accessoryCircular
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {

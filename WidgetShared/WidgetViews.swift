@@ -46,15 +46,15 @@ struct WidgetHorizonView: View {
     }
 
     /// The large widget has four rows, so the date stands beside the title.
-    private func row(_ value: WidgetContent.Value, large: Bool = false) -> some View {
+    private func row(_ value: WidgetContent.Value, valueSize: CGFloat = 22, titleSize: CGFloat = 13, oneLine: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            let layout = large ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            let layout = oneLine ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             layout {
-                Text(verbatim: value.title).font(.system(size: large ? 16 : 13, weight: .semibold))
+                Text(verbatim: value.title).font(.system(size: titleSize, weight: .semibold))
                 if let caption = value.caption { captionText(caption) }
             }
             Spacer(minLength: 4)
-            Text(verbatim: value.text).font(.system(size: large ? 26 : 22, weight: .bold, design: .rounded)).privacySensitive()
+            Text(verbatim: value.text).font(.system(size: valueSize, weight: .bold, design: .rounded)).privacySensitive()
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -90,8 +90,18 @@ struct WidgetHorizonView: View {
         .foregroundStyle(WidgetColor.text)
     }
 
-    /// Every value the server sends, and the whole conclusion.
+    /// Every value the server sends, the conclusion and its explanation. The
+    /// explanation is cut only when it does not fit in smaller type either.
     private func large(_ content: WidgetContent) -> some View {
+        ViewThatFits(in: .vertical) {
+            large(content, lines: nil, valueSize: 26)
+            large(content, lines: nil, valueSize: 21)
+            ForEach([nil, 7, 6, 5, 4, 3, 2], id: \.self) { large(content, lines: $0, valueSize: 21, detailSize: 13) }
+        }
+        .foregroundStyle(WidgetColor.text)
+    }
+
+    private func large(_ content: WidgetContent, lines: Int?, valueSize: CGFloat, detailSize: CGFloat = 14) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 if let first = content.values.first { lead(first) }
@@ -102,14 +112,17 @@ struct WidgetHorizonView: View {
                 Text(verbatim: conclusion).font(.system(size: 19, weight: .semibold))
                     .lineLimit(3).minimumScaleFactor(0.75).privacySensitive()
                     .padding(.top, 2)
+                if let detail = content.detail {
+                    Text(verbatim: detail).font(.system(size: detailSize, weight: .medium)).lineLimit(lines).privacySensitive()
+                        .padding(.top, 3)
+                }
             }
             Spacer(minLength: 8)
-            VStack(spacing: 12) {
-                ForEach(content.values.dropFirst()) { row($0, large: true) }
+            VStack(spacing: valueSize > 22 ? 10 : 5) {
+                ForEach(content.values.dropFirst()) { row($0, valueSize: valueSize, titleSize: valueSize > 22 ? 16 : 14, oneLine: true) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(WidgetColor.text)
     }
 
     private func time(_ at: Date) -> some View {
