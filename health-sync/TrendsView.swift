@@ -51,7 +51,7 @@ struct TrendsView: View {
                                                     hasData: !history.isEmpty || sections != nil) { loadImmediately in
                         if loadImmediately { await load() }
                     } refresh: { quiet in await load(quiet: quiet) })
-                    .clipped()
+                    .scrollViewport()
                     .accessibilityIdentifier("trends-scroll")
                 }
             }
