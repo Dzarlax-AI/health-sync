@@ -9,7 +9,7 @@ Shared cards add outlines for Increased Contrast and use a solid surface for
 Reduce Transparency. Scrolling content remains clipped below system chrome;
 one stationary scene extends behind the safe area. Trends uses a shorter scene.
 
-The Russian caption of the Today sleep ring is shortened to `Сон`; accessibility
+The Russian caption of the Today sleep ring is shortened to `Сон` ("Sleep"); accessibility
 and the Sleep screen retain the full metric name. Sleep structure is one 24-point
 capsule without gaps, preserving the original durations, proportions and colors.
 
