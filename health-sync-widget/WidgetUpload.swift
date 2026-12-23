@@ -29,13 +29,17 @@ enum WidgetUpload {
         let payload = try await HealthKitManager.shared.fetchMetrics(groups: groups.subtracting([.sleep]), since: since, until: until)
         guard payload.pointCount > 0 else { return 0 }
         try Task.checkCancellation()
-        // The account may have changed while Apple Health was read.
-        guard WidgetStore.shared.connection() == .ready(connection) else { throw CancellationError() }
         let configuration = SyncConfiguration(
             endpoint: connection.endpoint, apiKey: connection.key, fingerprint: "", metricGroups: groups,
             workoutsEnabled: false, backgroundEnabled: true, syncOnLaunch: false, interval: 0,
             workoutHRTimeline: false, viewerOnly: false)
-        _ = try await URLSessionSyncTransport(automationName: name).uploadMetrics(payload, configuration: configuration, session: nil)
+        // The account or the permission may have changed while Apple Health was
+        // read or the server was asked for its contract.
+        let transport = URLSessionSyncTransport(automationName: name) {
+            WidgetStore.shared.connection() == .ready(connection)
+                && WidgetStore.shared.uploadPlan?.allows(groups) == true
+        }
+        _ = try await transport.uploadMetrics(payload, configuration: configuration, session: nil)
         return payload.pointCount
     }
 }

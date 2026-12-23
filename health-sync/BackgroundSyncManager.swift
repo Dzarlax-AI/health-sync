@@ -136,7 +136,7 @@ final class BackgroundSyncManager {
 
     private lazy var observers = HealthBackgroundObservers { [weak self] completion, failed, reason in
         guard let self else { completion.finish(); return }
-        self.handleObserver(completion: { completion.finish() }, failed: failed, reason: reason)
+        self.handleObserver(completion: { _ in completion.finish() }, failed: failed, reason: reason)
     }
     private lazy var coordinator = BackgroundWorkCoordinator(scheduler: SystemBackgroundScheduler(),
                                                              observers: observers, diagnostics: .shared)
@@ -176,7 +176,7 @@ final class BackgroundSyncManager {
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable) {
             BackgroundSyncDiagnostics.shared.record(.unlock)
             // What the locked phone could not send must not be skipped after a recent sync.
-            handleObserver(completion: { self.unlockRetry.finishRecovery() }, failed: false,
+            handleObserver(completion: { _ in self.unlockRetry.finishRecovery() }, failed: false,
                            reason: .oxygenObserver, recordTrigger: false, intent: intent)
         }
     }
@@ -220,12 +220,12 @@ final class BackgroundSyncManager {
     func handleSyncWake(completion: @escaping (Bool) -> Void) {
         guard settings.enabled else { completion(false); return }
         BackgroundSyncDiagnostics.shared.record(.serverWake)
-        handleObserver(completion: { completion(true) }, failed: false, reason: .backgroundTask, recordTrigger: false)
+        handleObserver(completion: completion, failed: false, reason: .backgroundTask, recordTrigger: false)
     }
 
-    private func handleObserver(completion: @escaping () -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,
+    private func handleObserver(completion: @escaping (Bool) -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,
                                 intent: BackgroundRetryIntent = BackgroundRetryIntent()) {
-        let acknowledgement = BackgroundCompletion { _ in completion() }
+        let acknowledgement = BackgroundCompletion(completion)
         if failed {
             BackgroundSyncDiagnostics.shared.record(.observerFailed)
             acknowledgement.finish(false)

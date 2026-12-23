@@ -16,6 +16,8 @@ nonisolated struct WidgetUploadPlan: Codable, Equatable, Sendable {
     /// The extension has little time and memory; the app sends the rest.
     static let longest: TimeInterval = 12 * 60 * 60
 
+    func allows(_ sent: Set<MetricGroup>) -> Bool { sent.isSubset(of: groups.compactMap(MetricGroup.init(rawValue:))) }
+
     /// The start of the readings to send now, nil while it is too early.
     /// `sentAt` and `triedAt` belong to the widget.
     func start(now: Date, sentAt: Date?, triedAt: Date?) -> Date? {

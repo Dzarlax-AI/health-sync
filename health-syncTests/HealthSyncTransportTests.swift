@@ -60,6 +60,15 @@ struct HealthSyncTransportTests {
         #expect(metric["grain"] as? String == (confirmsV2 ? "sample_start" : nil))
     }
 
+    @Test func aPermissionTakenBackStopsTheUploadAtTheLastMoment() async throws {
+        StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"], body: Data(#"{"status":"ok","id":123}"#.utf8))
+        defer { StubURLProtocol.reset() }
+        await #expect(throws: SyncTransportError.cancelled) {
+            try await makeTransport(mayUpload: { false }).uploadMetrics(metricPayload(), configuration: testConfiguration())
+        }
+        #expect(!StubURLProtocol.requests().contains { $0.httpMethod == "POST" })
+    }
+
     @Test func onlyTheWidgetNamesItselfInAnUpload() async throws {
         StubURLProtocol.set(status: 200, headers: ["Content-Type": "application/json"], body: Data(#"{"status":"ok","id":123}"#.utf8))
         defer { StubURLProtocol.reset() }
@@ -356,13 +365,13 @@ struct HealthSyncTransportTests {
         #expect(StubURLProtocol.lastRequest()?.httpMethod == "GET")
     }
 
-    private func makeTransport(automationName: String? = nil) -> URLSessionSyncTransport {
+    private func makeTransport(automationName: String? = nil, mayUpload: @escaping @Sendable () -> Bool = { true }) -> URLSessionSyncTransport {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: configuration,
                                  delegate: NoRedirectDelegate(),
                                  delegateQueue: nil)
-        return URLSessionSyncTransport(session: session, automationName: automationName)
+        return URLSessionSyncTransport(session: session, automationName: automationName, mayUpload: mayUpload)
     }
 
     private func testConfiguration() -> SyncConfiguration {

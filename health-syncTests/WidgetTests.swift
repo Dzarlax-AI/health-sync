@@ -183,6 +183,8 @@ struct WidgetTests {
         }
         #expect(try plan()?.groups == ["activity", "vitals"])
         #expect(try plan(groups: [.sleep]) == nil)
+        #expect(try plan()?.allows([.vitals]) == true)
+        #expect(try plan(groups: [.activity])?.allows([.vitals, .activity]) == false)
         #expect(try plan(background: false) == nil)
         #expect(try plan(viewer: true) == nil)
     }

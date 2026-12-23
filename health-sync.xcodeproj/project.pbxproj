@@ -79,7 +79,6 @@
 				HealthSyncTransport.swift,
 				HistoryUpload.swift,
 				MetricSource.swift,
-				NoRedirectDelegate.swift,
 				ServerPayload.swift,
 				SleepCandidateCapture.swift,
 				SleepCandidatePacket.swift,

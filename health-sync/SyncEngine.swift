@@ -178,6 +178,8 @@ final class SyncEngine {
             return
         }
         if productionComposition { WidgetRefresh.setConnection(WidgetConnection(endpoint: config.endpoint, key: config.apiKey)) }
+        // A permission taken back counts even if the saved state cannot be read.
+        if productionComposition, WidgetRefresh.uploadPlan(config, appSentAt: nil) == nil { WidgetRefresh.setUpload(config, appSentAt: nil) }
         do {
             if historyFingerprint != nil && historyFingerprint != config.fingerprint { clearVisibleAccountState() }
             historyFingerprint = config.fingerprint
@@ -867,7 +869,7 @@ final class SyncEngine {
         else { result = .acceptedNoData }
         record(result, config)
         if productionComposition {
-            WidgetRefresh.setUpload(config, appSentAt: state?.metrics.acceptedAt)
+            if isCurrent(config) { WidgetRefresh.setUpload(config, appSentAt: state?.metrics.acceptedAt) }
             WidgetRefresh.afterSync(result)
         }
         return result

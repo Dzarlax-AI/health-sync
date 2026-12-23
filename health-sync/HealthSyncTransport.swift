@@ -7,9 +7,12 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     private let session: URLSession
     /// Names the sender when it is not the app itself.
     private let automationName: String?
+    /// Asked right before every upload leaves, after all waiting.
+    private let mayUpload: @Sendable () -> Bool
 
-    init(session: URLSession? = nil, automationName: String? = nil) {
+    init(session: URLSession? = nil, automationName: String? = nil, mayUpload: @escaping @Sendable () -> Bool = { true }) {
         self.automationName = automationName
+        self.mayUpload = mayUpload
         if let session {
             self.session = session
         } else {
@@ -206,7 +209,7 @@ final class URLSessionSyncTransport: @unchecked Sendable, SyncTransport, SleepCa
     private func send(_ request: URLRequest) async throws -> (object: JSONObject, http: HTTPURLResponse) {
         // Every upload ends here, so a run that started before view only was
         // turned on stops too. Cancelled keeps its data pending for later.
-        guard ViewerMode.allows(method: request.httpMethod) else { throw SyncTransportError.cancelled }
+        guard ViewerMode.allows(method: request.httpMethod), mayUpload() else { throw SyncTransportError.cancelled }
         let (data, response) = try await data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SyncTransportError.network }
         guard !(300..<400).contains(http.statusCode) else { throw SyncTransportError.redirected }
@@ -315,5 +318,19 @@ private struct JSONObject {
         guard let value = values["error"], !(value is NSNull) else { return false }
         if let string = value as? String { return !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return true
+    }
+}
+
+/// We don't want URLSession to silently follow `302 → /login` (HTML page) on
+/// auth failure — that turns "you're not logged in" into "decode error" by the
+/// time we read the body. Returning nil from this delegate aborts the redirect
+/// and surfaces the original 302 to the caller.
+final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession,
+                    task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

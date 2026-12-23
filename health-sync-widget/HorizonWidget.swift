@@ -56,7 +56,7 @@ struct HorizonProvider: AppIntentTimelineProvider {
     func timeline(for options: HorizonOptions, in context: Context) async -> Timeline<HorizonEntry> {
         // Readings go out first, so that the answer below is as fresh as it can be.
         let health = await OxygenProbe.read()
-        let sent = health == .readable ? await WidgetUpload.run() : nil
+        let sent = health == .readable || health == .failed ? await WidgetUpload.run() : nil
         let result = await WidgetLoader().load()
         WidgetStore.shared.record(.init(at: Date(), health: health, sent: sent))
         let now = Date()
@@ -70,8 +70,8 @@ struct HorizonProvider: AppIntentTimelineProvider {
 }
 
 /// Asks whether this run can read Apple Health at all: a locked phone cannot, and
-/// Apple does not say how widgets are treated. The answer decides whether to send
-/// readings and is counted for the hidden diagnostics screen.
+/// Apple does not say how widgets are treated. A locked phone or a missing permission
+/// stops the upload; no oxygen readings does not. Counted for the hidden diagnostics.
 private enum OxygenProbe {
     /// A slow answer of HealthKit must not hold the values back.
     static func read() async -> WidgetStore.HealthRead {
