@@ -98,11 +98,29 @@ struct SyncReliabilityTests {
                 return (stored > seen, Data(String(stored).utf8))
             }
         }
+        let mark = OxygenWakeMark(defaults: defaults)
         #expect(await wake(at: start))
+        mark.syncEnded(.acceptedNoData, reason: .oxygenObserver)
         #expect(await !wake(at: start.addingTimeInterval(60)))
         stored = 2 // a late reading, older than the known one
         #expect(await wake(at: start.addingTimeInterval(120)))
+        mark.syncEnded(.accepted(points: 1, workouts: 0), reason: .oxygenObserver)
         #expect(await !wake(at: start.addingTimeInterval(180)))
+    }
+
+    @Test func oxygenWakeStaysPendingUntilASyncTakesTheReading() async throws {
+        let name = "oxygen-wake-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let mark = OxygenWakeMark(defaults: defaults)
+        func wake(added: Bool) async -> Bool { await mark.hasNewReading { _, _ in (added, Data("1".utf8)) } }
+        #expect(await wake(added: true))
+        mark.syncEnded(.cancelled, reason: .oxygenObserver) // iOS ended the run early
+        #expect(await wake(added: false))
+        mark.syncEnded(.acceptedNoData, reason: .observer) // may be a run skipped after a recent sync
+        #expect(await wake(added: false))
+        mark.syncEnded(.accepted(points: 1, workouts: 0), reason: .backgroundTask)
+        #expect(await !wake(added: false))
     }
 
     @Test func oxygenWakeOfALockedPhoneIsNotLost() async throws {
@@ -113,6 +131,7 @@ struct SyncReliabilityTests {
         #expect(await mark.hasNewReading { _, _ in throw CocoaError(.fileReadNoPermission) })
         // The mark did not move: the reading is still new after the unlock.
         #expect(await mark.hasNewReading { _, anchor in (anchor == nil, Data("1".utf8)) })
+        mark.syncEnded(.accepted(points: 1, workouts: 0), reason: .oxygenObserver)
         #expect(await !mark.hasNewReading { _, anchor in (anchor == nil, Data("1".utf8)) })
     }
 

@@ -26,19 +26,20 @@ enum WidgetUpload {
     }
 
     private static func send(_ connection: WidgetConnection, groups: Set<MetricGroup>, since: Date, until: Date) async throws -> Int {
+        // The account or the permission may change while Apple Health is read or
+        // the server is asked for its contract, so both steps check again.
+        let allowed: @Sendable () -> Bool = {
+            WidgetStore.shared.connection() == .ready(connection)
+                && WidgetStore.shared.uploadPlan?.allows(groups) == true
+        }
         let payload = try await HealthKitManager.shared.fetchMetrics(groups: groups.subtracting([.sleep]), since: since, until: until)
-        guard payload.pointCount > 0 else { return 0 }
+        guard payload.pointCount > 0, allowed() else { return 0 }
         try Task.checkCancellation()
         let configuration = SyncConfiguration(
             endpoint: connection.endpoint, apiKey: connection.key, fingerprint: "", metricGroups: groups,
             workoutsEnabled: false, backgroundEnabled: true, syncOnLaunch: false, interval: 0,
             workoutHRTimeline: false, viewerOnly: false)
-        // The account or the permission may have changed while Apple Health was
-        // read or the server was asked for its contract.
-        let transport = URLSessionSyncTransport(automationName: name) {
-            WidgetStore.shared.connection() == .ready(connection)
-                && WidgetStore.shared.uploadPlan?.allows(groups) == true
-        }
+        let transport = URLSessionSyncTransport(automationName: name, mayUpload: allowed)
         _ = try await transport.uploadMetrics(payload, configuration: configuration, session: nil)
         return payload.pointCount
     }

@@ -78,7 +78,8 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
 /// reading. The mark is a HealthKit anchor, which follows the order in which readings
 /// were stored: a reading that a ring delivers late, dated before one already known, is new too.
 struct OxygenWakeMark {
-    private static let anchorKey = "background.oxygenWakeAnchor", sinceKey = "background.oxygenWakeSince"
+    private static let anchorKey = "background.oxygenWakeAnchor", sinceKey = "background.oxygenWakeSince",
+        pendingKey = "background.oxygenWakePending"
     var defaults = UserDefaults.standard
     var now = Date()
 
@@ -90,9 +91,17 @@ struct OxygenWakeMark {
         // An anchor belongs to one query, so its start stays fixed.
         let since = defaults.object(forKey: Self.sinceKey) as? Date ?? now.addingTimeInterval(-24 * 60 * 60)
         guard let result = try? await read(since, defaults.data(forKey: Self.anchorKey)) else { return true }
+        if result.added { defaults.set(true, forKey: Self.pendingKey) }
         defaults.set(since, forKey: Self.sinceKey)
         defaults.set(result.anchor, forKey: Self.anchorKey)
-        return result.added
+        return defaults.bool(forKey: Self.pendingKey)
+    }
+
+    /// The anchor moves on before the sync runs. A reading whose sync iOS cut
+    /// short stays pending, so the next oxygen wake is not skipped after a
+    /// recent sync. An ordinary observer may be such a skipped run.
+    func syncEnded(_ outcome: SyncOutcome, reason: SyncReason) {
+        if outcome.wasAccepted, reason != .observer { defaults.removeObject(forKey: Self.pendingKey) }
     }
 }
 
@@ -239,6 +248,7 @@ final class BackgroundSyncManager {
             await self.execute(intent, reason: reason, owner: owner)
         }, cancel: { SyncEngine.shared.cancelCurrentSync(owner: owner) }, completion: { outcome in
             Self.shared.recordOutcome(outcome, intent: intent)
+            OxygenWakeMark().syncEnded(outcome, reason: reason)
             // Acknowledge before giving back the remaining background time.
             acknowledgement.finish(outcome.wasAccepted)
             if assertion != .invalid {

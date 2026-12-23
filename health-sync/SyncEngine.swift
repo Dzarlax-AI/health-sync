@@ -178,8 +178,8 @@ final class SyncEngine {
             return
         }
         if productionComposition { WidgetRefresh.setConnection(WidgetConnection(endpoint: config.endpoint, key: config.apiKey)) }
-        // A permission taken back counts even if the saved state cannot be read.
-        if productionComposition, WidgetRefresh.uploadPlan(config, appSentAt: nil) == nil { WidgetRefresh.setUpload(config, appSentAt: nil) }
+        // A permission taken back, whole or in part, counts even if the saved state cannot be read.
+        if productionComposition { WidgetRefresh.setUpload(config, appSentAt: WidgetStore.shared.uploadPlan?.appSentAt) }
         do {
             if historyScope != nil && historyScope != config.accountScope { clearVisibleAccountState() }
             historyScope = config.accountScope
