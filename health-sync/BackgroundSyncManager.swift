@@ -8,24 +8,40 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
     private let store = HKHealthStore()
     private var queries: [HKObserverQuery] = []
     private var enabledTypes: Set<String> = []
-    private let onUpdate: @MainActor @Sendable (HealthObserverCompletion, Bool) -> Void
+    private let onUpdate: @MainActor @Sendable (HealthObserverCompletion, Bool, SyncReason) -> Void
+    private let oxygen = HKQuantityType(.oxygenSaturation)
     private let types: [HKSampleType] = [HKQuantityType(.stepCount), HKQuantityType(.heartRate),
-                                         HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis)]
+                                         HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis),
+                                         HKQuantityType(.oxygenSaturation)]
 
-    init(onUpdate: @escaping @MainActor @Sendable (HealthObserverCompletion, Bool) -> Void) { self.onUpdate = onUpdate }
+    init(onUpdate: @escaping @MainActor @Sendable (HealthObserverCompletion, Bool, SyncReason) -> Void) { self.onUpdate = onUpdate }
 
     func startObservers() {
         guard queries.isEmpty else { return }
         let onUpdate = self.onUpdate
         for type in types {
+            let isOxygen = type == oxygen
             let query = HKObserverQuery(sampleType: type, predicate: nil) { @Sendable _, completion, error in
                 let failed = error != nil
                 let acknowledgement = HealthObserverCompletion(completion)
-                Task { @MainActor in onUpdate(acknowledgement, failed) }
+                Task { @MainActor [weak self] in
+                    var reason = SyncReason.observer
+                    if isOxygen, !failed, let id = await self?.latestOxygenReading(), OxygenWakeMark().isNew(id) {
+                        reason = .oxygenObserver
+                    }
+                    onUpdate(acknowledgement, failed, reason)
+                }
             }
             queries.append(query)
             store.execute(query)
         }
+    }
+
+    /// nil while HealthKit is locked or empty: the wake is then an ordinary one.
+    private func latestOxygenReading() async -> UUID? {
+        let query = HKSampleQueryDescriptor(predicates: [.quantitySample(type: oxygen)],
+                                            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        return try? await query.result(for: store).first?.uuid
     }
 
     func stopObservers() { queries.forEach { store.stop($0) }; queries.removeAll() }
@@ -51,6 +67,19 @@ private final class HealthBackgroundObservers: HealthBackgroundObserving {
         // After any disable attempt, re-enable every type on the next on transition.
         enabledTypes.removeAll()
         return success
+    }
+}
+
+/// Remembers the last oxygen reading that woke the app. HealthKit also calls every
+/// observer when the app launches; without the mark each launch would count as a new reading.
+struct OxygenWakeMark {
+    private static let key = "background.lastOxygenWake"
+    var defaults = UserDefaults.standard
+
+    func isNew(_ id: UUID) -> Bool {
+        guard defaults.string(forKey: Self.key) != id.uuidString else { return false }
+        defaults.set(id.uuidString, forKey: Self.key)
+        return true
     }
 }
 
@@ -92,9 +121,9 @@ final class BackgroundSyncManager {
     static let dailyResyncIdentifier = "com.health-sync.daily-resync"
     static let dailyResyncDaysBack = 7
 
-    private lazy var observers = HealthBackgroundObservers { [weak self] completion, failed in
+    private lazy var observers = HealthBackgroundObservers { [weak self] completion, failed, reason in
         guard let self else { completion.finish(); return }
-        self.handleObserver(completion: { completion.finish() }, failed: failed)
+        self.handleObserver(completion: { completion.finish() }, failed: failed, reason: reason)
     }
     private lazy var coordinator = BackgroundWorkCoordinator(scheduler: SystemBackgroundScheduler(),
                                                              observers: observers, diagnostics: .shared)
@@ -172,7 +201,7 @@ final class BackgroundSyncManager {
         run.start()
     }
 
-    private func handleObserver(completion: @escaping () -> Void, failed: Bool, recordTrigger: Bool = true,
+    private func handleObserver(completion: @escaping () -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,
                                 intent: BackgroundRetryIntent = BackgroundRetryIntent()) {
         let acknowledgement = BackgroundCompletion { _ in completion() }
         if failed {
@@ -185,7 +214,7 @@ final class BackgroundSyncManager {
         let owner = UUID()
         var assertion: UIBackgroundTaskIdentifier = .invalid
         let run = BackgroundSyncRun(operation: {
-            await self.execute(intent, reason: .observer, owner: owner)
+            await self.execute(intent, reason: reason, owner: owner)
         }, cancel: { SyncEngine.shared.cancelCurrentSync(owner: owner) }, completion: { outcome in
             Self.shared.recordOutcome(outcome, intent: intent)
             // Acknowledge before giving back the remaining background time.

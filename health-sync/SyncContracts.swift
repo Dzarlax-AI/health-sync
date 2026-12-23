@@ -75,6 +75,9 @@ enum SyncReason: Sendable, Equatable {
     case appActivation
     case backgroundTask
     case observer
+    /// A new oxygen reading: the server tells about a drop as soon as it has the reading,
+    /// so this wake is not skipped after a recent sync.
+    case oxygenObserver
     case dailyResync
 
     var mayRequestAuthorization: Bool {
