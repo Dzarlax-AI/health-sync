@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Health Sync — пакет 1: проверка</title><style>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Health Sync — package 1: check</title><style>
 body{margin:0;background:#f5f3ef;color:#252830;font:16px/1.6 system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:32px 22px}h1{line-height:1.2}a{color:#51439a}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}article{background:white;border:1px solid #deddd7;border-radius:16px;padding:18px}img{width:100%;height:auto;border-radius:10px}h2{font-size:19px}p{overflow-wrap:anywhere}@media(max-width:760px){.grid{grid-template-columns:1fr}article img{max-width:368px;display:block;margin:auto}}
 </style></head><body><main>
-<h1>Единицы и варианты метрик: локальная проверка</h1>
-<p>9 ноября 2026 · iPhone 17 Pro / iOS 26.5 · Синтетические данные, русский интерфейс. Прод-ключ и приватные данные не использованы.</p>
-<p>Пакет 1 выполнен локально. <a href="../../ai-plans/2026-11-09-design-review-fixes.html#package1-results">Фактические изменения и проверки в плане</a>.</p>
+<h1>Metric units and variants: local check</h1>
+<p>November 9, 2026 · iPhone 17 Pro / iOS 26.5 · Synthetic data, Russian interface. The production key and private data were not used.</p>
+<p>Package 1 is done locally. <a href="../../ai-plans/2026-11-09-design-review-fixes.html#package1-results">Actual changes and checks in the plan</a>.</p>
 <div class="grid">
-<article><img src="01-catalogue-ru.jpg" alt="Каталог с двумя различимыми вариантами ходьбы и явными состояниями единиц"><h2>1. Каталог</h2><p>Одинаковые названия дополнены идентификаторами и последней датой. Обычные метрики не перегружены идентификатором. Счётчик переведён как число записей; неизвестные и смешанные единицы обозначены явно.</p></article>
-<article><img src="02-known-detail-ru.jpg" alt="Карточка выбранного варианта с единицей в заголовке графика и статистике"><h2>2. Известная единица</h2><p>Уточнение выбранного варианта сохраняется в detail. Подтверждённая единица видна возле графика и каждого значения статистики. Тесты проверили переход к каждому из двух разных рядов.</p></article>
-<article><img src="03-mixed-detail-ru.jpg" alt="Карточка смешанных единиц с предупреждением без выдуманной единицы"><h2>3. Смешанные единицы</h2><p>График и статистика сохраняют существующие значения и показывают ограничение «Единицы различаются». Приложение не присваивает произвольную единицу и не преобразует ряд.</p></article>
+<article><img src="01-catalogue-ru.jpg" alt="Catalog with two distinguishable walking variants and explicit unit states"><h2>1. Catalog</h2><p>Identical names are supplemented with identifiers and the last date. Ordinary metrics are not overloaded with an identifier. The counter is translated as a number of records; unknown and mixed units are marked explicitly.</p></article>
+<article><img src="02-known-detail-ru.jpg" alt="Card of the selected variant with the unit in the chart title and statistics"><h2>2. Known unit</h2><p>The qualifier of the selected variant is kept in detail. The confirmed unit is visible near the chart and each statistics value. Tests checked navigation to each of the two different series.</p></article>
+<article><img src="03-mixed-detail-ru.jpg" alt="Card with mixed units, with a warning and no invented unit"><h2>3. Mixed units</h2><p>The chart and statistics keep the existing values and show the limitation “Units differ”. The app does not assign an arbitrary unit and does not convert the series.</p></article>
 </div>
-<p>Проверено: 123 unit-теста iOS, 3 новых UI-теста, целевые серверные SQL/tenant/контрактные тесты на отдельной PostgreSQL, Go-пакеты без production-БД, совместимость OpenAPI и типизация web-клиента. Публикация сервера и приложения не выполнялась.</p>
+<p>Checked: 123 iOS unit tests, 3 new UI tests, targeted server SQL/tenant/contract tests on a separate PostgreSQL, Go packages without a production database, OpenAPI compatibility and web client typing. The server and app were not published.</p>
 </main></body></html>

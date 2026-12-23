@@ -69,6 +69,11 @@ struct WorkoutItem: Encodable, Sendable {
     /// (cycling, swimming, …) or when no samples are linked.
     let stepCount: [StepSample]
 
+    /// Name of the app or device that recorded the workout ("RingConn"). The
+    /// server shows it and decides itself which device to read a missing
+    /// pulse from. Servers that do not know the field ignore it.
+    var sourceName: String? = nil
+
     struct Quantity: Encodable, Sendable {
         let qty: Double
         let units: String
@@ -365,7 +370,8 @@ extension HealthKitManager {
             temperature: temperature,
             humidity: humidity,
             heartRateData: hrPoints,
-            stepCount: stepCount
+            stepCount: stepCount,
+            sourceName: w.sourceRevision.source.name
         )
     }
 

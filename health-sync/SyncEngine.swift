@@ -247,7 +247,8 @@ final class SyncEngine {
         }
         guard let config = try? configuration.snapshot() else { return configurationFailure() }
         if config.viewerOnly { return .disabled }
-        if (reason == .backgroundTask || reason == .observer || reason == .dailyResync) && !config.backgroundEnabled {
+        let isObserver = reason == .observer || reason == .oxygenObserver
+        if (reason == .backgroundTask || isObserver || reason == .dailyResync) && !config.backgroundEnabled {
             return .disabled
         }
         if let task {
@@ -255,10 +256,10 @@ final class SyncEngine {
             // HealthKit observers fire in bursts (steps, heart rate, energy,
             // sleep). Coalesce a burst into one follow-up pass: an update that
             // lands after this pass read its range is still uploaded.
-            if reason == .observer, observerFollowUpQueued { return await waitForSyncTask(task) }
+            if isObserver, observerFollowUpQueued { return await waitForSyncTask(task) }
             do {
                 try scheduleFollowUp(config)
-                if reason == .observer { observerFollowUpQueued = true }
+                if isObserver { observerFollowUpQueued = true }
             }
             catch { return stateFailureOutcome() }
             return await waitForSyncTask(task)

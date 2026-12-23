@@ -165,7 +165,8 @@ struct WorkoutSyncTests {
             ],
             stepCount: [
                 .init(date: "2026-05-13 07:00:00 +0200", qty: 8421)
-            ]
+            ],
+            sourceName: "RingConn"
         )
         let payload = WorkoutsPayload(items: [item])
 
@@ -186,6 +187,7 @@ struct WorkoutSyncTests {
         #expect(json.contains(#""duration":3600"#))
         #expect(json.contains(#""isIndoor":false"#))
         #expect(json.contains(#""location":"Outdoor""#))
+        #expect(json.contains(#""sourceName":"RingConn""#))
 
         // Quantity fields — `{qty, units}` shape per HAE.
         #expect(json.contains(#""avgHeartRate":{"qty":148,"units":"bpm"}"#))

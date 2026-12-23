@@ -72,6 +72,28 @@ struct SyncReliabilityTests {
         #expect(transport.metricUploadCount == 2)
     }
 
+    @Test func oxygenReadingIsSentRightAfterACleanSync() async throws {
+        let clock = TestClock(Date(timeIntervalSince1970: 10 * day))
+        let health = EmptyTestHealthData(), transport = SuccessTestTransport()
+        health.metrics = [.init(name: "heart_rate", units: "bpm", data: [.avg(date: "fixture", value: 60, source: "fixture")])]
+        let engine = try makeTestSyncEngine(state: InMemoryTestSyncState(), health: health, transport: transport, clock: { clock.now })
+        #expect(await engine.syncNow(reason: .manual) == .accepted(points: 1, workouts: 0))
+        clock.now.addTimeInterval(60)
+        #expect(await engine.syncNow(reason: .observer) == .acceptedNoData)
+        #expect(await engine.syncNow(reason: .oxygenObserver) == .accepted(points: 1, workouts: 0))
+        #expect(transport.metricUploadCount == 2)
+    }
+
+    @Test func oxygenWakeCountsEachReadingOnce() throws {
+        let name = "oxygen-wake-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let first = UUID(), second = UUID()
+        #expect(OxygenWakeMark(defaults: defaults).isNew(first))
+        #expect(!OxygenWakeMark(defaults: defaults).isNew(first))
+        #expect(OxygenWakeMark(defaults: defaults).isNew(second))
+    }
+
     @Test func observerIsNotSkippedWhilePreviousSyncFailed() async throws {
         let clock = TestClock(Date(timeIntervalSince1970: 10 * day))
         let state = InMemoryTestSyncState()
