@@ -21,7 +21,7 @@ nonisolated struct WidgetLoader: Sendable {
     /// What the loader needs from the store; tests replace it.
     var connection: @Sendable () -> WidgetStore.Connection = { WidgetStore.shared.connection() }
     var stored: @Sendable () -> WidgetContent? = { WidgetStore.shared.content() }
-    var save: @Sendable (Data) -> Void = { WidgetStore.shared.saveContent($0) }
+    var save: @Sendable (Data, WidgetConnection) -> Void = { WidgetStore.shared.saveContent($0, for: $1) }
     var clear: @Sendable () -> Void = { WidgetStore.shared.clearContent() }
     var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { try await WidgetLoader.send($0) }
 
@@ -41,7 +41,7 @@ nonisolated struct WidgetLoader: Sendable {
         case 200:
             switch WidgetContent.reply(data) {
             case .content(let content):
-                save(data)
+                save(data, connection)
                 return Result(source: .content(content), refreshAfter: Self.refresh)
             case .off:
                 clear()

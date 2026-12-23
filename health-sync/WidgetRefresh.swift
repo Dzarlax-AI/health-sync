@@ -27,7 +27,11 @@ enum WidgetRefresh {
     }
 
     static func shouldReload(after outcome: SyncOutcome, last: Date?, now: Date) -> Bool {
-        guard case .accepted(let points, let workouts) = outcome, points + workouts > 0 else { return false }
+        switch outcome {
+        case .accepted(let points, let workouts) where points + workouts > 0: break
+        case .partial(let accepted, _) where accepted > 0: break
+        default: return false
+        }
         guard let last, last <= now else { return true }
         return now.timeIntervalSince(last) >= afterSyncInterval
     }

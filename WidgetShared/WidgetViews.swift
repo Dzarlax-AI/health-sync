@@ -115,7 +115,7 @@ struct WidgetHorizonView: View {
             Group {
                 if let fraction = first.fraction {
                     Gauge(value: fraction) { Text(verbatim: first.title) } currentValueLabel: { circularText(first) }
-                        .gaugeStyle(.accessoryCircularCapacity)
+                        .gaugeStyle(.accessoryCircularCapacity).privacySensitive()
                 } else {
                     // No arc: an empty one would read as zero.
                     ZStack {
@@ -153,7 +153,7 @@ struct WidgetHorizonView: View {
                 Text(verbatim: conclusion).font(.headline).minimumScaleFactor(0.7).widgetAccentable().privacySensitive()
                 if let first = content.values.first {
                     if let fraction = first.fraction {
-                        ProgressView(value: fraction).progressViewStyle(.linear).accessibilityHidden(true)
+                        ProgressView(value: fraction).progressViewStyle(.linear).privacySensitive().accessibilityHidden(true)
                     }
                     line(first).font(.caption)
                 }

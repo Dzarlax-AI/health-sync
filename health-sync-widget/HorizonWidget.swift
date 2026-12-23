@@ -71,7 +71,17 @@ struct HorizonProvider: AppIntentTimelineProvider {
 /// it. The answer is only counted for the hidden diagnostics screen; no reading
 /// is stored or sent.
 private enum OxygenProbe {
+    /// A slow answer of HealthKit must not hold the values back.
     static func read() async -> WidgetStore.HealthRead {
+        let (answers, continuation) = AsyncStream.makeStream(of: WidgetStore.HealthRead.self)
+        let query = Task { continuation.yield(await ask()) }
+        let limit = Task { try? await Task.sleep(for: .seconds(5)); continuation.yield(.failed) }
+        defer { query.cancel(); limit.cancel() }
+        for await answer in answers { return answer }
+        return .failed
+    }
+
+    private static func ask() async -> WidgetStore.HealthRead {
         guard HKHealthStore.isHealthDataAvailable() else { return .failed }
         let store = HKHealthStore(), type = HKQuantityType(.oxygenSaturation)
         if let status = try? await store.statusForAuthorizationRequest(toShare: [], read: [type]), status == .shouldRequest { return .notAsked }

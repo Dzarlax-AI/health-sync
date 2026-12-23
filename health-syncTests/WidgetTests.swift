@@ -19,7 +19,7 @@ struct WidgetTests {
     private func loader(_ answer: Result<(Data, Int), any Error>, stored: WidgetContent? = nil,
                         connection: WidgetStore.Connection? = nil, log: Log = Log()) -> WidgetLoader {
         let state = connection ?? .ready(self.connection)
-        return WidgetLoader(connection: { state }, stored: { stored }, save: { _ in log.add("save") },
+        return WidgetLoader(connection: { state }, stored: { stored }, save: { _, _ in log.add("save") },
                             clear: { log.add("clear") }, fetch: { _ in try answer.get() })
     }
 
@@ -59,6 +59,9 @@ struct WidgetTests {
         #expect(next.values.first { $0.id == "recovery" }?.caption == "11 декабря")
         #expect(next.values.first { $0.id == "sleep" }?.caption == "10 декабря")
         #expect(next.values.map(\.text) == content.values.map(\.text))
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = calendar.timeZone
+        #expect(content.shown(on: try at("2026-12-11T10:00:00Z"), calendar: buddhist, locale: ru) == content)
     }
 
     @Test func theChosenNumberLeadsAndNothingAppearsTwice() throws {
@@ -112,7 +115,7 @@ struct WidgetTests {
 
     @Test func signedOutWidgetAsksNothing() async {
         let log = Log()
-        let loader = WidgetLoader(connection: { .signedOut }, stored: { nil }, save: { _ in log.add("save") }, clear: { log.add("clear") },
+        let loader = WidgetLoader(connection: { .signedOut }, stored: { nil }, save: { _, _ in log.add("save") }, clear: { log.add("clear") },
                                   fetch: { _ in log.add("fetch"); return (Data(), 200) })
         #expect(await loader.load().source == .signedOut)
         #expect(log.all.isEmpty)
@@ -122,7 +125,7 @@ struct WidgetTests {
         let log = Log(), data = try ScreenFixture.data("v5_widget_composed"), first = connection
         let other = WidgetConnection(endpoint: first.endpoint, key: "other")
         let loader = WidgetLoader(connection: { log.all.contains("fetch") ? .ready(other) : .ready(first) }, stored: { nil },
-                                  save: { _ in log.add("save") }, clear: { log.add("clear") },
+                                  save: { _, _ in log.add("save") }, clear: { log.add("clear") },
                                   fetch: { _ in log.add("fetch"); return (data, 200) })
         #expect(await loader.load().source == .empty)
         #expect(log.all == ["fetch"])
@@ -138,11 +141,13 @@ struct WidgetTests {
         #expect(store.connection() == .signedOut)
         #expect(store.setConnection(connection))
         #expect(!store.setConnection(connection))
-        store.saveContent(try ScreenFixture.data("v5_widget_composed"))
+        store.saveContent(try ScreenFixture.data("v5_widget_composed"), for: connection)
         #expect(store.content() != nil)
         #expect(store.setConnection(WidgetConnection(endpoint: connection.endpoint, key: "other")))
         #expect(store.content() == nil)
-        store.saveContent(try ScreenFixture.data("v5_widget_composed"))
+        store.saveContent(try ScreenFixture.data("v5_widget_composed"), for: connection)
+        // A late answer for the previous account is never shown to the new one.
+        #expect(store.content() == nil)
         #expect(store.setConnection(nil))
         #expect(store.connection() == .signedOut)
         #expect(store.content() == nil)
@@ -156,6 +161,7 @@ struct WidgetTests {
         #expect(!WidgetRefresh.shouldReload(after: sent, last: now.addingTimeInterval(-29 * 60), now: now))
         #expect(WidgetRefresh.shouldReload(after: sent, last: now.addingTimeInterval(-30 * 60), now: now))
         #expect(WidgetRefresh.shouldReload(after: sent, last: now.addingTimeInterval(60), now: now))
+        #expect(WidgetRefresh.shouldReload(after: .partial(accepted: 3, failed: SyncFailure(.transport, .network)), last: nil, now: now))
         #expect(!WidgetRefresh.shouldReload(after: .acceptedNoData, last: nil, now: now))
     }
 
@@ -194,7 +200,7 @@ struct WidgetTests {
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {
                     let view = WidgetHorizonView(state: value, family: family).padding(lock ? 0 : 16)
                         .frame(width: size.width, height: size.height)
-                        .background { if lock { Color.black } else { WidgetHorizonBackground(family: family) } }
+                        .background { if lock { LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing) } else { WidgetHorizonBackground(family: family) } }
                         .clipShape(.rect(cornerRadius: lock ? 0 : 24))
                     let controller = UIHostingController(rootView: view)
                     controller.safeAreaRegions = []

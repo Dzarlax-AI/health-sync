@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -63,12 +64,25 @@ nonisolated struct WidgetStore: Sendable {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group)?.appending(path: "widget.json")
     }
 
-    func content() -> WidgetContent? {
-        file.flatMap { try? Data(contentsOf: $0) }.flatMap(WidgetContent.init(response:))
+    /// The stored answer with the account it belongs to: the app and the widget
+    /// are two processes, so an answer may land after the account has changed.
+    private struct Stored: Codable {
+        let owner: String
+        let answer: Data
     }
 
-    func saveContent(_ data: Data) {
-        guard let file else { return }
+    private static func owner(_ connection: WidgetConnection) -> String {
+        SHA256.hash(data: Data("\(connection.endpoint.absoluteString)\n\(connection.key)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func content() -> WidgetContent? {
+        guard case .ready(let current) = connection(), let data = file.flatMap({ try? Data(contentsOf: $0) }),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.owner == Self.owner(current) else { return nil }
+        return WidgetContent(response: stored.answer)
+    }
+
+    func saveContent(_ answer: Data, for connection: WidgetConnection) {
+        guard let file, let data = try? JSONEncoder().encode(Stored(owner: Self.owner(connection), answer: answer)) else { return }
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 

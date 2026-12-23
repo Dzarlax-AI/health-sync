@@ -55,11 +55,14 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     /// The same answer on a later day, when no new one has come: every value
     /// gets its date and the conclusion of the old day is not shown as today's.
     func shown(on now: Date, calendar: Calendar = .current, locale: Locale = .current) -> WidgetContent {
-        let today = Self.day(now, calendar)
+        // The server's dates are Gregorian, whatever calendar the person uses.
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let today = Self.day(now, gregorian)
         guard date < today else { return self }
         // A bare time of day would read as today.
         return WidgetContent(date: date, generatedAt: nil, values: values.map { value in
-            guard let asOf = value.asOf, asOf < today, let day = Self.date(asOf, calendar) else { return value }
+            guard let asOf = value.asOf, asOf < today, let day = Self.date(asOf, gregorian) else { return value }
             var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             style = style.day().month(.wide)
             return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
