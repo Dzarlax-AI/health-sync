@@ -103,10 +103,16 @@ final class BackgroundSyncDiagnostics {
 
     func recordOutcome(_ outcome: SyncOutcome) { record(Self.kind(of: outcome)) }
 
-    func watchAsked() { saveWatchRequest(WatchRequest(askedAt: clock())) }
+    /// Returns the request, to pass to `watchRequestEnded`.
+    func watchAsked() -> WatchRequest {
+        let request = WatchRequest(askedAt: clock())
+        saveWatchRequest(request)
+        return request
+    }
 
-    func watchRequestEnded(_ outcome: SyncOutcome) {
-        guard var request = watchRequest else { return }
+    /// Ignored when a newer request has come since.
+    func watchRequestEnded(_ asked: WatchRequest, _ outcome: SyncOutcome) {
+        guard var request = watchRequest, request.askedAt == asked.askedAt else { return }
         request.endedAt = clock()
         request.result = Self.kind(of: outcome)
         saveWatchRequest(request)

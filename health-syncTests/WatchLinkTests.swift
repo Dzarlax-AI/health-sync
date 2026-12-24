@@ -44,16 +44,14 @@ struct WatchLinkTests {
         #expect(!WatchMessage.hasSent([:]))
     }
 
-    @Test func theWatchRereadsUnlessNothingWasSentForSure() {
+    @Test func theWatchRereadsAfterEverySyncThatRan() {
         let failed = SyncFailure(code: .transport, message: "")
         #expect(SyncOutcome.accepted(points: 1, workouts: 0).mayHaveReachedServer)
         #expect(SyncOutcome.partial(accepted: 3, failed: failed).mayHaveReachedServer)
         #expect(SyncOutcome.deferred(failed).mayHaveReachedServer, "the upload may have come before the failure")
         #expect(SyncOutcome.cancelled.mayHaveReachedServer)
-        #expect(!SyncOutcome.locked.mayHaveReachedServer)
+        #expect(SyncOutcome.locked.mayHaveReachedServer, "the phone may be locked in the middle of a sync")
         #expect(!SyncOutcome.disabled.mayHaveReachedServer)
-        #expect(!SyncOutcome.deferred(SyncFailure(code: .locked, message: "")).mayHaveReachedServer)
-        #expect(!SyncOutcome.deferred(SyncFailure(code: .credentialsUnavailable, message: "")).mayHaveReachedServer)
     }
 
     // MARK: Watch

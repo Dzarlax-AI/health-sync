@@ -104,15 +104,9 @@ enum SyncOutcome: Sendable, Equatable {
         }
     }
 
-    /// Whether something new may be on the server. A sync that failed or stopped may
-    /// have sent a part before that, so only a sync that sent nothing for sure is false.
-    var mayHaveReachedServer: Bool {
-        switch self {
-        case .disabled, .locked: return false
-        case .deferred(let failure): return failure.code != .locked && failure.code != .credentialsUnavailable
-        default: return true
-        }
-    }
+    /// Whether something new may be on the server. A sync may send a part and then fail
+    /// for any reason, also because the phone was locked, and the outcome does not tell.
+    var mayHaveReachedServer: Bool { self != .disabled }
 
     var needsUnlockRetry: Bool {
         switch self {

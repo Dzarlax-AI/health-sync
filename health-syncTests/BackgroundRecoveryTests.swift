@@ -284,16 +284,18 @@ struct BackgroundRecoveryTests {
         let asked = now
         let diagnostics = BackgroundSyncDiagnostics(defaults: defaults) { now }
         #expect(diagnostics.watchRequest == nil)
-        diagnostics.watchAsked()
+        let first = diagnostics.watchAsked()
         diagnostics.record(.watchWake)
         #expect(BackgroundSyncDiagnostics(defaults: defaults).watchRequest == .init(askedAt: asked))
         now += 3
-        diagnostics.watchRequestEnded(.accepted(points: 5, workouts: 0))
+        diagnostics.watchRequestEnded(first, .accepted(points: 5, workouts: 0))
         for _ in 0..<40 { diagnostics.record(.observer) }
         #expect(!diagnostics.events.contains { $0.kind == .watchWake })
         #expect(BackgroundSyncDiagnostics(defaults: defaults).watchRequest == .init(askedAt: asked, endedAt: now, result: .accepted))
-        diagnostics.watchAsked()
-        #expect(diagnostics.watchRequest == .init(askedAt: now), "a new request has no result yet")
+        let second = diagnostics.watchAsked()
+        diagnostics.watchRequestEnded(first, .locked)
+        #expect(diagnostics.watchRequest == second, "the end of an older request is not the result of this one")
+        #expect(second == .init(askedAt: now))
     }
 
     @Test func equalEventsCloseInTimeAreOneRow() {

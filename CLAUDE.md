@@ -203,8 +203,8 @@ for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if 
 - **New readings**: when the watch app is opened, it asks the iPhone (`ask: sync`, at most
   every 5 minutes, `WatchSyncAsk`) to sync. This wakes the iPhone app in the background
   and goes the way of the silent push (`handleSyncWake`); then the watch reads the server
-  at once and again after 45 seconds. A locked iPhone cannot read HealthKit: it answers
-  "not sent" and keeps the sync for `BackgroundUnlockRetry`; unlocking alone does not
+  at once and again after 45 seconds, whatever the result: a sync may send a part and then
+  fail. A locked iPhone cannot read HealthKit and keeps the sync for `BackgroundUnlockRetry`; unlocking alone does not
   launch the app. Complications cannot ask. The hidden Diagnostics screen and its copied
   report show the last request and its result.
 - **Versions** of both watch targets must equal those of the app, as for the widget.
