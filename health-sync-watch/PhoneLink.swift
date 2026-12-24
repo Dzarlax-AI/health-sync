@@ -40,7 +40,9 @@ final class PhoneLink: NSObject {
         case .none: break
         case .ask: send()
         case .store(let connection):
-            guard WidgetStore.shared.setConnection(connection) else { return }
+            guard WidgetStore.shared.setConnection(connection),
+                  // A Keychain that refused the write would make the app ask forever.
+                  WidgetStore.shared.connection() == connection.map(WidgetStore.Connection.ready) ?? .signedOut else { return }
             WidgetCenter.shared.reloadAllTimelines()
             onChange?()
         }

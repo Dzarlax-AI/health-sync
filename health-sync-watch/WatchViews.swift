@@ -124,9 +124,9 @@ private struct WatchTodayView: View {
             .watchValue(.energy, value)
             if offline { WatchOfflineLine() }
             if let conclusion = content.conclusion {
-                Text(verbatim: conclusion).font(.headline)
+                Text(verbatim: conclusion).font(.headline).privacySensitive()
                 if let detail = content.detail {
-                    Text(verbatim: detail).font(.footnote).foregroundStyle(WidgetColor.secondary)
+                    Text(verbatim: detail).font(.footnote).foregroundStyle(WidgetColor.secondary).privacySensitive()
                 }
             }
             if let at = content.generatedAt {
@@ -193,6 +193,7 @@ private struct WatchNumber: View {
             .font(.system(style, design: .rounded, weight: .bold))
             .lineLimit(1)
             .minimumScaleFactor(0.4)
+            .privacySensitive()
     }
 }
 

@@ -53,7 +53,6 @@ final class WatchModel {
         asking = nil
         answeredAt = nil
         showStored()
-        WidgetCenter.shared.reloadAllTimelines()
         Task { await load() }
     }
 
