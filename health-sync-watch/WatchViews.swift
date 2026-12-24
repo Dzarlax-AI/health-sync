@@ -53,6 +53,7 @@ private struct WatchPagesView: View {
         switch page {
         case .today: WidgetText.string("Today")
         case .night: WidgetText.string("Night")
+        case .vitals: WidgetText.string("Vitals")
         case .movement: WidgetText.string("Movement")
         }
     }
@@ -60,13 +61,18 @@ private struct WatchPagesView: View {
     @ViewBuilder private func pageContent(_ page: WatchPage) -> some View {
         switch page {
         case .today: WatchTodayView(value: value(.energy), content: content, offline: offline)
-        case .night, .movement:
-            VStack(alignment: .leading, spacing: 6) {
+        case .night, .vitals, .movement:
+            VStack(alignment: .leading, spacing: page.metrics.count > 2 ? 3 : 6) {
                 ForEach(page.metrics, id: \.self) { metric in
                     if metric != page.metrics.first {
                         Rectangle().fill(WatchPalette.track).frame(height: 1)
                     }
-                    WatchValueView(metric: metric, value: value(metric))
+                    if metric.isTile {
+                        WatchTileView(metric: metric, value: value(metric))
+                    } else {
+                        // Three numbers have to fit without scrolling.
+                        WatchValueView(metric: metric, value: value(metric), compact: page == .movement)
+                    }
                 }
                 if offline { WatchOfflineLine() }
             }
@@ -74,8 +80,8 @@ private struct WatchPagesView: View {
         }
     }
 
-    private func value(_ metric: WidgetMetric) -> WidgetContent.Value? {
-        content.values.first { $0.id == metric.rawValue }
+    private func value(_ metric: WatchMetric) -> WidgetContent.Value? {
+        metric.value(in: content)
     }
 }
 
@@ -118,16 +124,17 @@ private struct WatchTodayView: View {
 
 /// A title over its number; recovery has a small ring beside it.
 private struct WatchValueView: View {
-    let metric: WidgetMetric
+    let metric: WatchMetric
     let value: WidgetContent.Value?
+    var compact = false
     @ScaledMetric(relativeTo: .title) private var diameter = 40
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WatchTitle(metric: metric, value: value)
+            WatchTitle(metric: metric, value: value, compact: compact)
             HStack(spacing: 8) {
                 // "7 h 20 min" is longer than a plain number.
-                WatchNumber(text: value?.text, style: metric == .sleep ? .title : .largeTitle)
+                WatchNumber(text: value?.text, style: compact ? .title3 : metric == .sleep ? .title : .largeTitle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if metric == .recovery {
                     WatchRing(fraction: value?.fraction, colors: WatchPalette.recovery, width: 6)
@@ -137,6 +144,73 @@ private struct WatchValueView: View {
             if let caption = value?.caption { WatchCaption(text: caption) }
         }
         .watchValue(metric, value)
+    }
+}
+
+/// A number with the server's words about it: the load has a ring, the vitals
+/// a line that shows where the number stands in the usual range.
+private struct WatchTileView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let metric: WatchMetric
+    let value: WidgetContent.Value?
+    @ScaledMetric(relativeTo: .title3) private var diameter = 28
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WatchTitle(metric: metric, value: value, compact: true)
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    WatchNumber(text: number, style: .title3)
+                    if let unit { Text(verbatim: unit).font(.footnote).foregroundStyle(WidgetColor.secondary).lineLimit(1) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if metric == .load {
+                    WatchRing(fraction: value?.fraction, colors: WatchPalette.movement, width: 5)
+                        .frame(width: diameter, height: diameter)
+                } else if let range = value?.range, !typeSize.isAccessibilitySize {
+                    WatchRangeLine(position: range.position, color: color ?? WidgetColor.text)
+                }
+            }
+            if let words { Text(words).font(.caption2).foregroundStyle(WidgetColor.secondary) }
+        }
+        .watchValue(metric, value)
+    }
+
+    /// "61 bpm": the unit is written smaller.
+    private var parts: [Substring] { value?.text.split(separator: " ", maxSplits: 1) ?? [] }
+    private var number: String? { parts.first.map(String.init) }
+    private var unit: String? { parts.count == 2 ? String(parts[1]) : nil }
+
+    private var color: Color? {
+        switch value?.tone {
+        case .warning: WatchPalette.warning
+        case .positive: WatchPalette.movement[1]
+        case nil: nil
+        }
+    }
+
+    private var words: AttributedString? {
+        guard let value, let first = value.caption ?? value.state ?? value.note else { return nil }
+        var words = AttributedString(first)
+        words.foregroundColor = color
+        if let note = value.note, note != first { words += AttributedString(" · " + note) }
+        return words
+    }
+}
+
+/// The lighter middle is the usual range, the dot is the value.
+private struct WatchRangeLine: View {
+    let position: Double
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(WatchPalette.track).frame(width: 56, height: 5)
+            Capsule().fill(WatchPalette.usual).frame(width: 28, height: 5).offset(x: 14)
+            Circle().fill(color).stroke(.black, lineWidth: 1.5).frame(width: 10, height: 10).offset(x: 46 * position)
+        }
+        .frame(width: 56)
+        .accessibilityHidden(true)
     }
 }
 
@@ -175,16 +249,18 @@ private struct WatchNumber: View {
 }
 
 private struct WatchTitle: View {
-    let metric: WidgetMetric
+    let metric: WatchMetric
     let value: WidgetContent.Value?
+    /// On a page of three numbers.
+    var compact = false
 
     var body: some View {
         let title = value?.title ?? metric.title
         // A single word shrinks rather than breaks in the middle.
         Text(verbatim: title)
-            .font(.headline)
+            .font(compact ? .footnote.weight(.semibold) : .headline)
             .foregroundStyle(WatchPalette.colors(metric)[0])
-            .lineLimit(title.contains(" ") ? 2 : 1)
+            .lineLimit(compact ? 1 : title.contains(" ") ? 2 : 1)
             .minimumScaleFactor(0.7)
     }
 }
@@ -246,7 +322,7 @@ private struct WatchRetryView: View {
     }
 }
 
-private extension WidgetMetric {
+private extension WatchMetric {
     /// For a value the server did not send.
     var title: String {
         switch self {
@@ -255,16 +331,19 @@ private extension WidgetMetric {
         case .sleep: WidgetText.string("Sleep")
         case .steps: WidgetText.string("Steps")
         case .exercise: WidgetText.string("Exercise minutes")
+        case .load: WidgetText.string("Load")
+        case .pulse: WidgetText.string("Heart rate during sleep")
+        case .hrv: WidgetText.string("HRV during sleep")
+        case .oxygen: "SpO₂"
         }
     }
 }
 
 private extension View {
     /// VoiceOver reads the title, the full number and its date as one.
-    func watchValue(_ metric: WidgetMetric, _ value: WidgetContent.Value?) -> some View {
+    func watchValue(_ metric: WatchMetric, _ value: WidgetContent.Value?) -> some View {
         accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: value?.title ?? metric.title))
-            .accessibilityValue(Text(verbatim: value.map { [$0.text, $0.caption].compactMap(\.self).joined(separator: ", ") }
-                ?? WidgetText.string("No data yet")))
+            .accessibilityValue(Text(verbatim: value?.spoken ?? WidgetText.string("No data yet")))
     }
 }

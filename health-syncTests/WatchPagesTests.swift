@@ -4,7 +4,7 @@ import Testing
 
 struct WatchPagesTests {
     @Test func everyNumberHasALinkToItsPage() {
-        for metric in WidgetMetric.allCases {
+        for metric in WatchMetric.allCases {
             #expect(WatchPage(link: WatchPage.link(to: metric)) == WatchPage(showing: metric))
         }
         #expect(WatchPage.link(to: .sleep).absoluteString == "healthsync-watch://metric/sleep")

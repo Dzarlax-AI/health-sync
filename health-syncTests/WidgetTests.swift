@@ -183,14 +183,95 @@ struct WidgetTests {
 
     @Test func everyNumberHasOnePageOnTheWatch() throws {
         #expect(WatchPage.allCases.flatMap(\.metrics).sorted { $0.rawValue < $1.rawValue }
-            == WidgetMetric.allCases.sorted { $0.rawValue < $1.rawValue })
+            == WatchMetric.allCases.sorted { $0.rawValue < $1.rawValue })
         #expect(WatchPage(showing: .energy) == .today)
         #expect(WatchPage(showing: .sleep) == .night)
         #expect(WatchPage(showing: .exercise) == .movement)
+        #expect(WatchPage(showing: .load) == .movement)
+        #expect(WatchPage(showing: .oxygen) == .vitals)
         let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
         #expect(WatchPage.night.values(of: content).map(\.id) == ["recovery", "sleep"])
         let part = WidgetContent(date: content.date, generatedAt: nil, values: content.values.filter { $0.id != "steps" }, conclusion: nil)
+        #expect(WatchPage.vitals.values(of: content).map(\.id) == ["resting_hr", "hrv", "spo2"])
+        #expect(WatchPage.vitals.values(of: part).isEmpty)
         #expect(WatchPage.movement.values(of: part).map(\.id) == ["exercise"])
+    }
+
+    /// The widget of the iPhone lists `values`: the numbers for the watch stay out of them.
+    @Test func numbersForTheWatchStayOutOfTheWidget() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        #expect(content.values.map(\.id) == ["energy", "recovery", "sleep", "steps", "exercise"])
+        #expect(content.tiles.map(\.id) == ["load", "resting_hr", "hrv", "spo2"])
+        #expect(content.leading(with: .steps).values.count == 5)
+        #expect(content.leading(with: .steps).tiles == content.tiles)
+
+        let load = content.tiles[0], pulse = content.tiles[1], hrv = content.tiles[2], oxygen = content.tiles[3]
+        #expect(load.fraction == 1 && load.state == "больше обычного" && load.caption == nil)
+        #expect(pulse.short == "61" && pulse.tone == .warning && pulse.range?.position == 1)
+        #expect(pulse.spoken == "61 уд/мин, выше обычного")
+        // A value of another day has its date and no judgement.
+        #expect(hrv.caption == "данные за 10 декабря" && hrv.state == nil && hrv.tone == nil && hrv.range == nil)
+        #expect(oxygen.tone == nil && oxygen.note == "за ночь")
+    }
+
+    @Test func numbersForTheWatchLoseTheirJudgementTheNextDay() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
+        #expect(old.tiles.map(\.text) == content.tiles.map(\.text))
+        #expect(old.tiles.map(\.caption) == ["11 декабря", "11 декабря", "10 декабря", "11 декабря"])
+        #expect(old.tiles.allSatisfy { $0.state == nil && $0.tone == nil && $0.range == nil && $0.note == nil })
+    }
+
+    @Test func theWatchFaceShowsTheChosenNumberOrADash() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        let pulse = content.watchLeading(with: .pulse)
+        #expect(pulse.values.map(\.id) == ["resting_hr", "energy", "recovery", "sleep", "steps", "exercise"])
+        #expect(pulse.values[0] == content.tiles[1])
+        #expect(content.watchLeading(with: .sleep).values.map(\.id) == ["sleep", "energy", "recovery", "steps", "exercise"])
+        // A server without the block: a dash under the right name.
+        let old = WidgetContent(date: content.date, generatedAt: nil, values: content.values, conclusion: nil).watchLeading(with: .load)
+        #expect(old.values[0].id == "load" && old.values[0].text == "—" && old.values[0].title == WidgetText.string("Load"))
+        #expect(old.values.count == 6)
+    }
+
+    /// The night is not in yet, but the low readings are of today.
+    @Test func lowOxygenOfTodayStaysBesideAnOlderValue() throws {
+        let answer = """
+        {"enabled":true,"date":"2026-12-11","blocks":[
+          {"ring_row":{"items":[{"id":"energy","title":"Energy","value_text":"64"}]}},
+          {"tile_grid":{"tiles":[{"id":"spo2","title":"SpO₂","value_text":"96 %","value_short_text":"96%","tone":"neutral",
+            "state_text":"data for 10 December","note":"readings below 90 % today: 3","as_of":"2026-12-10"}]}}]}
+        """
+        let content = try #require(WidgetContent(response: Data(answer.utf8)))
+        #expect(content.tiles[0].spoken == "96 %, data for 10 December, readings below 90 % today: 3")
+        #expect(content.watchLeading(with: .oxygen).fittedToWatch().values[0].note == "readings below 90 % today: 3")
+        #expect(content.shown(on: try at("2026-12-12T10:00:00Z"), calendar: calendar).tiles[0].note == nil)
+    }
+
+    @Test func unreadableTilesLeaveTheOtherNumbers() throws {
+        let text = try #require(String(data: try ScreenFixture.data("v5_widget_composed"), encoding: .utf8))
+        #expect(text.contains("\"low\": 50,"))
+        let content = try #require(WidgetContent(response: Data(text.replacingOccurrences(of: "\"low\": 50,", with: "\"low\": \"x\",").utf8)))
+        #expect(content.values.count == 5 && content.tiles.isEmpty)
+    }
+
+    /// "52 bpm" is not a duration of 52 minutes, whether or not the server sends the short form.
+    @Test func aPulseIsNeverWrittenAsADuration() throws {
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        let shorts = content.tiles.map { tile in
+            WidgetContent(date: content.date, generatedAt: nil, values: [tile], conclusion: nil).fittedToWatch().values[0].short
+        }
+        #expect(shorts == [nil, "61", "48", "97%"])
+        let bare = WidgetContent.Value(id: "resting_hr", title: "Pulse", text: "52 bpm", fraction: nil, caption: nil, asOf: nil)
+        #expect(WidgetContent(date: content.date, generatedAt: nil, values: [bare], conclusion: nil).fittedToWatch().values[0].short == nil)
+    }
+
+    @Test func theUsualRangeIsTheMiddleOfTheLine() {
+        #expect(WidgetContent.Range(low: 50, high: 60, value: 50).position == 0.25)
+        #expect(WidgetContent.Range(low: 50, high: 60, value: 60).position == 0.75)
+        #expect(WidgetContent.Range(low: 50, high: 60, value: 90).position == 1)
+        #expect(WidgetContent.Range(low: 50, high: 50, value: 50).position == 0.5)
+        #expect(WidgetContent.Range(low: 50, high: 50, value: 49).position == 0)
     }
 
     @Test func watchMessagesKeepTheKeyOutOfTheAccountState() throws {
