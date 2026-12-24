@@ -2,7 +2,7 @@ import Foundation
 import WidgetKit
 
 /// Keeps the widget in step with the app: its copy of the connection, and a
-/// request for new values after a sync.
+/// request for new values after a sync. The watch reads the same copy.
 @MainActor
 enum WidgetRefresh {
     /// iOS gives a widget a few dozen refreshes a day; syncs are more frequent.
@@ -12,8 +12,9 @@ enum WidgetRefresh {
     /// Called with every read of the configuration; nil means signed out.
     static func setConnection(_ connection: WidgetConnection?) {
         guard !SyncRuntime.isTestMode else { return }
-        guard WidgetStore.shared.setConnection(connection) else { return }
-        reload()
+        let changed = WidgetStore.shared.setConnection(connection)
+        WatchLink.shared.publish()
+        if changed { reload() }
     }
 
     /// What the widget may send by itself. Called with every read of the

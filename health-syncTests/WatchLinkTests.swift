@@ -1,0 +1,168 @@
+import Foundation
+import Testing
+@testable import health_sync
+
+struct WatchLinkTests {
+    private typealias Account = WatchMessage.Account
+    private let a = WidgetConnection(endpoint: URL(string: "https://health.example.test")!, key: "test-key-a")
+    private let b = WidgetConnection(endpoint: URL(string: "https://health.example.test")!, key: "test-key-b")
+
+    /// The watch with a reachable iPhone and `a` stored and reported.
+    private func connected() -> WatchLinkState {
+        var state = WatchLinkState()
+        state.reachable = true
+        #expect(state.heard(Account(a), stored: .ready(a)) == .none)
+        return state
+    }
+
+    // MARK: iPhone
+
+    @Test func iPhoneTellsTheStateWithoutTheKey() {
+        #expect(WatchLink.account(.ready(a)) == Account(a))
+        #expect(WatchLink.account(.signedOut) == Account(nil))
+        #expect(WatchLink.account(.locked) == nil)
+        #expect(!Account(a).message.values.contains { "\($0)".contains(a.key) })
+    }
+
+    @Test func iPhoneAnswersOnlyWhatItCanRead() {
+        func reply(_ stored: WidgetStore.Connection) -> WatchMessage.Reply? {
+            WatchMessage.Reply(WatchLink.answer(to: WatchMessage.request, stored: stored))
+        }
+        #expect(reply(.ready(a)) == .connection(a))
+        #expect(reply(.signedOut) == .signedOut)
+        #expect(WatchLink.answer(to: WatchMessage.request, stored: .locked).isEmpty)
+        #expect(WatchLink.answer(to: ["v": 1, "ask": "other"], stored: .ready(a)).isEmpty)
+    }
+
+    // MARK: Watch
+
+    @Test func signIn() {
+        var state = WatchLinkState()
+        state.reachable = true
+        #expect(state.heard(Account(a), stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(a), stored: .signedOut) == .store(a))
+        #expect(state.heard(Account(a), stored: .ready(a)) == .none)
+    }
+
+    @Test func asksWithoutAStoredConnectionOrAReport() {
+        var state = WatchLinkState()
+        state.reachable = true
+        #expect(state.heard(nil, stored: .signedOut) == .ask)
+    }
+
+    @Test func signOut() {
+        var state = connected()
+        #expect(state.heard(Account(nil), stored: .ready(a)) == .store(nil))
+        #expect(state.heard(Account(nil), stored: .signedOut) == .none)
+    }
+
+    @Test func signOutFromTheAnswer() {
+        var state = connected()
+        #expect(state.asked(rejected: true, stored: .ready(a)) == .ask)
+        #expect(state.answered(.signedOut, stored: .ready(a)) == .store(nil))
+    }
+
+    @Test func otherAccount() {
+        var state = connected()
+        #expect(state.heard(Account(b), stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+    }
+
+    @Test func unreachablePhone() {
+        var state = connected()
+        state.reachable = false
+        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
+        #expect(state.reachabilityChanged(stored: .ready(a)) == .none)
+        state.reachable = true
+        #expect(state.reachabilityChanged(stored: .ready(a)) == .ask)
+    }
+
+    @Test func errorOrUnreadableAnswerKeepsTheStateAndAsksLater() {
+        var state = connected()
+        #expect(state.asked(rejected: true, stored: .ready(a)) == .ask)
+        #expect(state.answered(nil, stored: .ready(a)) == .none)
+        #expect(state.reachabilityChanged(stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+        #expect(state.reachabilityChanged(stored: .ready(b)) == .none)
+    }
+
+    @Test func rejectedKeyWithTheSameFingerprintIsRemovedWithoutALoop() {
+        var state = connected()
+        #expect(state.asked(rejected: true, stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(a), stored: .ready(a)) == .store(nil))
+        #expect(state.heard(Account(a), stored: .signedOut) == .none)
+        #expect(state.asked(rejected: false, stored: .signedOut) == .none)
+        #expect(state.asked(rejected: true, stored: .signedOut) == .none)
+        #expect(state.reachabilityChanged(stored: .signedOut) == .none)
+    }
+
+    @Test func oneNewTryWhenTheAppIsOpenedAgain() {
+        var state = connected()
+        _ = state.asked(rejected: true, stored: .ready(a))
+        _ = state.answered(.connection(a), stored: .ready(a))
+        #expect(state.reopened(stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(a), stored: .signedOut) == .store(a))
+        #expect(state.asked(rejected: true, stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(a), stored: .ready(a)) == .store(nil))
+        #expect(state.heard(Account(a), stored: .signedOut) == .none)
+    }
+
+    @Test func newReportAfterARefusalIsAskedFor() {
+        var state = connected()
+        _ = state.asked(rejected: true, stored: .ready(a))
+        _ = state.answered(.connection(a), stored: .ready(a))
+        #expect(state.heard(Account(b), stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(b), stored: .signedOut) == .store(b))
+    }
+
+    @Test func rejectedKeyWithANewFingerprint() {
+        var state = connected()
+        #expect(state.asked(rejected: true, stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+        // The old context is read again before the new one arrives: asking is harmless.
+        #expect(state.heard(Account(a), stored: .ready(b)) == .ask)
+        #expect(state.answered(.connection(b), stored: .ready(b)) == .store(b))
+    }
+
+    @Test func lateReplyDoesNotRestoreASignedOutAccount() {
+        var state = connected()
+        #expect(state.asked(rejected: false, stored: .ready(a)) == .ask)
+        #expect(state.heard(Account(nil), stored: .ready(a)) == .store(nil))
+        #expect(state.answered(.connection(a), stored: .signedOut) == .none)
+    }
+
+    @Test func lateReplyDoesNotRestoreThePreviousAccount() {
+        var state = connected()
+        #expect(state.asked(rejected: false, stored: .ready(a)) == .ask)
+        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
+        #expect(state.answered(.connection(a), stored: .ready(a)) == .ask)
+        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+    }
+
+    @Test func lateReplyWithTheReportedAccountIsAccepted() {
+        var state = connected()
+        _ = state.asked(rejected: false, stored: .ready(a))
+        _ = state.heard(Account(b), stored: .ready(a))
+        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+    }
+
+    @Test func duplicateEventsSendOneRequest() {
+        var state = connected()
+        #expect(state.heard(Account(b), stored: .ready(a)) == .ask)
+        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
+        #expect(state.asked(rejected: false, stored: .ready(a)) == .none)
+        #expect(state.reachabilityChanged(stored: .ready(a)) == .none)
+        #expect(state.reopened(stored: .ready(a)) == .none)
+    }
+
+    @Test func lockedStoreChangesNothing() {
+        var state = connected()
+        #expect(state.heard(Account(nil), stored: .locked) == .none)
+        #expect(state.asked(rejected: true, stored: .locked) == .none)
+        #expect(state.reopened(stored: .locked) == .none)
+        #expect(state.reachabilityChanged(stored: .locked) == .none)
+        #expect(state.answered(.signedOut, stored: .locked) == .none)
+        // The sign-out still counts once the store opens.
+        #expect(state.heard(Account(nil), stored: .ready(a)) == .store(nil))
+    }
+}
