@@ -26,7 +26,9 @@ struct WidgetHorizonView: View {
         switch family {
         case .accessoryCircular: circular(content)
         case .accessoryRectangular: rectangular(content)
-        case .accessoryInline: Text(verbatim: Self.inlineText(content)).privacySensitive()
+        case .accessoryInline:
+            Text(verbatim: Self.inlineText(content)).privacySensitive()
+                .accessibilityLabel(Text(verbatim: content.values.first.map { "\($0.title), \($0.spoken)" } ?? ""))
         #if os(iOS)
         case .systemSmall: small(content)
         case .systemLarge: large(content)
@@ -190,11 +192,12 @@ struct WidgetHorizonView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: first.title))
-            .accessibilityValue(Text(verbatim: [first.text, first.caption].compactMap { $0 }.joined(separator: ", ")))
+            .accessibilityValue(Text(verbatim: first.spoken))
         }
     }
 
-    private static let symbols = ["sleep": "bed.double.fill", "steps": "figure.walk", "exercise": "figure.run"]
+    private static let symbols = ["sleep": "bed.double.fill", "steps": "figure.walk", "exercise": "figure.run",
+                                  "load": "figure.run", "resting_hr": "heart.fill", "hrv": "waveform.path.ecg", "spo2": "drop.fill"]
 
     private func circularText(_ value: WidgetContent.Value) -> some View {
         VStack(spacing: -2) {
@@ -207,7 +210,38 @@ struct WidgetHorizonView: View {
         .lineLimit(1)
     }
 
-    private func rectangular(_ content: WidgetContent) -> some View {
+    @ViewBuilder private func rectangular(_ content: WidgetContent) -> some View {
+        #if os(watchOS)
+        if let first = content.values.first, WatchMetric(rawValue: first.id)?.isTile == true {
+            tile(first)
+        } else {
+            conclusion(content)
+        }
+        #else
+        conclusion(content)
+        #endif
+    }
+
+    #if os(watchOS)
+    /// Its own words matter more here than the conclusion of the day.
+    private func tile(_ value: WidgetContent.Value) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: value.title).font(.headline).foregroundStyle(Self.colors(value)[0]).widgetAccentable()
+            Text(verbatim: value.text).font(.system(.title2, design: .rounded, weight: .bold)).privacySensitive()
+            if let words = value.caption ?? value.state {
+                Text(verbatim: words).font(.caption).foregroundStyle(.secondary).privacySensitive()
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: value.title))
+        .accessibilityValue(Text(verbatim: value.spoken))
+    }
+    #endif
+
+    private func conclusion(_ content: WidgetContent) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let conclusion = content.conclusion {
                 Text(verbatim: conclusion).font(.headline).minimumScaleFactor(0.7).widgetAccentable().privacySensitive()
@@ -237,7 +271,7 @@ struct WidgetHorizonView: View {
     // MARK: Corner
 
     static func colors(_ value: WidgetContent.Value) -> [Color] {
-        WatchPalette.colors(WidgetMetric(rawValue: value.id) ?? .energy)
+        WatchPalette.colors(WatchMetric(rawValue: value.id) ?? .energy)
     }
 
     /// The number in the corner; along the edge the arc, or the name when there is none.
@@ -247,7 +281,7 @@ struct WidgetHorizonView: View {
                 .font(.system(.title2, design: .rounded, weight: .bold))
                 .lineLimit(1).minimumScaleFactor(0.4).privacySensitive()
                 .accessibilityLabel(Text(verbatim: first.title))
-                .accessibilityValue(Text(verbatim: [first.text, first.caption].compactMap { $0 }.joined(separator: ", ")))
+                .accessibilityValue(Text(verbatim: first.spoken))
                 .widgetLabel {
                     if let fraction = first.fraction, first.caption == nil {
                         // A gauge would mark a point here; the arc is to be filled.
@@ -300,11 +334,12 @@ struct WidgetHorizonView: View {
 extension WidgetContent {
     /// `leading(with:)` for the watch face, where a number often stands without
     /// its name: a value the server did not send is a dash, never another number.
-    func watchLeading(with metric: WidgetMetric) -> WidgetContent {
-        guard !values.contains(where: { $0.id == metric.rawValue }),
-              let name = Self.sample.values.first(where: { $0.id == metric.rawValue })?.title else { return leading(with: metric) }
-        let missing = Value(id: metric.rawValue, title: name, text: "—", fraction: nil, caption: nil, asOf: nil)
-        return WidgetContent(date: date, generatedAt: generatedAt, values: [missing] + values, conclusion: conclusion, detail: detail)
+    func watchLeading(with metric: WatchMetric) -> WidgetContent {
+        let title = (Self.sample.values + Self.sample.tiles).first { $0.id == metric.rawValue }?.title ?? metric.rawValue
+        let lead = metric.value(in: self)
+            ?? Value(id: metric.rawValue, title: title, text: "—", fraction: nil, caption: nil, asOf: nil)
+        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, tiles: tiles,
+                             conclusion: conclusion, detail: detail)
     }
 
     /// For the little room of a watch face: an earlier day in digits, and a short
@@ -317,7 +352,7 @@ extension WidgetContent {
             var caption = value.caption
             if caption != nil, let date = value.asOf.flatMap({ try? day.parse($0) }) { caption = date.formatted(digits) }
             var short = value.short
-            if short == nil, value.text.contains(where: \.isLetter) {
+            if short == nil, [WidgetMetric.sleep, .exercise].map(\.rawValue).contains(value.id), value.text.contains(where: \.isLetter) {
                 let numbers = value.text.split { !$0.isWholeNumber }.compactMap { Int($0) }
                 let hasHours = value.text.contains("h") || value.text.contains("ч")
                 switch (numbers.count, hasHours) {
@@ -328,8 +363,8 @@ extension WidgetContent {
                 }
             }
             return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
-                         caption: caption, asOf: value.asOf, short: short)
-        }, conclusion: conclusion, detail: detail)
+                         caption: caption, asOf: value.asOf, short: short, state: value.state, note: value.note)
+        }, tiles: tiles, conclusion: conclusion, detail: detail)
     }
 }
 

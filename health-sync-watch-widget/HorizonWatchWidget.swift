@@ -34,13 +34,17 @@ private struct HorizonWatchEntryView: View {
     var body: some View {
         WidgetHorizonView(state: entry.state, family: family)
             // The arc and the bar; tinted faces use their own colour.
-            .tint(Gradient(colors: WatchPalette.colors(entry.metric)))
-            .widgetURL(WatchPage.link(to: entry.metric))
+            .tint(Gradient(colors: WatchPalette.colors(entry.metric.onWatch)))
+            .widgetURL(WatchPage.link(to: entry.metric.onWatch))
             // Only the Smart Stack shows it.
             .containerBackground(for: .widget) {
                 if family == .accessoryRectangular { WidgetColor.background }
             }
     }
+}
+
+private extension WidgetMetric {
+    var onWatch: WatchMetric { WatchMetric(rawValue: rawValue) ?? .energy }
 }
 
 struct HorizonWatchProvider: AppIntentTimelineProvider {
@@ -49,7 +53,7 @@ struct HorizonWatchProvider: AppIntentTimelineProvider {
         WidgetMetric.allCases.map { metric in
             let options = HorizonWatchOptions()
             options.metric = metric
-            let name = WidgetContent.sample.values.first { $0.id == metric.rawValue }?.title ?? metric.rawValue
+            let name = (WidgetContent.sample.values + WidgetContent.sample.tiles).first { $0.id == metric.rawValue }?.title ?? metric.rawValue
             return AppIntentRecommendation(intent: options, description: name)
         }
     }
@@ -77,7 +81,7 @@ struct HorizonWatchProvider: AppIntentTimelineProvider {
     }
 
     private func fitted(_ content: WidgetContent, _ metric: WidgetMetric) -> WidgetContent {
-        content.watchLeading(with: metric).fittedToWatch()
+        content.watchLeading(with: metric.onWatch).fittedToWatch()
     }
 
     private func example(_ metric: WidgetMetric) -> HorizonWatchEntry {

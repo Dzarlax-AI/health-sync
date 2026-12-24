@@ -14,11 +14,35 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         let asOf: String?
         /// "12k" for a place where `text` would be too small to read.
         var short: String? = nil
+        /// The server's words about a value of today: "as usual".
+        var state: String? = nil
+        var tone: Tone? = nil
+        var note: String? = nil
+        var range: Range? = nil
+
+        /// For VoiceOver: everything that is written or drawn beside the title.
+        var spoken: String { [text, state, caption, note].compactMap(\.self).joined(separator: ", ") }
+    }
+
+    enum Tone: String, Sendable { case warning, positive }
+
+    /// Where the value stands against the usual range of the person.
+    struct Range: Equatable, Sendable, Decodable {
+        let low, high, value: Double
+
+        /// 0...1 on a scale whose middle half is the usual range.
+        var position: Double {
+            guard high > low else { return value > high ? 1 : value < low ? 0 : 0.5 }
+            return min(1, max(0, 0.25 + (value - low) / (high - low) / 2))
+        }
     }
 
     let date: String
     let generatedAt: Date?
     let values: [Value]
+    /// Load, pulse, HRV and SpO2. Only the watch shows them, so they are kept
+    /// apart: the widget of the iPhone lists everything in `values`.
+    let tiles: [Value]
     /// The conclusion of the day, absent when the server has none.
     let conclusion: String?
     /// What happened and what to do today, under the conclusion.
@@ -43,13 +67,32 @@ nonisolated struct WidgetContent: Equatable, Sendable {
                          short: item.value_short_text.flatMap { $0.isEmpty ? nil : $0 })
         }
         guard !values.isEmpty, let date = screen.date else { return .unreadable }
+        let tiles = (screen.blocks ?? []).flatMap { $0.tile_grid?.tiles ?? [] }.compactMap { tile(from: $0, date: date) }
         let callout = screen.blocks?.lazy.compactMap(\.callout).first { $0.title?.isEmpty == false }
         return .content(WidgetContent(date: date, generatedAt: screen.generated_at.flatMap { try? Date($0, strategy: .iso8601) },
-                                      values: values, conclusion: callout?.title, detail: callout?.body.flatMap { $0.isEmpty ? nil : $0 }))
+                                      values: values, tiles: tiles, conclusion: callout?.title, detail: callout?.body.flatMap { $0.isEmpty ? nil : $0 }))
     }
 
-    init(date: String, generatedAt: Date?, values: [Value], conclusion: String?, detail: String? = nil) {
-        self.date = date; self.generatedAt = generatedAt; self.values = values; self.conclusion = conclusion; self.detail = detail
+    private static func tile(from item: Tile, date: String) -> Value? {
+        guard let id = item.id, let title = item.title, let text = item.value_text, !text.isEmpty else { return nil }
+        func filled(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
+        var value = Value(id: id, title: title, text: text, fraction: item.fraction.map { min(1, max(0, $0)) },
+                          caption: nil, asOf: item.as_of, short: filled(item.value_short_text))
+        if let asOf = item.as_of, asOf < date {
+            // The server's words about another day are its date; its note may still
+            // be about today: repeated low oxygen readings.
+            return Value(id: id, title: title, text: text, fraction: value.fraction, caption: filled(item.state_text), asOf: asOf, short: value.short,
+                         note: filled(item.note))
+        }
+        value.state = filled(item.state_text)
+        value.tone = item.tone.flatMap(Tone.init)
+        value.note = filled(item.note)
+        value.range = item.range
+        return value
+    }
+
+    init(date: String, generatedAt: Date?, values: [Value], tiles: [Value] = [], conclusion: String?, detail: String? = nil) {
+        self.date = date; self.generatedAt = generatedAt; self.values = values; self.tiles = tiles; self.conclusion = conclusion; self.detail = detail
     }
 
     init?(response data: Data) {
@@ -66,20 +109,25 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         let today = Self.day(now, gregorian)
         guard date < today else { return self }
         // A bare time of day would read as today.
-        return WidgetContent(date: date, generatedAt: nil, values: values.map { value in
-            guard let asOf = value.asOf, asOf < today, let day = Self.date(asOf, gregorian) else { return value }
+        // What was said about a value of the old day is not said about it now.
+        func dated(_ value: Value) -> Value {
+            guard let asOf = value.asOf, asOf < today, let day = Self.date(asOf, gregorian) else {
+                return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
+                             caption: value.caption, asOf: value.asOf, short: value.short)
+            }
             var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             style = style.day().month(.wide)
             return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
                          caption: day.formatted(style), asOf: asOf, short: value.short)
-        }, conclusion: nil)
+        }
+        return WidgetContent(date: date, generatedAt: nil, values: values.map(dated), tiles: tiles.map(dated), conclusion: nil)
     }
 
     /// The chosen value first, the others behind it in the order of the server,
     /// so no value appears twice. Without the chosen one the order stays.
     func leading(with metric: WidgetMetric) -> WidgetContent {
         guard let lead = values.first(where: { $0.id == metric.rawValue }) else { return self }
-        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, conclusion: conclusion, detail: detail)
+        return WidgetContent(date: date, generatedAt: generatedAt, values: [lead] + values.filter { $0.id != lead.id }, tiles: tiles, conclusion: conclusion, detail: detail)
     }
 
     private static func day(_ date: Date, _ calendar: Calendar) -> String {
@@ -103,8 +151,25 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     private struct Block: Decodable {
         let ring_row: Row?
         let callout: Callout?
+        let tile_grid: Tiles?
+
+        private enum CodingKeys: CodingKey { case ring_row, callout, tile_grid }
+
+        init(from decoder: any Decoder) throws {
+            let block = try decoder.container(keyedBy: CodingKeys.self)
+            ring_row = try block.decodeIfPresent(Row.self, forKey: .ring_row)
+            callout = try block.decodeIfPresent(Callout.self, forKey: .callout)
+            // Unreadable numbers of the watch must not empty the widget of the iPhone.
+            tile_grid = try? block.decodeIfPresent(Tiles.self, forKey: .tile_grid)
+        }
     }
     private struct Row: Decodable { let items: [Item] }
+    private struct Tiles: Decodable { let tiles: [Tile] }
+    private struct Tile: Decodable {
+        let id, title, value_text, value_short_text, state_text, tone, note, as_of: String?
+        let fraction: Double?
+        let range: Range?
+    }
     private struct Callout: Decodable { let title, body: String? }
     private struct Item: Decodable {
         let id, title, value_text, value_short_text, caption, as_of: String?
@@ -118,6 +183,11 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         Value(id: "sleep", title: WidgetText.string("Sleep"), text: "7:20", fraction: nil, caption: nil, asOf: nil),
         Value(id: "steps", title: WidgetText.string("Steps"), text: 8412.formatted(), fraction: nil, caption: nil, asOf: nil),
         Value(id: "exercise", title: WidgetText.string("Exercise minutes"), text: "42", fraction: nil, caption: nil, asOf: nil),
+    ], tiles: [
+        Value(id: "load", title: WidgetText.string("Load"), text: "80%", fraction: 0.8, caption: nil, asOf: nil),
+        Value(id: "resting_hr", title: WidgetText.string("Heart rate during sleep"), text: "54", fraction: nil, caption: nil, asOf: nil, state: WidgetText.string("as usual")),
+        Value(id: "hrv", title: WidgetText.string("HRV during sleep"), text: "48", fraction: nil, caption: nil, asOf: nil, state: WidgetText.string("as usual")),
+        Value(id: "spo2", title: "SpO₂", text: "97%", fraction: nil, caption: nil, asOf: nil, state: WidgetText.string("as usual")),
     ], conclusion: WidgetText.string("A comfortable pace today"), detail: WidgetText.string("You slept almost as usual. An ordinary day suits you."))
 }
 

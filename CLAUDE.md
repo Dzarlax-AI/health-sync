@@ -189,6 +189,10 @@ for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if 
 
 - **Content**: the same `GET /api/screens/widget` as the iPhone widget. `WatchPage` says
   which number is on which page and builds the link a complication opens.
+- **Load, pulse, HRV and SpO₂** come in the block `widget.tiles` and stay in
+  `WidgetContent.tiles`: the iPhone widget lists everything in `values`. `WatchMetric` has
+  every number of the watch; `WidgetMetric`, the choice of a widget, has these four only
+  on watchOS. Do not rename `WidgetMetric`: placed widgets keep their choice by it.
 - **Access**: the watch uses a copy of the iPhone's key. It asks for it with `sendMessage`
   (`PhoneLink` on the watch, `WatchLink` on the iPhone) and keeps it in its own Keychain.
   `applicationContext` carries only signed in or out and a fingerprint: the system stores
