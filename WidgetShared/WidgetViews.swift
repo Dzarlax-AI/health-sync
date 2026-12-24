@@ -159,7 +159,11 @@ struct WidgetHorizonView: View {
 
     /// The line above the clock. A value of an earlier day keeps its date.
     static func inlineText(_ content: WidgetContent) -> String {
-        content.values.first.map(lineText) ?? ""
+        #if os(watchOS)
+        // The end of the line is cut there: the number and its date go first.
+        if let first = content.values.first, let caption = first.caption { return "\(first.text) · \(caption) · \(first.title)" }
+        #endif
+        return content.values.first.map { lineText($0) } ?? ""
     }
 
     private static func lineText(_ value: WidgetContent.Value) -> String {
@@ -293,7 +297,6 @@ struct WidgetHorizonView: View {
     }
 }
 
-#if os(watchOS)
 extension WidgetContent {
     /// `leading(with:)` for the watch face, where a number often stands without
     /// its name: a value the server did not send is a dash, never another number.
@@ -305,7 +308,8 @@ extension WidgetContent {
     }
 
     /// For the little room of a watch face: an earlier day in digits, and a short
-    /// form of "7 h 20 min" or "42 min" where the server sends none.
+    /// form of a duration where the server sends none: "7:20", "1:00", and plain
+    /// minutes for exercise.
     func fittedToWatch(locale: Locale = .current) -> WidgetContent {
         let day = Date.ISO8601FormatStyle().year().month().day()
         let digits = Date.FormatStyle(locale: locale, timeZone: .gmt).day().month(.defaultDigits)
@@ -315,15 +319,19 @@ extension WidgetContent {
             var short = value.short
             if short == nil, value.text.contains(where: \.isLetter) {
                 let numbers = value.text.split { !$0.isWholeNumber }.compactMap { Int($0) }
-                if numbers.count == 2 { short = String(format: "%d:%02d", numbers[0], numbers[1]) }
-                if numbers.count == 1 { short = String(numbers[0]) }
+                let hasHours = value.text.contains("h") || value.text.contains("ч")
+                switch (numbers.count, hasHours) {
+                case (2, true): short = String(format: "%d:%02d", numbers[0], numbers[1])
+                case (1, true): short = "\(numbers[0]):00"
+                case (1, false): short = value.id == WidgetMetric.exercise.rawValue ? "\(numbers[0])" : String(format: "0:%02d", numbers[0])
+                default: break
+                }
             }
             return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
                          caption: caption, asOf: value.asOf, short: short)
         }, conclusion: conclusion, detail: detail)
     }
 }
-#endif
 
 #if os(iOS)
 /// The landscape with the veil that keeps the texts readable.

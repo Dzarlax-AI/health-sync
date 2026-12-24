@@ -278,11 +278,14 @@ struct WidgetTests {
     }
 
     /// App Store Connect refuses an extension with another version than its app.
-    @Test func widgetHasTheVersionOfTheApp() throws {
-        let plugIns = try #require(Bundle.main.builtInPlugInsURL)
-        let widget = try #require(Bundle(url: plugIns.appending(path: "health-sync-widget.appex")))
+    @Test(arguments: ["PlugIns/health-sync-widget.appex", "Watch/health-sync-watch.app",
+                      "Watch/health-sync-watch.app/PlugIns/health-sync-watch-widget.appex"])
+    func embeddedTargetsHaveTheVersionOfTheApp(path: String) throws {
+        let data = try Data(contentsOf: Bundle.main.bundleURL.appending(path: path).appending(path: "Info.plist"))
+        let info = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
-            #expect(widget.object(forInfoDictionaryKey: key) as? String == Bundle.main.object(forInfoDictionaryKey: key) as? String)
+            let version = try #require(info[key] as? String)
+            #expect(version == Bundle.main.object(forInfoDictionaryKey: key) as? String)
         }
     }
 
