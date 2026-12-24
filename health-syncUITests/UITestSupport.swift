@@ -59,6 +59,10 @@ extension XCTestCase {
         // from just below it still opens the system search.
         let systemTop = max(60, statusBar.exists ? statusBar.frame.maxY : 0)
         var unknownFrameSteps = 0
+        // On a small screen a fast drag can jump over the target in both
+        // directions forever. After the first miss only slow drags follow.
+        var wasBelow: Bool?
+        var overshot = false
         for _ in 0..<30 {
             var viewport = scroll.frame.intersection(app.frame)
             let navigation = app.navigationBars.firstMatch
@@ -95,7 +99,11 @@ extension XCTestCase {
             // Above about 500 points a second the list coasts on, and the test
             // waits two more seconds for it. Coasting pays off only when the
             // target is screens away.
-            let far = hasFrame && abs(frame.midY - viewport.midY) > viewport.height * 1.5
+            if hasFrame {
+                if let wasBelow, wasBelow != movingDown { overshot = true }
+                wasBelow = movingDown
+            }
+            let far = hasFrame && !overshot && abs(frame.midY - viewport.midY) > viewport.height * 1.5
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: far ? 3_000 : 400,
                         thenHoldForDuration: far ? 0 : 0.1)
         }
