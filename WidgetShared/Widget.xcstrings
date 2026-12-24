@@ -460,6 +460,29 @@
           }
         }
       }
+    },
+    "Sign in on iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in on iPhone"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите на iPhone"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prijavite se na iPhone-u"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

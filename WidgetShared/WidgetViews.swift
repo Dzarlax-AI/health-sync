@@ -32,6 +32,7 @@ struct WidgetHorizonView: View {
         case .systemLarge: large(content)
         default: medium(content)
         #else
+        case .accessoryCorner: corner(content)
         default: rectangular(content)
         #endif
         }
@@ -206,6 +207,9 @@ struct WidgetHorizonView: View {
         VStack(alignment: .leading, spacing: 2) {
             if let conclusion = content.conclusion {
                 Text(verbatim: conclusion).font(.headline).minimumScaleFactor(0.7).widgetAccentable().privacySensitive()
+                    #if os(watchOS)
+                    .foregroundStyle(content.values.first.map { Self.colors($0)[0] } ?? .primary)
+                    #endif
                 if let first = content.values.first {
                     if let fraction = first.fraction {
                         ProgressView(value: fraction).progressViewStyle(.linear).privacySensitive().accessibilityHidden(true)
@@ -225,9 +229,57 @@ struct WidgetHorizonView: View {
             .minimumScaleFactor(0.6).privacySensitive()
     }
 
+    #if os(watchOS)
+    // MARK: Corner
+
+    static func colors(_ value: WidgetContent.Value) -> [Color] {
+        WatchPalette.colors(WidgetMetric(rawValue: value.id) ?? .energy)
+    }
+
+    /// The number in the corner; along the edge the arc, or the name when there is none.
+    @ViewBuilder private func corner(_ content: WidgetContent) -> some View {
+        if let first = content.values.first {
+            Text(verbatim: first.short ?? first.text)
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .lineLimit(1).minimumScaleFactor(0.4).privacySensitive()
+                .accessibilityLabel(Text(verbatim: first.title))
+                .accessibilityValue(Text(verbatim: [first.text, first.caption].compactMap { $0 }.joined(separator: ", ")))
+                .widgetLabel {
+                    if let fraction = first.fraction, first.caption == nil {
+                        // A gauge would mark a point here; the arc is to be filled.
+                        ProgressView(value: fraction)
+                            .tint(Self.colors(first)[0])
+                            .widgetAccentable().privacySensitive()
+                    } else {
+                        // The date goes first: the end of a long line is cut.
+                        Text(verbatim: [first.caption, first.title].compactMap { $0 }.joined(separator: " · "))
+                    }
+                }
+        }
+    }
+    #endif
+
     // MARK: No content
 
     @ViewBuilder private func message(_ text: String) -> some View {
+        #if os(watchOS)
+        // The sentence of the other sizes is cut along the edge and above the dial.
+        let brief = WidgetText.string(state == .signedOut ? "Sign in on iPhone" : "No data yet")
+        if family == .accessoryInline {
+            Text(verbatim: brief)
+        } else if family == .accessoryCorner {
+            Image(systemName: "heart").font(.title2)
+                .accessibilityLabel(Text(verbatim: brief))
+                .widgetLabel(brief)
+        } else {
+            plainMessage(text)
+        }
+        #else
+        plainMessage(text)
+        #endif
+    }
+
+    @ViewBuilder private func plainMessage(_ text: String) -> some View {
         if family == .accessoryInline {
             Text(verbatim: text)
         } else if family == .accessoryCircular {
@@ -240,6 +292,38 @@ struct WidgetHorizonView: View {
         }
     }
 }
+
+#if os(watchOS)
+extension WidgetContent {
+    /// `leading(with:)` for the watch face, where a number often stands without
+    /// its name: a value the server did not send is a dash, never another number.
+    func watchLeading(with metric: WidgetMetric) -> WidgetContent {
+        guard !values.contains(where: { $0.id == metric.rawValue }),
+              let name = Self.sample.values.first(where: { $0.id == metric.rawValue })?.title else { return leading(with: metric) }
+        let missing = Value(id: metric.rawValue, title: name, text: "—", fraction: nil, caption: nil, asOf: nil)
+        return WidgetContent(date: date, generatedAt: generatedAt, values: [missing] + values, conclusion: conclusion, detail: detail)
+    }
+
+    /// For the little room of a watch face: an earlier day in digits, and a short
+    /// form of "7 h 20 min" or "42 min" where the server sends none.
+    func fittedToWatch(locale: Locale = .current) -> WidgetContent {
+        let day = Date.ISO8601FormatStyle().year().month().day()
+        let digits = Date.FormatStyle(locale: locale, timeZone: .gmt).day().month(.defaultDigits)
+        return WidgetContent(date: date, generatedAt: generatedAt, values: values.map { value in
+            var caption = value.caption
+            if caption != nil, let date = value.asOf.flatMap({ try? day.parse($0) }) { caption = date.formatted(digits) }
+            var short = value.short
+            if short == nil, value.text.contains(where: \.isLetter) {
+                let numbers = value.text.split { !$0.isWholeNumber }.compactMap { Int($0) }
+                if numbers.count == 2 { short = String(format: "%d:%02d", numbers[0], numbers[1]) }
+                if numbers.count == 1 { short = String(numbers[0]) }
+            }
+            return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
+                         caption: caption, asOf: value.asOf, short: short)
+        }, conclusion: conclusion, detail: detail)
+    }
+}
+#endif
 
 #if os(iOS)
 /// The landscape with the veil that keeps the texts readable.
