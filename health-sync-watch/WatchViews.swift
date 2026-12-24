@@ -167,11 +167,12 @@ private struct WatchTileView: View {
                 if metric == .load {
                     WatchRing(fraction: value?.fraction, colors: WatchPalette.movement, width: 5)
                         .frame(width: diameter, height: diameter)
+                        .privacySensitive()
                 } else if let range = value?.range, !typeSize.isAccessibilitySize {
-                    WatchRangeLine(position: range.position, color: color ?? WidgetColor.text)
+                    WatchRangeLine(position: range.position, color: color ?? WidgetColor.text).privacySensitive()
                 }
             }
-            if let words { Text(words).font(.caption2).foregroundStyle(WidgetColor.secondary) }
+            if let words { Text(words).font(.caption2).foregroundStyle(WidgetColor.secondary).privacySensitive() }
         }
         .watchValue(metric, value)
     }
