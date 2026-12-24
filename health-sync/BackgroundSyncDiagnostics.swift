@@ -48,21 +48,43 @@ final class BackgroundSyncDiagnostics {
         let kind: Kind
     }
 
+    /// Equal events close in time, shown as one row.
+    struct EventGroup: Identifiable {
+        /// The newest event of the group.
+        var last: Event
+        var count: Int
+        var id: UUID { last.id }
+    }
+
+    /// The last time the watch asked for new readings. Kept apart from the events:
+    /// a few HealthKit updates push everything else out of them.
+    struct WatchRequest: Codable, Equatable {
+        let askedAt: Date
+        /// Nil until the sync ends, also when iOS stopped the app before that.
+        var endedAt: Date?
+        var result: Kind?
+    }
+
     private(set) var events: [Event]
+    private(set) var watchRequest: WatchRequest?
     private(set) var lastAccepted: Date?
     private let defaults: UserDefaults
     private let clock: () -> Date
     private let eventsKey = "health-sync.background-events.v1"
     private let receiptKey = "health-sync.background-receipt.v1"
+    private let watchKey = "health-sync.watch-request.v1"
 
     init(defaults: UserDefaults = .standard, clock: @escaping () -> Date = Date.init) {
         self.defaults = defaults; self.clock = clock
         events = (defaults.data(forKey: eventsKey).flatMap { try? JSONDecoder().decode([Event].self, from: $0) } ?? []).suffix(40).map { $0 }
         lastAccepted = defaults.object(forKey: receiptKey) as? Date
+        watchRequest = defaults.data(forKey: watchKey).flatMap { try? JSONDecoder().decode(WatchRequest.self, from: $0) }
         if SyncRuntime.isTestMode && ProcessInfo.processInfo.arguments.contains("--background-diagnostics-fixture") {
             let date = Date(timeIntervalSince1970: 1_790_000_000)
             lastAccepted = date
             events = [Event(id: UUID(), date: date, kind: .accepted),
+                      Event(id: UUID(), date: date, kind: .accepted),
+                      Event(id: UUID(), date: date, kind: .accepted),
                       Event(id: UUID(), date: date.addingTimeInterval(60), kind: .locked)]
         }
     }
@@ -79,17 +101,54 @@ final class BackgroundSyncDiagnostics {
         if let data = try? JSONEncoder().encode(events) { defaults.set(data, forKey: eventsKey) }
     }
 
-    func recordOutcome(_ outcome: SyncOutcome) {
+    func recordOutcome(_ outcome: SyncOutcome) { record(Self.kind(of: outcome)) }
+
+    /// Returns the request, to pass to `watchRequestEnded`.
+    func watchAsked() -> WatchRequest {
+        let request = WatchRequest(askedAt: clock())
+        saveWatchRequest(request)
+        return request
+    }
+
+    /// Ignored when a newer request has come since.
+    func watchRequestEnded(_ asked: WatchRequest, _ outcome: SyncOutcome) {
+        guard var request = watchRequest, request.askedAt == asked.askedAt else { return }
+        request.endedAt = clock()
+        request.result = Self.kind(of: outcome)
+        saveWatchRequest(request)
+    }
+
+    private func saveWatchRequest(_ request: WatchRequest) {
+        watchRequest = request
+        if let data = try? JSONEncoder().encode(request) { defaults.set(data, forKey: watchKey) }
+    }
+
+    private static func kind(of outcome: SyncOutcome) -> Kind {
         switch outcome {
-        case .accepted: record(.accepted)
-        case .acceptedNoData: record(.noData)
-        case .partial: record(.partial)
-        case .locked: record(.locked)
-        case .deferred(let failure): record(failure.code == .locked ? .locked : .deferred)
-        case .cancelled: record(.cancelled)
-        case .disabled: record(.disabled)
-        case .alreadyRunning: record(.deferred)
+        case .accepted: .accepted
+        case .acceptedNoData: .noData
+        case .partial: .partial
+        case .locked: .locked
+        case .deferred(let failure): failure.code == .locked ? .locked : .deferred
+        case .cancelled: .cancelled
+        case .disabled: .disabled
+        case .alreadyRunning: .deferred
         }
+    }
+
+    /// Newest first. HealthKit reports every type on its own, so one sync leaves
+    /// many equal events in a row.
+    static func grouped(_ events: [Event], within gap: TimeInterval = 60) -> [EventGroup] {
+        var groups: [EventGroup] = []
+        for event in events.reversed() {
+            if let group = groups.last, group.last.kind == event.kind,
+               abs(group.last.date.timeIntervalSince(event.date)) <= gap {
+                groups[groups.count - 1].count += 1
+            } else {
+                groups.append(EventGroup(last: event, count: 1))
+            }
+        }
+        return groups
     }
 }
 
@@ -113,14 +172,14 @@ struct BackgroundDiagnosticsView: View {
             if diagnostics.events.isEmpty {
                 Text("No background events recorded yet")
             }
-            ForEach(diagnostics.events.suffix(8).reversed()) { event in
+            ForEach(BackgroundSyncDiagnostics.grouped(diagnostics.events).prefix(12)) { group in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(event.kind.label)
-                    Text(event.date, format: .dateTime.day().month().hour().minute().second())
+                    Text(verbatim: group.count > 1 ? "\(group.last.kind.label) ×\(group.count)" : group.last.kind.label)
+                    Text(group.last.date, format: .dateTime.day().month().hour().minute().second())
                         .foregroundStyle(Color.dsTextTertiary)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("background-event-" + event.kind.rawValue)
+                .accessibilityIdentifier("background-event-" + group.last.kind.rawValue)
             }
         }
         .font(.dsCaption)

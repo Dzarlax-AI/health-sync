@@ -28,6 +28,8 @@ final class BackgroundDiagnosticsUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         checkJournal(app, name: "light")
+        let accepted = app.descendants(matching: .any).matching(identifier: "background-event-accepted").firstMatch
+        XCTAssertTrue(accepted.label.contains("Background upload accepted ×3"))
         app.terminate()
     }
 

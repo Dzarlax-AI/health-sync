@@ -104,11 +104,9 @@ enum SyncOutcome: Sendable, Equatable {
         }
     }
 
-    /// Something new may be on the server, also when a part of the sync failed.
-    var hasReachedServer: Bool {
-        if case .partial(let accepted, _) = self { return accepted > 0 }
-        return wasAccepted
-    }
+    /// Whether something new may be on the server. A sync may send a part and then fail
+    /// for any reason, also because the phone was locked, and the outcome does not tell.
+    var mayHaveReachedServer: Bool { self != .disabled }
 
     var needsUnlockRetry: Bool {
         switch self {

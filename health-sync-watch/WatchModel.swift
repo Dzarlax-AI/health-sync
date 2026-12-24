@@ -63,11 +63,16 @@ final class WatchModel {
     private func readingsSent() {
         rereading?.cancel()
         rereading = Task { [weak self] in
-            if self?.asking != nil { self?.again = true } else { await self?.load() }
+            await self?.reread()
             try? await Task.sleep(for: Self.countingDelay)
             guard !Task.isCancelled else { return }
-            await self?.load()
+            await self?.reread()
         }
+    }
+
+    /// A run in progress may have asked the server too early, so another one follows it.
+    private func reread() async {
+        if asking != nil { again = true } else { await load() }
     }
 
     private func accountChanged() {

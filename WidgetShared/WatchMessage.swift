@@ -41,6 +41,7 @@ nonisolated enum WatchMessage {
         isKnown(message) && message["ask"] as? String == "sync"
     }
 
+    /// `sent`: the server may have something new, so the watch reads it again.
     static func syncReply(sent: Bool) -> [String: Any] { ["v": version, "sent": sent] }
 
     /// False also for the empty answer of an iPhone app that does not know the request.

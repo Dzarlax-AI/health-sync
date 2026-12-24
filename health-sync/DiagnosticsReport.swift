@@ -72,6 +72,8 @@ struct DiagnosticsInput {
     var push: Push?
     /// Runs of the widget in the last 24 hours, and how they could read Apple Health.
     var widgetRuns: [WidgetStore.Run] = []
+    var watchRequest: BackgroundSyncDiagnostics.WatchRequest?
+    var backgroundEvents: [BackgroundSyncDiagnostics.Event] = []
 }
 
 enum DiagnosticsReportBuilder {
@@ -83,12 +85,15 @@ enum DiagnosticsReportBuilder {
         result.append(sleep(input.sleep))
         if let push = input.push { result.append(pushSection(push)) }
         if !input.widgetRuns.isEmpty { result.append(widget(input.widgetRuns)) }
+        result.append(watch(input.watchRequest))
         return result
     }
 
     static func plainText(_ input: DiagnosticsInput) -> String {
         var lines = ["Health Sync diagnostics", "generated: " + date(input.generatedAt)]
-        for section in sections(input) {
+        // The screen shows the events in a list of its own.
+        let events = input.backgroundEvents.isEmpty ? [] : [backgroundEvents(input.backgroundEvents)]
+        for section in sections(input) + events {
             lines.append("")
             lines.append("[\(section.title)]")
             lines += section.rows.map { "\($0.label): \($0.value)" }
@@ -146,6 +151,21 @@ enum DiagnosticsReportBuilder {
             Row(label: "health not asked", value: count(.notAsked)),
             Row(label: "health failed or empty", value: count(.failed)),
         ])
+    }
+
+    private static func watch(_ request: BackgroundSyncDiagnostics.WatchRequest?) -> DiagnosticsSection {
+        var rows = [Row(label: "last request for readings", value: date(request?.askedAt))]
+        if let request {
+            rows.append(Row(label: "result", value: request.result?.rawValue ?? "not finished"))
+            rows.append(Row(label: "finished", value: date(request.endedAt)))
+        }
+        return DiagnosticsSection(title: "Apple Watch", rows: rows)
+    }
+
+    private static func backgroundEvents(_ events: [BackgroundSyncDiagnostics.Event]) -> DiagnosticsSection {
+        DiagnosticsSection(title: "Background events", rows: BackgroundSyncDiagnostics.grouped(events).map {
+            Row(label: date($0.last.date), value: $0.last.kind.rawValue + ($0.count > 1 ? " x\($0.count)" : ""))
+        })
     }
 
     private static func app(_ app: DiagnosticsInput.App) -> DiagnosticsSection {

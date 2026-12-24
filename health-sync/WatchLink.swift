@@ -71,7 +71,11 @@ extension WatchLink: WCSessionDelegate {
         }
         nonisolated(unsafe) let reply = replyHandler
         DispatchQueue.main.async {
-            guard !ViewerMode.isOn else { return reply(WatchMessage.syncReply(sent: false)) }
+            guard !ViewerMode.isOn else {
+                let request = BackgroundSyncDiagnostics.shared.watchAsked()
+                BackgroundSyncDiagnostics.shared.watchRequestEnded(request, .disabled)
+                return reply(WatchMessage.syncReply(sent: false))
+            }
             BackgroundSyncManager.shared.handleSyncWake(from: .watchWake) { reply(WatchMessage.syncReply(sent: $0)) }
         }
     }

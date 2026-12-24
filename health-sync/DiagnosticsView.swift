@@ -46,6 +46,7 @@ struct DiagnosticsView: View {
         .onChange(of: engine.isSyncing) { _, syncing in
             if !syncing { refresh() }
         }
+        .onChange(of: BackgroundSyncDiagnostics.shared.watchRequest) { refresh() }
     }
 
     private var actions: some View {
@@ -230,7 +231,9 @@ enum DiagnosticsCollector {
         )
         return DiagnosticsInput(generatedAt: now, app: app, server: server, syncState: syncState,
                                 history: history, sleep: sleep, push: push,
-                                widgetRuns: WidgetStore.shared.runs().filter { $0.at > now.addingTimeInterval(-24 * 60 * 60) })
+                                widgetRuns: WidgetStore.shared.runs().filter { $0.at > now.addingTimeInterval(-24 * 60 * 60) },
+                                watchRequest: BackgroundSyncDiagnostics.shared.watchRequest,
+                                backgroundEvents: BackgroundSyncDiagnostics.shared.events)
     }
 
     private static func deviceModel() -> String {
