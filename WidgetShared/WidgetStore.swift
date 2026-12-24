@@ -26,7 +26,7 @@ nonisolated struct WidgetStore: Sendable {
     enum Connection: Equatable, Sendable {
         case ready(WidgetConnection)
         case signedOut
-        /// Before the first unlock after a restart: keep what is on screen.
+        /// Before the first unlock after a restart, or the Keychain failed: keep what is on screen.
         case locked
     }
 
@@ -42,8 +42,9 @@ nonisolated struct WidgetStore: Sendable {
         case errSecSuccess:
             guard let data = result as? Data, let value = try? JSONDecoder().decode(WidgetConnection.self, from: data) else { return .signedOut }
             return .ready(value)
-        case errSecInteractionNotAllowed: return .locked
-        default: return .signedOut
+        case errSecItemNotFound: return .signedOut
+        // Any other failure says nothing about the account.
+        default: return .locked
         }
     }
 

@@ -21,7 +21,11 @@ final class PhoneLink: NSObject {
         started = true
         NotificationCenter.default.addObserver(forName: WKApplication.willEnterForegroundNotification,
                                                object: nil, queue: .main) { _ in
-            DispatchQueue.main.async { PhoneLink.shared.handle { $0.reopened(stored: $1) } }
+            DispatchQueue.main.async {
+                // A state that came while the Keychain was locked still counts.
+                PhoneLink.shared.heard()
+                PhoneLink.shared.handle { $0.reopened(stored: $1) }
+            }
         }
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -45,13 +49,15 @@ final class PhoneLink: NSObject {
                   WidgetStore.shared.connection() == connection.map(WidgetStore.Connection.ready) ?? .signedOut else { return }
             WidgetCenter.shared.reloadAllTimelines()
             onChange?()
+            // Another account: the old connection is gone, now ask for the new one.
+            if connection == nil { handle { $0.reachabilityChanged(stored: $1) } }
         }
     }
 
-    private func heard() {
+    private func heard(fresh: Bool = false) {
         guard WCSession.default.activationState == .activated else { return }
         let account = WatchMessage.Account(WCSession.default.receivedApplicationContext)
-        handle { $0.heard(account, stored: $1) }
+        handle { $0.heard(account, fresh: fresh, stored: $1) }
     }
 
     private func send() {
@@ -77,10 +83,13 @@ extension PhoneLink: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        DispatchQueue.main.async { self.heard() }
+        DispatchQueue.main.async { self.heard(fresh: true) }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        DispatchQueue.main.async { self.handle { $0.reachabilityChanged(stored: $1) } }
+        DispatchQueue.main.async {
+            self.heard()
+            self.handle { $0.reachabilityChanged(stored: $1) }
+        }
     }
 }

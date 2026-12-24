@@ -19,17 +19,22 @@ nonisolated struct WatchLinkState {
     /// The connection the server refused; it is not accepted again.
     private var refused: String?
 
-    /// Activation, or a new application context. Nil: nothing readable.
-    mutating func heard(_ account: WatchMessage.Account?, stored: WidgetStore.Connection) -> Action {
+    /// The state the iPhone left, read again or `fresh` from it. Nil: nothing readable.
+    mutating func heard(_ account: WatchMessage.Account?, fresh: Bool = false, stored: WidgetStore.Connection) -> Action {
         guard stored != .locked else { return .none }
-        // A state seen before is not news: a later answer may be newer than it.
-        if let account, account != report {
+        // A state read again is not news: a later answer may be newer than it.
+        if let account, fresh || account != report {
             report = account
             changes += 1
             if account.fingerprint != refused { refused = nil }
             if account.fingerprint == nil {
                 owed = false
                 return stored == .signedOut ? .none : .store(nil)
+            }
+            // The values of the previous account go at once, not with the answer.
+            if case .ready(let current) = stored, current.fingerprint != account.fingerprint {
+                owed = true
+                return .store(nil)
             }
         }
         return owed || isOutOfStep(stored) ? request() : .none
@@ -83,7 +88,7 @@ nonisolated struct WatchLinkState {
         case .locked: false
         case .signedOut: refused == nil && report != WatchMessage.Account(nil)
         case .ready(let current):
-            current.fingerprint == refused || report?.fingerprint.map { $0 != current.fingerprint } == true
+            current.fingerprint == refused || report.map { $0 != WatchMessage.Account(current) } == true
         }
     }
 

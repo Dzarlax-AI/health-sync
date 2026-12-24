@@ -64,17 +64,33 @@ struct WatchLinkTests {
 
     @Test func otherAccount() {
         var state = connected()
-        #expect(state.heard(Account(b), stored: .ready(a)) == .ask)
-        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+        // The previous account goes first, even while the iPhone is out of reach.
+        state.reachable = false
+        #expect(state.heard(Account(b), stored: .ready(a)) == .store(nil))
+        #expect(state.reachabilityChanged(stored: .signedOut) == .none)
+        state.reachable = true
+        #expect(state.reachabilityChanged(stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(b), stored: .signedOut) == .store(b))
     }
 
-    @Test func unreachablePhone() {
-        var state = connected()
-        state.reachable = false
-        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
-        #expect(state.reachabilityChanged(stored: .ready(a)) == .none)
+    @Test func aFreshSignOutBeatsAnAnswerOnItsWay() {
+        var state = WatchLinkState()
         state.reachable = true
-        #expect(state.reachabilityChanged(stored: .ready(a)) == .ask)
+        #expect(state.heard(Account(nil), stored: .signedOut) == .none)
+        #expect(state.reopened(stored: .signedOut) == .ask)
+        // Signed in and out again meanwhile: the same state, but news.
+        #expect(state.heard(Account(nil), fresh: true, stored: .signedOut) == .none)
+        #expect(state.answered(.connection(a), stored: .signedOut) == .none)
+    }
+
+    @Test func aStoredAccountAfterAReportedSignOutIsCheckedAgain() {
+        var state = WatchLinkState()
+        state.reachable = true
+        #expect(state.heard(Account(nil), stored: .signedOut) == .none)
+        #expect(state.reopened(stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(a), stored: .signedOut) == .store(a))
+        #expect(state.heard(Account(nil), stored: .ready(a)) == .ask)
+        #expect(state.answered(.signedOut, stored: .ready(a)) == .store(nil))
     }
 
     @Test func errorOrUnreadableAnswerKeepsTheStateAndAsksLater() {
@@ -134,25 +150,26 @@ struct WatchLinkTests {
     @Test func lateReplyDoesNotRestoreThePreviousAccount() {
         var state = connected()
         #expect(state.asked(rejected: false, stored: .ready(a)) == .ask)
-        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
-        #expect(state.answered(.connection(a), stored: .ready(a)) == .ask)
-        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+        #expect(state.heard(Account(b), stored: .ready(a)) == .store(nil))
+        #expect(state.answered(.connection(a), stored: .signedOut) == .ask)
+        #expect(state.answered(.connection(b), stored: .signedOut) == .store(b))
     }
 
     @Test func lateReplyWithTheReportedAccountIsAccepted() {
         var state = connected()
         _ = state.asked(rejected: false, stored: .ready(a))
         _ = state.heard(Account(b), stored: .ready(a))
-        #expect(state.answered(.connection(b), stored: .ready(a)) == .store(b))
+        #expect(state.answered(.connection(b), stored: .signedOut) == .store(b))
     }
 
     @Test func duplicateEventsSendOneRequest() {
         var state = connected()
-        #expect(state.heard(Account(b), stored: .ready(a)) == .ask)
-        #expect(state.heard(Account(b), stored: .ready(a)) == .none)
-        #expect(state.asked(rejected: false, stored: .ready(a)) == .none)
-        #expect(state.reachabilityChanged(stored: .ready(a)) == .none)
-        #expect(state.reopened(stored: .ready(a)) == .none)
+        #expect(state.heard(Account(b), stored: .ready(a)) == .store(nil))
+        #expect(state.heard(Account(b), stored: .signedOut) == .ask)
+        #expect(state.heard(Account(b), stored: .signedOut) == .none)
+        #expect(state.asked(rejected: false, stored: .signedOut) == .none)
+        #expect(state.reachabilityChanged(stored: .signedOut) == .none)
+        #expect(state.reopened(stored: .signedOut) == .none)
     }
 
     @Test func lockedStoreChangesNothing() {
