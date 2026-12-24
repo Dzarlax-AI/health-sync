@@ -104,6 +104,12 @@ enum SyncOutcome: Sendable, Equatable {
         }
     }
 
+    /// Something new may be on the server, also when a part of the sync failed.
+    var hasReachedServer: Bool {
+        if case .partial(let accepted, _) = self { return accepted > 0 }
+        return wasAccepted
+    }
+
     var needsUnlockRetry: Bool {
         switch self {
         case .locked: return true

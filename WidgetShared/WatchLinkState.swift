@@ -1,3 +1,5 @@
+import Foundation
+
 /// The decisions of the watch about the connection. `PhoneLink` passes each
 /// event with the stored connection and carries out the returned action.
 nonisolated struct WatchLinkState {
@@ -102,5 +104,36 @@ nonisolated struct WatchLinkState {
         guard reachable else { return .none }
         sent = changes
         return .ask
+    }
+}
+
+/// When the opened watch app asks the iPhone to send new readings. Each request
+/// wakes the iPhone app, so there is a pause between them.
+nonisolated struct WatchSyncAsk {
+    static let interval: TimeInterval = 5 * 60
+    /// The iPhone may come into reach, or give the account, a moment after the app was opened.
+    static let patience: TimeInterval = 60
+
+    private var openedAt: Date?
+    /// The watch keeps it between launches.
+    private(set) var askedAt: Date?
+
+    init(askedAt: Date? = nil) { self.askedAt = askedAt }
+
+    /// Whether to send the request now.
+    mutating func opened(at now: Date, possible: Bool) -> Bool {
+        openedAt = now
+        return possible && ask(now)
+    }
+
+    mutating func becamePossible(at now: Date) -> Bool { ask(now) }
+
+    private mutating func ask(_ now: Date) -> Bool {
+        guard let openedAt, (0...Self.patience).contains(now.timeIntervalSince(openedAt)) else { return false }
+        // After the clock was set back the last request says nothing.
+        if let askedAt, (0..<Self.interval).contains(now.timeIntervalSince(askedAt)) { return false }
+        self.openedAt = nil
+        askedAt = now
+        return true
     }
 }

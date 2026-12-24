@@ -15,6 +15,9 @@ final class PhoneLink: NSObject {
     private static let reportKey = "phone.report"
     private var state = WatchLinkState(report: UserDefaults.standard.dictionary(forKey: reportKey).flatMap(WatchMessage.Account.init))
     private var started = false
+    private static let syncAskKey = "phone.syncAskedAt"
+    private var syncAsk = WatchSyncAsk(askedAt: UserDefaults.standard.object(forKey: syncAskKey) as? Date)
+    private var onSent: (() -> Void)?
 
     /// Call once when the app starts.
     func start() {
@@ -38,6 +41,34 @@ final class PhoneLink: NSObject {
         handle { $0.asked(rejected: rejected, stored: $1) }
     }
 
+    /// The watch app was opened: asks the iPhone to send its new readings.
+    /// `sent` is called when the server has them.
+    func askForReadings(sent: @escaping () -> Void) {
+        onSent = sent
+        if syncAsk.opened(at: Date(), possible: canAskForReadings) { sendSyncRequest() }
+    }
+
+    /// The app may open before the session is ready, the iPhone is in reach, or the account has come.
+    private func askForReadingsIfDue() {
+        if canAskForReadings, syncAsk.becamePossible(at: Date()) { sendSyncRequest() }
+    }
+
+    private var canAskForReadings: Bool {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable,
+              case .ready = WidgetStore.shared.connection() else { return false }
+        return true
+    }
+
+    /// Without an answer, or with a locked iPhone, the watch keeps what the server has.
+    private func sendSyncRequest() {
+        UserDefaults.standard.set(syncAsk.askedAt, forKey: Self.syncAskKey)
+        WCSession.default.sendMessage(WatchMessage.syncRequest, replyHandler: { @Sendable message in
+            guard WatchMessage.hasSent(message) else { return }
+            DispatchQueue.main.async { PhoneLink.shared.onSent?() }
+        }, errorHandler: { @Sendable _ in })
+    }
+
     private func handle(_ event: (inout WatchLinkState, WidgetStore.Connection) -> WatchLinkState.Action) {
         let session = WCSession.default
         state.reachable = session.activationState == .activated && session.isReachable
@@ -54,6 +85,7 @@ final class PhoneLink: NSObject {
                   WidgetStore.shared.connection() == connection.map(WidgetStore.Connection.ready) ?? .signedOut else { return }
             WidgetCenter.shared.reloadAllTimelines()
             onChange?()
+            askForReadingsIfDue()
             // Another account: the old connection is gone, now ask for the new one.
             if connection == nil { handle { $0.reachabilityChanged(stored: $1) } }
         }
@@ -84,7 +116,10 @@ final class PhoneLink: NSObject {
 extension PhoneLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: (any Error)?) {
-        DispatchQueue.main.async { self.heard() }
+        DispatchQueue.main.async {
+            self.heard()
+            self.askForReadingsIfDue()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -95,6 +130,7 @@ extension PhoneLink: WCSessionDelegate {
         DispatchQueue.main.async {
             self.heard()
             self.handle { $0.reachabilityChanged(stored: $1) }
+            self.askForReadingsIfDue()
         }
     }
 }

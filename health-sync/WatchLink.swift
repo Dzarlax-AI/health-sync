@@ -2,8 +2,8 @@ import Foundation
 import WatchConnectivity
 
 /// The iPhone side of the link with the watch: it leaves the state of the
-/// account for the watch and answers its question with the widget's copy of
-/// the connection.
+/// account for the watch, answers its question with the widget's copy of the
+/// connection, and sends new readings when the watch asks for them.
 @MainActor
 final class WatchLink: NSObject {
     static let shared = WatchLink()
@@ -66,6 +66,13 @@ extension WatchLink: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
-        replyHandler(Self.answer(to: message, stored: WidgetStore.shared.connection()))
+        guard WatchMessage.isSyncRequest(message) else {
+            return replyHandler(Self.answer(to: message, stored: WidgetStore.shared.connection()))
+        }
+        nonisolated(unsafe) let reply = replyHandler
+        DispatchQueue.main.async {
+            guard !ViewerMode.isOn else { return reply(WatchMessage.syncReply(sent: false)) }
+            BackgroundSyncManager.shared.handleSyncWake(from: .watchWake) { reply(WatchMessage.syncReply(sent: $0)) }
+        }
     }
 }

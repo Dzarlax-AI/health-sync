@@ -22,7 +22,12 @@ final class WatchModel {
     /// The account being asked about, and the number of the latest run.
     @ObservationIgnored private var asking: WidgetStore.Connection?
     @ObservationIgnored private var run = 0
+    /// An upload came during a run, whose answer may be older than the upload.
+    @ObservationIgnored private var again = false
     @ObservationIgnored private var fixed = false
+    @ObservationIgnored private var rereading: Task<Void, Never>?
+    /// The server counts an upload for a while, as `PostSyncRefresh` in the iPhone app expects.
+    private static let countingDelay: Duration = .seconds(45)
 
     init() {
         #if DEBUG
@@ -38,19 +43,39 @@ final class WatchModel {
         PhoneLink.shared.onChange = { [weak self] in self?.accountChanged() }
         PhoneLink.shared.start()
         showStored()
+        askForReadings()
         await load()
     }
 
     func activate() async {
+        guard !fixed else { return }
         now = Date()
+        askForReadings()
         if let answeredAt, now.timeIntervalSince(answeredAt) < 60 { return }
         await load()
     }
 
+    /// The stored values and the server's answer do not wait for the iPhone.
+    private func askForReadings() {
+        PhoneLink.shared.askForReadings { [weak self] in self?.readingsSent() }
+    }
+
+    private func readingsSent() {
+        rereading?.cancel()
+        rereading = Task { [weak self] in
+            if self?.asking != nil { self?.again = true } else { await self?.load() }
+            try? await Task.sleep(for: Self.countingDelay)
+            guard !Task.isCancelled else { return }
+            await self?.load()
+        }
+    }
+
     private func accountChanged() {
+        rereading?.cancel()
         // An answer still on the way belongs to the previous account.
         run += 1
         asking = nil
+        again = false
         answeredAt = nil
         showStored()
         Task { await load() }
@@ -89,6 +114,12 @@ final class WatchModel {
 
         guard current == run else { return }
         asking = nil
+        defer {
+            if again {
+                again = false
+                Task { await load() }
+            }
+        }
         guard WidgetStore.shared.connection() == connection else { return }
         now = Date()
         let reached = answered.withLock { $0 }
