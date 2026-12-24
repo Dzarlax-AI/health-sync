@@ -111,19 +111,22 @@ nonisolated struct WatchLinkState {
 /// wakes the iPhone app, so there is a pause between them.
 nonisolated struct WatchSyncAsk {
     static let interval: TimeInterval = 5 * 60
-    /// The iPhone may come into reach a moment after the app was opened.
+    /// The iPhone may come into reach, or give the account, a moment after the app was opened.
     static let patience: TimeInterval = 60
 
     private var openedAt: Date?
-    private var askedAt: Date?
+    /// The watch keeps it between launches.
+    private(set) var askedAt: Date?
+
+    init(askedAt: Date? = nil) { self.askedAt = askedAt }
 
     /// Whether to send the request now.
-    mutating func opened(at now: Date, reachable: Bool) -> Bool {
+    mutating func opened(at now: Date, possible: Bool) -> Bool {
         openedAt = now
-        return reachable && ask(now)
+        return possible && ask(now)
     }
 
-    mutating func becameReachable(at now: Date) -> Bool { ask(now) }
+    mutating func becamePossible(at now: Date) -> Bool { ask(now) }
 
     private mutating func ask(_ now: Date) -> Bool {
         guard let openedAt, (0...Self.patience).contains(now.timeIntervalSince(openedAt)) else { return false }

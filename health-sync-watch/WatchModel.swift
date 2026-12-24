@@ -22,6 +22,8 @@ final class WatchModel {
     /// The account being asked about, and the number of the latest run.
     @ObservationIgnored private var asking: WidgetStore.Connection?
     @ObservationIgnored private var run = 0
+    /// An upload came during a run, whose answer may be older than the upload.
+    @ObservationIgnored private var again = false
     @ObservationIgnored private var fixed = false
     @ObservationIgnored private var rereading: Task<Void, Never>?
     /// The server counts an upload for a while, as `PostSyncRefresh` in the iPhone app expects.
@@ -55,14 +57,13 @@ final class WatchModel {
 
     /// The stored values and the server's answer do not wait for the iPhone.
     private func askForReadings() {
-        guard case .ready = WidgetStore.shared.connection() else { return }
         PhoneLink.shared.askForReadings { [weak self] in self?.readingsSent() }
     }
 
     private func readingsSent() {
         rereading?.cancel()
         rereading = Task { [weak self] in
-            await self?.load()
+            if self?.asking != nil { self?.again = true } else { await self?.load() }
             try? await Task.sleep(for: Self.countingDelay)
             guard !Task.isCancelled else { return }
             await self?.load()
@@ -74,6 +75,7 @@ final class WatchModel {
         // An answer still on the way belongs to the previous account.
         run += 1
         asking = nil
+        again = false
         answeredAt = nil
         showStored()
         Task { await load() }
@@ -112,6 +114,12 @@ final class WatchModel {
 
         guard current == run else { return }
         asking = nil
+        defer {
+            if again {
+                again = false
+                Task { await load() }
+            }
+        }
         guard WidgetStore.shared.connection() == connection else { return }
         now = Date()
         let reached = answered.withLock { $0 }

@@ -229,11 +229,14 @@ final class BackgroundSyncManager {
     func handleSyncWake(from source: BackgroundSyncDiagnostics.Kind = .serverWake, completion: @escaping (Bool) -> Void) {
         guard settings.enabled else { completion(false); return }
         BackgroundSyncDiagnostics.shared.record(source)
-        handleObserver(completion: completion, failed: false, reason: .backgroundTask, recordTrigger: false)
+        // The watch rereads the server also after a partial sync.
+        handleObserver(completion: completion, failed: false, reason: .backgroundTask, recordTrigger: false,
+                       success: source == .watchWake ? { $0.hasReachedServer } : { $0.wasAccepted })
     }
 
     private func handleObserver(completion: @escaping (Bool) -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,
-                                intent: BackgroundRetryIntent = BackgroundRetryIntent()) {
+                                intent: BackgroundRetryIntent = BackgroundRetryIntent(),
+                                success: @escaping (SyncOutcome) -> Bool = { $0.wasAccepted }) {
         let acknowledgement = BackgroundCompletion(completion)
         if failed {
             BackgroundSyncDiagnostics.shared.record(.observerFailed)
@@ -250,7 +253,7 @@ final class BackgroundSyncManager {
             Self.shared.recordOutcome(outcome, intent: intent)
             OxygenWakeMark().syncEnded(outcome, reason: reason)
             // Acknowledge before giving back the remaining background time.
-            acknowledgement.finish(outcome.wasAccepted)
+            acknowledgement.finish(success(outcome))
             if assertion != .invalid {
                 UIApplication.shared.endBackgroundTask(assertion)
                 assertion = .invalid

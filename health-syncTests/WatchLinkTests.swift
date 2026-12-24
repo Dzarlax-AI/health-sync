@@ -44,27 +44,37 @@ struct WatchLinkTests {
         #expect(!WatchMessage.hasSent([:]))
     }
 
+    @Test func aPartialSyncCountsAsSentForTheWatch() {
+        let failed = SyncFailure(code: .transport, message: "")
+        #expect(SyncOutcome.partial(accepted: 3, failed: failed).hasReachedServer)
+        #expect(!SyncOutcome.partial(accepted: 0, failed: failed).hasReachedServer)
+        #expect(SyncOutcome.accepted(points: 1, workouts: 0).hasReachedServer)
+        #expect(!SyncOutcome.locked.hasReachedServer)
+    }
+
     // MARK: Watch
 
     @Test func asksForReadingsWhenOpenedButNotTooOften() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var ask = WatchSyncAsk()
-        #expect(ask.opened(at: start, reachable: true) == true)
-        #expect(ask.opened(at: start + 60, reachable: true) == false)
-        #expect(ask.becameReachable(at: start + 61) == false)
-        #expect(ask.opened(at: start + WatchSyncAsk.interval, reachable: true) == true)
-        #expect(ask.opened(at: start - 3600, reachable: true) == true, "the clock was set back")
+        #expect(ask.opened(at: start, possible: true) == true)
+        #expect(ask.opened(at: start + 60, possible: true) == false)
+        #expect(ask.becamePossible(at: start + 61) == false)
+        #expect(ask.opened(at: start + WatchSyncAsk.interval, possible: true) == true)
+        var relaunched = WatchSyncAsk(askedAt: ask.askedAt)
+        #expect(relaunched.opened(at: start + WatchSyncAsk.interval + 60, possible: true) == false, "the pause outlives the app")
+        #expect(ask.opened(at: start - 3600, possible: true) == true, "the clock was set back")
     }
 
     @Test func asksForReadingsWhenTheIPhoneComesIntoReach() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var ask = WatchSyncAsk()
-        #expect(ask.becameReachable(at: start) == false, "nobody opened the app")
-        #expect(ask.opened(at: start, reachable: false) == false)
-        #expect(ask.becameReachable(at: start + 5) == true)
-        #expect(ask.becameReachable(at: start + 6) == false)
-        #expect(ask.opened(at: start + 1000, reachable: false) == false)
-        #expect(ask.becameReachable(at: start + 1000 + WatchSyncAsk.patience + 1) == false, "opened too long ago")
+        #expect(ask.becamePossible(at: start) == false, "nobody opened the app")
+        #expect(ask.opened(at: start, possible: false) == false)
+        #expect(ask.becamePossible(at: start + 5) == true)
+        #expect(ask.becamePossible(at: start + 6) == false)
+        #expect(ask.opened(at: start + 1000, possible: false) == false)
+        #expect(ask.becamePossible(at: start + 1000 + WatchSyncAsk.patience + 1) == false, "opened too long ago")
     }
 
     @Test func signIn() {
