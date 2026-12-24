@@ -10,7 +10,7 @@ nonisolated struct WatchLinkState {
 
     var reachable = false
     /// The last state the iPhone left, and how many times it has changed.
-    private var report: WatchMessage.Account?
+    private(set) var report: WatchMessage.Account?
     private var changes = 0
     /// `changes` when the request in flight was sent.
     private var sent: Int?
@@ -18,6 +18,10 @@ nonisolated struct WatchLinkState {
     private var owed = false
     /// The connection the server refused; it is not accepted again.
     private var refused: String?
+
+    /// `report`: the one of the previous run. Without it an old state, read again
+    /// after a restart, would remove a connection that came later.
+    init(report: WatchMessage.Account? = nil) { self.report = report }
 
     /// The state the iPhone left, read again or `fresh` from it. Nil: nothing readable.
     mutating func heard(_ account: WatchMessage.Account?, fresh: Bool = false, stored: WidgetStore.Connection) -> Action {

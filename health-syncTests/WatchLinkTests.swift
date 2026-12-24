@@ -83,6 +83,20 @@ struct WatchLinkTests {
         #expect(state.answered(.connection(a), stored: .signedOut) == .none)
     }
 
+    @Test func anOldStateReadAfterARestartRemovesNothing() {
+        // `a` came with an answer, the state still says signed out or `b`.
+        for old in [Account(nil), Account(b)] {
+            var state = WatchLinkState(report: old)
+            #expect(state.heard(old, stored: .ready(a)) == .none)
+            state.reachable = true
+            #expect(state.reachabilityChanged(stored: .ready(a)) == .ask)
+            #expect(state.answered(.connection(a), stored: .ready(a)) == .store(a))
+        }
+        // A state that came while the app was not running is news.
+        var state = WatchLinkState(report: Account(a))
+        #expect(state.heard(Account(nil), stored: .ready(a)) == .store(nil))
+    }
+
     @Test func aStoredAccountAfterAReportedSignOutIsCheckedAgain() {
         var state = WatchLinkState()
         state.reachable = true

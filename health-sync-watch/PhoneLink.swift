@@ -12,7 +12,8 @@ final class PhoneLink: NSObject {
     /// Called after the stored connection has changed, also when it was removed.
     var onChange: (() -> Void)?
 
-    private var state = WatchLinkState()
+    private static let reportKey = "phone.report"
+    private var state = WatchLinkState(report: UserDefaults.standard.dictionary(forKey: reportKey).flatMap(WatchMessage.Account.init))
     private var started = false
 
     /// Call once when the app starts.
@@ -40,7 +41,11 @@ final class PhoneLink: NSObject {
     private func handle(_ event: (inout WatchLinkState, WidgetStore.Connection) -> WatchLinkState.Action) {
         let session = WCSession.default
         state.reachable = session.activationState == .activated && session.isReachable
-        switch event(&state, WidgetStore.shared.connection()) {
+        let report = state.report
+        let action = event(&state, WidgetStore.shared.connection())
+        // Without the key: only signed in or not, and the fingerprint.
+        if let new = state.report, new != report { UserDefaults.standard.set(new.message, forKey: Self.reportKey) }
+        switch action {
         case .none: break
         case .ask: send()
         case .store(let connection):
