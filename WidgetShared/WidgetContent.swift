@@ -12,6 +12,8 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         let caption: String?
         /// YYYY-MM-DD the value belongs to.
         let asOf: String?
+        /// "12k" for a place where `text` would be too small to read.
+        var short: String? = nil
     }
 
     let date: String
@@ -37,7 +39,8 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         let values = rows.flatMap { $0.ring_row?.items ?? [] }.compactMap { item -> Value? in
             guard let id = item.id, let title = item.title, let text = item.value_text, !text.isEmpty else { return nil }
             return Value(id: id, title: title, text: text, fraction: item.fraction.map { min(1, max(0, $0)) },
-                         caption: item.caption.flatMap { $0.isEmpty ? nil : $0 }, asOf: item.as_of)
+                         caption: item.caption.flatMap { $0.isEmpty ? nil : $0 }, asOf: item.as_of,
+                         short: item.value_short_text.flatMap { $0.isEmpty ? nil : $0 })
         }
         guard !values.isEmpty, let date = screen.date else { return .unreadable }
         let callout = screen.blocks?.lazy.compactMap(\.callout).first { $0.title?.isEmpty == false }
@@ -68,7 +71,7 @@ nonisolated struct WidgetContent: Equatable, Sendable {
             var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             style = style.day().month(.wide)
             return Value(id: value.id, title: value.title, text: value.text, fraction: value.fraction,
-                         caption: day.formatted(style), asOf: asOf)
+                         caption: day.formatted(style), asOf: asOf, short: value.short)
         }, conclusion: nil)
     }
 
@@ -104,7 +107,7 @@ nonisolated struct WidgetContent: Equatable, Sendable {
     private struct Row: Decodable { let items: [Item] }
     private struct Callout: Decodable { let title, body: String? }
     private struct Item: Decodable {
-        let id, title, value_text, caption, as_of: String?
+        let id, title, value_text, value_short_text, caption, as_of: String?
         let fraction: Double?
     }
 
