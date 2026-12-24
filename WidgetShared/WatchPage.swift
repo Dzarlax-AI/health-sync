@@ -21,4 +21,17 @@ nonisolated enum WatchPage: String, CaseIterable, Sendable {
     func values(of content: WidgetContent) -> [WidgetContent.Value] {
         metrics.compactMap { metric in content.values.first { $0.id == metric.rawValue } }
     }
+
+    /// The link from a number on the watch face to its page.
+    static func link(to metric: WidgetMetric) -> URL {
+        URL(string: "healthsync-watch://metric/\(metric.rawValue)")!
+    }
+
+    /// Nil for any other link.
+    init?(link: URL) {
+        let path = link.pathComponents
+        guard link.scheme == "healthsync-watch", link.host() == "metric", path.count == 2,
+              let metric = WidgetMetric(rawValue: path[1]) else { return nil }
+        self.init(showing: metric)
+    }
 }
