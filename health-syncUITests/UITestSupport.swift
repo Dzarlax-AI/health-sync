@@ -55,8 +55,14 @@ extension XCTestCase {
         // view under the status bar. A drag that starts there belongs to the
         // system, so upward scrolls must start below it.
         let statusBar = XCUIApplication(bundleIdentifier: "com.apple.springboard").statusBars.firstMatch
-        let systemTop = statusBar.exists ? statusBar.frame.maxY : 0
+        // The status bar of an iPhone SE is only 20 points high, and a drag
+        // from just below it still opens the system search.
+        let systemTop = max(60, statusBar.exists ? statusBar.frame.maxY : 0)
         var unknownFrameSteps = 0
+        // On a small screen a fast drag can jump over the target in both
+        // directions forever. After the first miss only slow drags follow.
+        var wasBelow: Bool?
+        var overshot = false
         for _ in 0..<30 {
             var viewport = scroll.frame.intersection(app.frame)
             let navigation = app.navigationBars.firstMatch
@@ -64,7 +70,8 @@ extension XCTestCase {
             viewport = CGRect(x: viewport.minX, y: top, width: viewport.width,
                               height: max(0, viewport.maxY - top))
             let tabs = app.tabBars.firstMatch
-            if tabs.exists {
+            // A sheet covers the tab bar, and its content reaches the bottom.
+            if tabs.exists, tabs.buttons.firstMatch.isHittable {
                 viewport.size.height = max(0, min(viewport.maxY, tabs.frame.minY) - viewport.minY)
             }
             viewport = viewport.insetBy(dx: 8, dy: 8)
@@ -92,7 +99,11 @@ extension XCTestCase {
             // Above about 500 points a second the list coasts on, and the test
             // waits two more seconds for it. Coasting pays off only when the
             // target is screens away.
-            let far = hasFrame && abs(frame.midY - viewport.midY) > viewport.height * 1.5
+            if hasFrame {
+                if let wasBelow, wasBelow != movingDown { overshot = true }
+                wasBelow = movingDown
+            }
+            let far = hasFrame && !overshot && abs(frame.midY - viewport.midY) > viewport.height * 1.5
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: far ? 3_000 : 400,
                         thenHoldForDuration: far ? 0 : 0.1)
         }

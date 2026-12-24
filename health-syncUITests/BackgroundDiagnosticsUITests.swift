@@ -58,7 +58,8 @@ final class BackgroundDiagnosticsUITests: XCTestCase {
         let pending = app.descendants(matching: .any).matching(identifier: "background-event-locked").firstMatch
         scrollToElement(pending, in: app, fullyVisible: true)
         XCTAssertTrue(pending.isHittable)
-        XCTAssertLessThan(pending.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        // The sheet covers the tab bar, so only the screen edge limits the row.
+        XCTAssertLessThanOrEqual(pending.frame.maxY, app.frame.maxY)
         XCTAssertTrue(pending.label.contains("Waiting for device unlock"))
         let eventAttachment = XCTAttachment(screenshot: app.screenshot())
         eventAttachment.name = "Background events \(name)"
