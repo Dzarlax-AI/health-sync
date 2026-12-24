@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		DDF2A00130E0000000E78E5 /* health-sync-widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DDF2A00230E0000000E78E5 /* health-sync-widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DDF2A04030E0000000E78E5 /* health-sync-watch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DDF2A02030E0000000E78E5 /* health-sync-watch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DDF2A05030E0000000E78E5 /* health-sync-watch-widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DDF2A03030E0000000E78E5 /* health-sync-watch-widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,6 +34,20 @@
 			remoteGlobalIDString = DDF293F82F9659B2001E78E5;
 			remoteInfo = "health-sync";
 		};
+		DDF2A02730E0000000E78E5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DDF293F12F9659B2001E78E5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DDF2A02230E0000000E78E5;
+			remoteInfo = "health-sync-watch";
+		};
+		DDF2A03730E0000000E78E5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DDF293F12F9659B2001E78E5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DDF2A03230E0000000E78E5;
+			remoteInfo = "health-sync-watch-widget";
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -46,6 +62,28 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DDF2A04130E0000000E78E5 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				DDF2A04030E0000000E78E5 /* health-sync-watch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A05130E0000000E78E5 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DDF2A05030E0000000E78E5 /* health-sync-watch-widget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +91,8 @@
 		DDF293F92F9659B2001E78E5 /* health-sync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "health-sync.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDF294082F9659B3001E78E5 /* health-syncTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "health-syncTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DDF294122F9659B3001E78E5 /* health-syncUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "health-syncUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		DDF2A02030E0000000E78E5 /* health-sync-watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "health-sync-watch.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		DDF2A03030E0000000E78E5 /* health-sync-watch-widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "health-sync-watch-widget.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -91,6 +131,20 @@
 			);
 			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
 		};
+		DDF2A04330E0000000E78E5 /* Exceptions for "health-sync-watch" folder in "health-sync-watch" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = DDF2A02230E0000000E78E5 /* health-sync-watch */;
+		};
+		DDF2A05330E0000000E78E5 /* Exceptions for "health-sync-watch-widget" folder in "health-sync-watch-widget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = DDF2A03230E0000000E78E5 /* health-sync-watch-widget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -126,6 +180,22 @@
 			path = WidgetShared;
 			sourceTree = "<group>";
 		};
+		DDF2A02130E0000000E78E5 /* health-sync-watch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DDF2A04330E0000000E78E5 /* Exceptions for "health-sync-watch" folder in "health-sync-watch" target */,
+			);
+			path = "health-sync-watch";
+			sourceTree = "<group>";
+		};
+		DDF2A03130E0000000E78E5 /* health-sync-watch-widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DDF2A05330E0000000E78E5 /* Exceptions for "health-sync-watch-widget" folder in "health-sync-watch-widget" target */,
+			);
+			path = "health-sync-watch-widget";
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -157,6 +227,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DDF2A02430E0000000E78E5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A03430E0000000E78E5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -165,6 +249,8 @@
 			children = (
 				DDF293FB2F9659B2001E78E5 /* health-sync */,
 				DDF2A00430E0000000E78E5 /* health-sync-widget */,
+				DDF2A02130E0000000E78E5 /* health-sync-watch */,
+				DDF2A03130E0000000E78E5 /* health-sync-watch-widget */,
 				DDF2A00530E0000000E78E5 /* WidgetShared */,
 				DDF2940B2F9659B3001E78E5 /* health-syncTests */,
 				DDF294152F9659B3001E78E5 /* health-syncUITests */,
@@ -177,6 +263,8 @@
 			children = (
 				DDF293F92F9659B2001E78E5 /* health-sync.app */,
 				DDF2A00230E0000000E78E5 /* health-sync-widget.appex */,
+				DDF2A02030E0000000E78E5 /* health-sync-watch.app */,
+				DDF2A03030E0000000E78E5 /* health-sync-watch-widget.appex */,
 				DDF294082F9659B3001E78E5 /* health-syncTests.xctest */,
 				DDF294122F9659B3001E78E5 /* health-syncUITests.xctest */,
 			);
@@ -194,11 +282,13 @@
 				DDF293F62F9659B2001E78E5 /* Frameworks */,
 				DDF293F72F9659B2001E78E5 /* Resources */,
 				DDF2A00A30E0000000E78E5 /* Embed Foundation Extensions */,
+				DDF2A04130E0000000E78E5 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				DDF2A00B30E0000000E78E5 /* PBXTargetDependency */,
+				DDF2A02630E0000000E78E5 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DDF293FB2F9659B2001E78E5 /* health-sync */,
@@ -280,6 +370,52 @@
 			productReference = DDF2A00230E0000000E78E5 /* health-sync-widget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		DDF2A02230E0000000E78E5 /* health-sync-watch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDF2A02830E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-watch" */;
+			buildPhases = (
+				DDF2A02330E0000000E78E5 /* Sources */,
+				DDF2A02430E0000000E78E5 /* Frameworks */,
+				DDF2A02530E0000000E78E5 /* Resources */,
+				DDF2A05130E0000000E78E5 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DDF2A03630E0000000E78E5 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				DDF2A02130E0000000E78E5 /* health-sync-watch */,
+			);
+			name = "health-sync-watch";
+			packageProductDependencies = (
+			);
+			productName = "health-sync-watch";
+			productReference = DDF2A02030E0000000E78E5 /* health-sync-watch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		DDF2A03230E0000000E78E5 /* health-sync-watch-widget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDF2A03830E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-watch-widget" */;
+			buildPhases = (
+				DDF2A03330E0000000E78E5 /* Sources */,
+				DDF2A03430E0000000E78E5 /* Frameworks */,
+				DDF2A03530E0000000E78E5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DDF2A03130E0000000E78E5 /* health-sync-watch-widget */,
+			);
+			name = "health-sync-watch-widget";
+			packageProductDependencies = (
+			);
+			productName = "health-sync-watch-widget";
+			productReference = DDF2A03030E0000000E78E5 /* health-sync-watch-widget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -321,6 +457,8 @@
 			targets = (
 				DDF293F82F9659B2001E78E5 /* health-sync */,
 				DDF2A00930E0000000E78E5 /* health-sync-widget */,
+				DDF2A02230E0000000E78E5 /* health-sync-watch */,
+				DDF2A03230E0000000E78E5 /* health-sync-watch-widget */,
 				DDF294072F9659B3001E78E5 /* health-syncTests */,
 				DDF294112F9659B3001E78E5 /* health-syncUITests */,
 			);
@@ -350,6 +488,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DDF2A00830E0000000E78E5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A02530E0000000E78E5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A03530E0000000E78E5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -387,6 +539,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DDF2A02330E0000000E78E5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDF2A03330E0000000E78E5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -404,6 +570,16 @@
 			isa = PBXTargetDependency;
 			target = DDF2A00930E0000000E78E5 /* health-sync-widget */;
 			targetProxy = DDF2A00C30E0000000E78E5 /* PBXContainerItemProxy */;
+		};
+		DDF2A02630E0000000E78E5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DDF2A02230E0000000E78E5 /* health-sync-watch */;
+			targetProxy = DDF2A02730E0000000E78E5 /* PBXContainerItemProxy */;
+		};
+		DDF2A03630E0000000E78E5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DDF2A03230E0000000E78E5 /* health-sync-watch-widget */;
+			targetProxy = DDF2A03730E0000000E78E5 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -765,6 +941,136 @@
 			};
 			name = Release;
 		};
+		DDF2A02930E0000000E78E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "health-sync-watch/health-sync-watch.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-watch/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.dzarlax.health-sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		DDF2A04230E0000000E78E5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "health-sync-watch/health-sync-watch.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-watch/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.dzarlax.health-sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		DDF2A03930E0000000E78E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "health-sync-watch-widget/health-sync-watch-widget.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-watch-widget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.watchkitapp.widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		DDF2A05230E0000000E78E5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "health-sync-watch-widget/health-sync-watch-widget.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				DEVELOPMENT_TEAM = EMVJLWPLVL;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "health-sync-watch-widget/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Health sync";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.5;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.dzarlax.health-sync.watchkitapp.widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -809,6 +1115,24 @@
 			buildConfigurations = (
 				DDF2A00E30E0000000E78E5 /* Debug */,
 				DDF2A00F30E0000000E78E5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDF2A02830E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-watch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DDF2A02930E0000000E78E5 /* Debug */,
+				DDF2A04230E0000000E78E5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDF2A03830E0000000E78E5 /* Build configuration list for PBXNativeTarget "health-sync-watch-widget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DDF2A03930E0000000E78E5 /* Debug */,
+				DDF2A05230E0000000E78E5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
