@@ -186,7 +186,7 @@ struct WidgetHorizonView: View {
 
     private func circularText(_ value: WidgetContent.Value) -> some View {
         VStack(spacing: -2) {
-            Text(verbatim: value.text).font(.system(value.caption == nil ? .title2 : .headline, design: .rounded, weight: .bold))
+            Text(verbatim: value.short ?? value.text).font(.system(value.caption == nil ? .title2 : .headline, design: .rounded, weight: .bold))
                 .minimumScaleFactor(0.4).privacySensitive()
             if let caption = value.caption {
                 Text(verbatim: caption).font(.system(size: 9, weight: .medium)).minimumScaleFactor(0.6)

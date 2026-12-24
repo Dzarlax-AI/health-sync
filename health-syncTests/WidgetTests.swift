@@ -81,6 +81,23 @@ struct WidgetTests {
         #expect(short.leading(with: .steps) == short)
     }
 
+    /// Only the round widget draws the short value; it survives midnight.
+    @Test func manySteps() throws {
+        let content = try manyStepsContent()
+        #expect(content.values.first?.short == "28к")
+        #expect(content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar).values.first?.short == "28к")
+        #expect(WidgetHorizonView.inlineText(content).hasSuffix("28 888"))
+        let few = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        #expect(few.values.allSatisfy { $0.short == nil })
+    }
+
+    private func manyStepsContent() throws -> WidgetContent {
+        try #require(WidgetContent(response: Data(#"""
+        {"enabled":true,"date":"2026-12-11","blocks":[{"ring_row":{"items":[
+        {"id":"steps","title":"Шаги","value_text":"28 888","value_short_text":"28к","as_of":"2026-12-11"}]}}]}
+        """#.utf8)))
+    }
+
     @Test func theLineAboveTheClockNamesTheChosenNumber() throws {
         let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
         let energy = try #require(content.values.first { $0.id == "energy" })
@@ -245,6 +262,7 @@ struct WidgetTests {
                                                        ("large", .systemLarge, .init(width: 364, height: 382)), ("large-se", .systemLarge, .init(width: 321, height: 324)),
                                                        ("rectangular", .accessoryRectangular, .init(width: 172, height: 76)), ("circular", .accessoryCircular, .init(width: 76, height: 76))]
         let old = content.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))
+        let many = try manyStepsContent()
         // The server allows a title of six words and an explanation of 290 characters.
         let long = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values,
                                  conclusion: "Сегодня можно потренироваться",
@@ -252,7 +270,8 @@ struct WidgetTests {
         let usual = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values, conclusion: "Сегодня можно двигаться",
                                   detail: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.")
         for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
-            + [("old", .content(old)), ("long", .content(long)), ("usual", .content(usual)), ("signed-out", .signedOut)] {
+            + [("old", .content(old)), ("long", .content(long)), ("usual", .content(usual)), ("signed-out", .signedOut),
+               ("many-steps", .content(many)), ("many-steps-old", .content(many.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))))] {
             for (name, family, size) in sizes {
                 let lock = family == .accessoryRectangular || family == .accessoryCircular
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {
