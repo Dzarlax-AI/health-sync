@@ -6,12 +6,18 @@ import Security
 nonisolated struct WidgetConnection: Codable, Equatable, Sendable {
     let endpoint: URL
     let key: String
+
+    /// Tells one account from another without the key itself.
+    var fingerprint: String {
+        SHA256.hash(data: Data("\(endpoint.absoluteString)\n\(key)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 /// What the app and its widget share: a copy of the connection in the Keychain
 /// of the App Group, and the last answer of the server in its folder. The app
 /// keeps its own key where it always was, so existing installations need no
-/// migration. The App Group name works as a Keychain access group on iOS.
+/// migration. The App Group name works as a Keychain access group on iOS and watchOS;
+/// the watch and the iPhone each have a Keychain and a folder of their own.
 nonisolated struct WidgetStore: Sendable {
     static let group = "group.com.dzarlax.health-sync"
     static let kind = "horizon"
@@ -48,7 +54,9 @@ nonisolated struct WidgetStore: Sendable {
         let old = connection()
         if old == .locked || old == new.map(Connection.ready) ?? .signedOut { return false }
         clearContent()
+        #if os(iOS)
         setUploadPlan(nil)
+        #endif
         guard let new, let data = try? JSONEncoder().encode(new) else {
             SecItemDelete(query as CFDictionary)
             return true
@@ -72,18 +80,14 @@ nonisolated struct WidgetStore: Sendable {
         let answer: Data
     }
 
-    private static func owner(_ connection: WidgetConnection) -> String {
-        SHA256.hash(data: Data("\(connection.endpoint.absoluteString)\n\(connection.key)".utf8)).map { String(format: "%02x", $0) }.joined()
-    }
-
     func content() -> WidgetContent? {
         guard case .ready(let current) = connection(), let data = file.flatMap({ try? Data(contentsOf: $0) }),
-              let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.owner == Self.owner(current) else { return nil }
+              let stored = try? JSONDecoder().decode(Stored.self, from: data), stored.owner == current.fingerprint else { return nil }
         return WidgetContent(response: stored.answer)
     }
 
     func saveContent(_ answer: Data, for connection: WidgetConnection) {
-        guard let file, let data = try? JSONEncoder().encode(Stored(owner: Self.owner(connection), answer: answer)) else { return }
+        guard let file, let data = try? JSONEncoder().encode(Stored(owner: connection.fingerprint, answer: answer)) else { return }
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 

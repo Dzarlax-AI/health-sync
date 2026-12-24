@@ -27,12 +27,17 @@ struct WidgetHorizonView: View {
         case .accessoryCircular: circular(content)
         case .accessoryRectangular: rectangular(content)
         case .accessoryInline: Text(verbatim: Self.inlineText(content)).privacySensitive()
+        #if os(iOS)
         case .systemSmall: small(content)
         case .systemLarge: large(content)
         default: medium(content)
+        #else
+        default: rectangular(content)
+        #endif
         }
     }
 
+    #if os(iOS)
     // MARK: Home Screen
 
     private func small(_ content: WidgetContent) -> some View {
@@ -147,7 +152,9 @@ struct WidgetHorizonView: View {
         Text(verbatim: text).font(.system(size: 11, weight: .medium)).foregroundStyle(WidgetColor.secondary)
     }
 
-    // MARK: Lock Screen
+    #endif
+
+    // MARK: Lock Screen and watch face
 
     /// The line above the clock. A value of an earlier day keeps its date.
     static func inlineText(_ content: WidgetContent) -> String {
@@ -234,6 +241,7 @@ struct WidgetHorizonView: View {
     }
 }
 
+#if os(iOS)
 /// The landscape with the veil that keeps the texts readable.
 struct WidgetHorizonBackground: View {
     let family: WidgetFamily
@@ -264,6 +272,8 @@ struct WidgetHorizonBackground: View {
     }
 }
 
+#endif
+
 /// Horizon colours; `WidgetTests` compares them with `DesignSystem.swift`,
 /// which the widget does not carry.
 enum WidgetColor {
@@ -271,6 +281,7 @@ enum WidgetColor {
     static let text = dynamic(0x232633, 0xF5F3FC)
     static let secondary = dynamic(0x5A6170, 0xC2C6D5)
 
+    #if os(iOS)
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) })
     }
@@ -278,4 +289,10 @@ enum WidgetColor {
     nonisolated private static func rgb(_ hex: UInt32) -> UIColor {
         UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
+    #else
+    /// The watch is always dark.
+    private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(red: Double(dark >> 16 & 0xFF) / 255, green: Double(dark >> 8 & 0xFF) / 255, blue: Double(dark & 0xFF) / 255)
+    }
+    #endif
 }

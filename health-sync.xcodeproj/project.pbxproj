@@ -386,6 +386,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				DDF2A02130E0000000E78E5 /* health-sync-watch */,
+				DDF2A00530E0000000E78E5 /* WidgetShared */,
 			);
 			name = "health-sync-watch";
 			packageProductDependencies = (
@@ -408,6 +409,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				DDF2A03130E0000000E78E5 /* health-sync-watch-widget */,
+				DDF2A00530E0000000E78E5 /* WidgetShared */,
 			);
 			name = "health-sync-watch-widget";
 			packageProductDependencies = (

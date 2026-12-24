@@ -1,0 +1,67 @@
+import Foundation
+
+/// What the iPhone and the watch say to each other. The key travels only in
+/// `Reply`, which goes straight to the Keychain of the watch; `Account` is kept
+/// by the system on both devices and must never hold it. Do not log a `Reply`.
+nonisolated enum WatchMessage {
+    static let version = 1
+
+    /// The state the iPhone leaves for the watch (`applicationContext`).
+    struct Account: Equatable, Sendable {
+        /// Nil: signed out on the iPhone.
+        let fingerprint: String?
+
+        init(_ connection: WidgetConnection?) { fingerprint = connection?.fingerprint }
+
+        init?(_ message: [String: Any]) {
+            guard WatchMessage.isKnown(message), let signedIn = message["signedIn"] as? Bool else { return nil }
+            guard signedIn else { fingerprint = nil; return }
+            guard let text = message["fingerprint"] as? String, !text.isEmpty else { return nil }
+            fingerprint = text
+        }
+
+        var message: [String: Any] {
+            var message: [String: Any] = ["v": version, "signedIn": fingerprint != nil]
+            message["fingerprint"] = fingerprint
+            return message
+        }
+    }
+
+    /// The question of the watch (`sendMessage`).
+    static let request: [String: Any] = ["v": version, "ask": "connection"]
+
+    static func isRequest(_ message: [String: Any]) -> Bool {
+        isKnown(message) && message["ask"] as? String == "connection"
+    }
+
+    /// The answer of the iPhone.
+    enum Reply: Equatable, Sendable {
+        case connection(WidgetConnection)
+        case signedOut
+
+        init(_ connection: WidgetConnection?) { self = connection.map(Reply.connection) ?? .signedOut }
+
+        /// Nil for anything unreadable: it must not look like a sign-out.
+        init?(_ message: [String: Any]) {
+            guard WatchMessage.isKnown(message) else { return nil }
+            if message["signedIn"] as? Bool == false {
+                self = .signedOut
+            } else if let text = message["endpoint"] as? String, let endpoint = URL(string: text), endpoint.host() != nil,
+                      let key = message["key"] as? String, !key.isEmpty {
+                self = .connection(WidgetConnection(endpoint: endpoint, key: key))
+            } else {
+                return nil
+            }
+        }
+
+        var message: [String: Any] {
+            switch self {
+            case .connection(let value): ["v": version, "endpoint": value.endpoint.absoluteString, "key": value.key]
+            case .signedOut: ["v": version, "signedIn": false]
+            }
+        }
+    }
+
+    /// A newer iPhone app may speak another version; the watch then keeps what it has.
+    private static func isKnown(_ message: [String: Any]) -> Bool { message["v"] as? Int == version }
+}

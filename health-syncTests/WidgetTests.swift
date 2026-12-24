@@ -179,6 +179,50 @@ struct WidgetTests {
         #expect(store.content() == nil)
     }
 
+    // MARK: Watch
+
+    @Test func everyNumberHasOnePageOnTheWatch() throws {
+        #expect(WatchPage.allCases.flatMap(\.metrics).sorted { $0.rawValue < $1.rawValue }
+            == WidgetMetric.allCases.sorted { $0.rawValue < $1.rawValue })
+        #expect(WatchPage(showing: .energy) == .today)
+        #expect(WatchPage(showing: .sleep) == .night)
+        #expect(WatchPage(showing: .exercise) == .movement)
+        let content = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
+        #expect(WatchPage.night.values(of: content).map(\.id) == ["recovery", "sleep"])
+        let part = WidgetContent(date: content.date, generatedAt: nil, values: content.values.filter { $0.id != "steps" }, conclusion: nil)
+        #expect(WatchPage.movement.values(of: part).map(\.id) == ["exercise"])
+    }
+
+    @Test func watchMessagesKeepTheKeyOutOfTheAccountState() throws {
+        let account = WatchMessage.Account(connection)
+        #expect(WatchMessage.Account(account.message) == account)
+        #expect(!String(describing: account.message).contains(connection.key))
+        #expect(!String(describing: account.message).contains("health.example.test"))
+        #expect(PropertyListSerialization.propertyList(account.message, isValidFor: .binary))
+        #expect(WatchMessage.Account(nil).message["fingerprint"] == nil)
+        #expect(WatchMessage.Account(WatchMessage.Account(nil).message) == WatchMessage.Account(nil))
+        #expect(WatchMessage.Account(WidgetConnection(endpoint: connection.endpoint, key: "other")) != account)
+
+        for reply in [WatchMessage.Reply(connection), .signedOut] {
+            #expect(PropertyListSerialization.propertyList(reply.message, isValidFor: .binary))
+            #expect(WatchMessage.Reply(reply.message) == reply)
+        }
+        #expect(WatchMessage.isRequest(WatchMessage.request))
+    }
+
+    /// An unreadable message must change nothing on the watch, least of all sign it out.
+    @Test func unreadableWatchMessagesAreIgnored() {
+        let good = WatchMessage.Reply(connection).message
+        #expect(WatchMessage.Reply([:]) == nil)
+        #expect(WatchMessage.Reply(good.merging(["v": 2]) { $1 }) == nil)
+        #expect(WatchMessage.Reply(good.merging(["key": ""]) { $1 }) == nil)
+        #expect(WatchMessage.Reply(good.merging(["endpoint": "nowhere"]) { $1 }) == nil)
+        #expect(WatchMessage.Account([:]) == nil)
+        #expect(WatchMessage.Account(["v": 1, "signedIn": true]) == nil)
+        #expect(WatchMessage.Account(["v": 2, "signedIn": false]) == nil)
+        #expect(!WatchMessage.isRequest(["v": 1, "ask": "other"]))
+    }
+
     // MARK: App side
 
     @Test func widgetSendsOnlyWhatTheAppHasNotJustSent() {
