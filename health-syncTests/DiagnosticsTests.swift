@@ -117,6 +117,23 @@ struct DiagnosticsTests {
         #expect(history?.rows.first?.value == "ok, 14 points")
     }
 
+    @Test func reportTellsWhatStartedTheSyncs() {
+        var input = DiagnosticsInput(generatedAt: start, app: app(), server: .init(), syncState: nil,
+                                     history: [], sleep: nil, push: nil)
+        #expect(DiagnosticsReportBuilder.plainText(input).contains("[Apple Watch]\nlast request for readings: —\n"))
+        input.watchRequest = .init(askedAt: start)
+        #expect(DiagnosticsReportBuilder.plainText(input).contains("result: not finished"))
+        input.watchRequest = .init(askedAt: start, endedAt: start, result: .accepted)
+        input.backgroundEvents = [.init(id: UUID(), date: start, kind: .watchWake),
+                                  .init(id: UUID(), date: start, kind: .accepted),
+                                  .init(id: UUID(), date: start, kind: .accepted)]
+        let text = DiagnosticsReportBuilder.plainText(input)
+        let date = DiagnosticsReportBuilder.date(start)
+        #expect(text.contains("last request for readings: \(date)\nresult: accepted\nfinished: \(date)\n"))
+        #expect(text.contains("[Background events]\n\(date): accepted x2\n\(date): watchWake\n"))
+        #expect(!DiagnosticsReportBuilder.sections(input).contains { $0.title == "Background events" })
+    }
+
     // MARK: - Journal peek
 
     @Test func peekCreatesNeitherFileNorMarker() {

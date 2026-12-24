@@ -205,7 +205,8 @@ for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if 
   and goes the way of the silent push (`handleSyncWake`); then the watch reads the server
   at once and again after 45 seconds. A locked iPhone cannot read HealthKit: it answers
   "not sent" and keeps the sync for `BackgroundUnlockRetry`; unlocking alone does not
-  launch the app. Complications cannot ask.
+  launch the app. Complications cannot ask. The hidden Diagnostics screen and its copied
+  report show the last request and its result.
 - **Versions** of both watch targets must equal those of the app, as for the widget.
 - Building the iPhone app needs the watchOS SDK, not the watchOS simulator.
 - Screens without a server (Debug): launch the watch app with

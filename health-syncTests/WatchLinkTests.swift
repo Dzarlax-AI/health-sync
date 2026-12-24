@@ -44,12 +44,16 @@ struct WatchLinkTests {
         #expect(!WatchMessage.hasSent([:]))
     }
 
-    @Test func aPartialSyncCountsAsSentForTheWatch() {
+    @Test func theWatchRereadsUnlessNothingWasSentForSure() {
         let failed = SyncFailure(code: .transport, message: "")
-        #expect(SyncOutcome.partial(accepted: 3, failed: failed).hasReachedServer)
-        #expect(!SyncOutcome.partial(accepted: 0, failed: failed).hasReachedServer)
-        #expect(SyncOutcome.accepted(points: 1, workouts: 0).hasReachedServer)
-        #expect(!SyncOutcome.locked.hasReachedServer)
+        #expect(SyncOutcome.accepted(points: 1, workouts: 0).mayHaveReachedServer)
+        #expect(SyncOutcome.partial(accepted: 3, failed: failed).mayHaveReachedServer)
+        #expect(SyncOutcome.deferred(failed).mayHaveReachedServer, "the upload may have come before the failure")
+        #expect(SyncOutcome.cancelled.mayHaveReachedServer)
+        #expect(!SyncOutcome.locked.mayHaveReachedServer)
+        #expect(!SyncOutcome.disabled.mayHaveReachedServer)
+        #expect(!SyncOutcome.deferred(SyncFailure(code: .locked, message: "")).mayHaveReachedServer)
+        #expect(!SyncOutcome.deferred(SyncFailure(code: .credentialsUnavailable, message: "")).mayHaveReachedServer)
     }
 
     // MARK: Watch

@@ -227,11 +227,21 @@ final class BackgroundSyncManager {
     /// A silent push or the opened watch app. Someone waits for data, so this sync is
     /// not skipped after a recent one; a locked phone retries after the unlock.
     func handleSyncWake(from source: BackgroundSyncDiagnostics.Kind = .serverWake, completion: @escaping (Bool) -> Void) {
-        guard settings.enabled else { completion(false); return }
+        let fromWatch = source == .watchWake
+        if fromWatch { BackgroundSyncDiagnostics.shared.watchAsked() }
+        guard settings.enabled else {
+            if fromWatch { BackgroundSyncDiagnostics.shared.watchRequestEnded(.disabled) }
+            completion(false)
+            return
+        }
         BackgroundSyncDiagnostics.shared.record(source)
-        // The watch rereads the server also after a partial sync.
         handleObserver(completion: completion, failed: false, reason: .backgroundTask, recordTrigger: false,
-                       success: source == .watchWake ? { $0.hasReachedServer } : { $0.wasAccepted })
+                       success: { outcome in
+            guard fromWatch else { return outcome.wasAccepted }
+            BackgroundSyncDiagnostics.shared.watchRequestEnded(outcome)
+            // The watch rereads the server also after a sync that failed halfway.
+            return outcome.mayHaveReachedServer
+        })
     }
 
     private func handleObserver(completion: @escaping (Bool) -> Void, failed: Bool, reason: SyncReason = .observer, recordTrigger: Bool = true,

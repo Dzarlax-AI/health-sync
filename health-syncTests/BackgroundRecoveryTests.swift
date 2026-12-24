@@ -278,6 +278,37 @@ struct BackgroundRecoveryTests {
         #expect(objects.allSatisfy { Set($0.keys) == ["id", "date", "kind"] })
     }
 
+    @Test func theLastWatchRequestOutlivesTheEventsAndARelaunch() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let asked = now
+        let diagnostics = BackgroundSyncDiagnostics(defaults: defaults) { now }
+        #expect(diagnostics.watchRequest == nil)
+        diagnostics.watchAsked()
+        diagnostics.record(.watchWake)
+        #expect(BackgroundSyncDiagnostics(defaults: defaults).watchRequest == .init(askedAt: asked))
+        now += 3
+        diagnostics.watchRequestEnded(.accepted(points: 5, workouts: 0))
+        for _ in 0..<40 { diagnostics.record(.observer) }
+        #expect(!diagnostics.events.contains { $0.kind == .watchWake })
+        #expect(BackgroundSyncDiagnostics(defaults: defaults).watchRequest == .init(askedAt: asked, endedAt: now, result: .accepted))
+        diagnostics.watchAsked()
+        #expect(diagnostics.watchRequest == .init(askedAt: now), "a new request has no result yet")
+    }
+
+    @Test func equalEventsCloseInTimeAreOneRow() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func event(_ seconds: TimeInterval, _ kind: BackgroundSyncDiagnostics.Kind) -> BackgroundSyncDiagnostics.Event {
+            .init(id: UUID(), date: start + seconds, kind: kind)
+        }
+        let groups = BackgroundSyncDiagnostics.grouped([
+            event(0, .noData), event(3600, .noData), event(3601, .watchWake), event(3602, .observer),
+            event(3602, .observer), event(3605, .accepted), event(3605, .accepted), event(3606, .accepted)])
+        #expect(groups.map(\.last.kind) == [.accepted, .observer, .watchWake, .noData, .noData])
+        #expect(groups.map(\.count) == [3, 2, 1, 1, 1])
+        #expect(groups.first?.last.date == start + 3606)
+    }
+
     @Test func unlockRetrySurvivesRelaunchAndPreservesOriginalCalendarRange() async throws {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         var calendar = Calendar(identifier: .gregorian)
