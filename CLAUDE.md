@@ -181,6 +181,26 @@ the content rules and the views.
 - Render every size to PNG with
   `TEST_RUNNER_SCREENSHOT_DIR=/tmp/widgets … -only-testing:health-syncTests/WidgetTests`.
 
+### Apple Watch
+
+`health-sync-watch/` is the watch app, embedded in the iPhone app, and
+`health-sync-watch-widget/` its complications. Both compile `WidgetShared/`; the parts
+for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if os(iOS)`.
+
+- **Content**: the same `GET /api/screens/widget` as the iPhone widget. `WatchPage` says
+  which number is on which page and builds the link a complication opens.
+- **Access**: the watch uses a copy of the iPhone's key. It asks for it with `sendMessage`
+  (`PhoneLink` on the watch, `WatchLink` on the iPhone) and keeps it in its own Keychain.
+  `applicationContext` carries only signed in or out and a fingerprint: the system stores
+  it, so the key must never be there. The rules are in `WatchLinkState`, without
+  WatchConnectivity, so unit tests cover them.
+- After setup the watch talks to the server itself. A refused key (401, 403) makes it ask
+  the iPhone again, once.
+- **Versions** of both watch targets must equal those of the app, as for the widget.
+- Building the iPhone app needs the watchOS SDK, not the watchOS simulator.
+- Screens without a server (Debug): launch the watch app with
+  `--watch-fixture normal --watch-page night`; the names are in `WatchFixtures.swift`.
+
 ## Payload Format
 
 Compatible with existing server (`POST /health`):

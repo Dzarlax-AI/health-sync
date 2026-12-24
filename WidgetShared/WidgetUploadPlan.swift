@@ -1,3 +1,4 @@
+#if os(iOS) // The watch only shows values.
 import Foundation
 
 /// What the app lets the widget send. The app writes it, the widget reads it.
@@ -55,3 +56,4 @@ extension WidgetStore {
         nonmutating set { shared?.set(newValue, forKey: "uploadTriedAt") }
     }
 }
+#endif

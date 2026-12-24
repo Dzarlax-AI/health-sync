@@ -19,6 +19,7 @@ struct HealthSyncApp: App {
         // UI tests wait for every transition to finish; skip the animations.
         if ProcessInfo.processInfo.arguments.contains("--ui-test-mode") { UIView.setAnimationsEnabled(false) }
         PostSyncFixture.start()
+        WatchLink.shared.start()
     }
 
     var body: some Scene {

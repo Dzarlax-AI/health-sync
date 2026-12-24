@@ -1,0 +1,107 @@
+import Foundation
+import Observation
+import os
+import WidgetKit
+
+/// What the watch app has to show: the stored answer at once, then the server's.
+@Observable @MainActor
+final class WatchModel {
+    enum State: Equatable {
+        case loading
+        /// No account on the watch, or the server refused it.
+        case connect
+        case content(WidgetContent, offline: Bool)
+        /// Nothing stored, and either no answer or an answer without values.
+        case noAnswer, noData
+    }
+
+    private(set) var state = State.loading
+    /// The day the values are compared with.
+    private(set) var now = Date()
+    @ObservationIgnored private var answeredAt: Date?
+    /// The account being asked about, and the number of the latest run.
+    @ObservationIgnored private var asking: WidgetStore.Connection?
+    @ObservationIgnored private var run = 0
+    @ObservationIgnored private var fixed = false
+
+    init() {
+        #if DEBUG
+        if let fixture = WatchFixture.current {
+            fixed = true
+            state = fixture.state
+        }
+        #endif
+    }
+
+    func start() async {
+        guard !fixed else { return }
+        PhoneLink.shared.onChange = { [weak self] in self?.accountChanged() }
+        PhoneLink.shared.start()
+        showStored()
+        await load()
+    }
+
+    func activate() async {
+        now = Date()
+        if let answeredAt, now.timeIntervalSince(answeredAt) < 60 { return }
+        await load()
+    }
+
+    private func accountChanged() {
+        // An answer still on the way belongs to the previous account.
+        run += 1
+        asking = nil
+        answeredAt = nil
+        showStored()
+        Task { await load() }
+    }
+
+    private func showStored() {
+        switch WidgetStore.shared.connection() {
+        case .ready: state = WidgetStore.shared.content().map { .content($0, offline: false) } ?? .loading
+        case .signedOut: state = .connect
+        case .locked: break
+        }
+    }
+
+    func load() async {
+        let connection = WidgetStore.shared.connection()
+        guard !fixed, connection != .locked, connection != asking else { return }
+        run += 1
+        let current = run
+        asking = connection
+        if state == .noAnswer || state == .noData { state = .loading }
+        let before = WidgetStore.shared.content()
+
+        // The loader's result looks the same with and without an answer of the
+        // server; only an answer saves or clears the stored values.
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        var loader = WidgetLoader()
+        loader.save = { data, owner in
+            answered.withLock { $0 = true }
+            WidgetStore.shared.saveContent(data, for: owner)
+        }
+        loader.clear = {
+            answered.withLock { $0 = true }
+            WidgetStore.shared.clearContent()
+        }
+        let result = await loader.load()
+
+        guard current == run else { return }
+        asking = nil
+        guard WidgetStore.shared.connection() == connection else { return }
+        now = Date()
+        let reached = answered.withLock { $0 }
+        if reached {
+            answeredAt = now
+            if WidgetStore.shared.content() != before { WidgetCenter.shared.reloadAllTimelines() }
+        }
+        switch result.source {
+        case .content(let content): state = .content(content, offline: !reached)
+        case .empty: state = reached ? .noData : .noAnswer
+        case .signedOut:
+            state = .connect
+            PhoneLink.shared.ask(rejected: connection != .signedOut)
+        }
+    }
+}
