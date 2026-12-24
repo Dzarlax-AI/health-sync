@@ -15,6 +15,8 @@ final class PhoneLink: NSObject {
     private static let reportKey = "phone.report"
     private var state = WatchLinkState(report: UserDefaults.standard.dictionary(forKey: reportKey).flatMap(WatchMessage.Account.init))
     private var started = false
+    private var syncAsk = WatchSyncAsk()
+    private var onSent: (() -> Void)?
 
     /// Call once when the app starts.
     func start() {
@@ -36,6 +38,29 @@ final class PhoneLink: NSObject {
     /// stored one (401 or 403).
     func ask(rejected: Bool = false) {
         handle { $0.asked(rejected: rejected, stored: $1) }
+    }
+
+    /// The watch app was opened: asks the iPhone to send its new readings.
+    /// `sent` is called when the server has them.
+    func askForReadings(sent: @escaping () -> Void) {
+        onSent = sent
+        let session = WCSession.default
+        let reachable = session.activationState == .activated && session.isReachable
+        if syncAsk.opened(at: Date(), reachable: reachable) { sendSyncRequest() }
+    }
+
+    private func askForReadingsIfDue() {
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable,
+              syncAsk.becameReachable(at: Date()) else { return }
+        sendSyncRequest()
+    }
+
+    /// Without an answer, or with a locked iPhone, the watch keeps what the server has.
+    private func sendSyncRequest() {
+        WCSession.default.sendMessage(WatchMessage.syncRequest, replyHandler: { @Sendable message in
+            guard WatchMessage.hasSent(message) else { return }
+            DispatchQueue.main.async { PhoneLink.shared.onSent?() }
+        }, errorHandler: { @Sendable _ in })
     }
 
     private func handle(_ event: (inout WatchLinkState, WidgetStore.Connection) -> WatchLinkState.Action) {
@@ -84,7 +109,11 @@ final class PhoneLink: NSObject {
 extension PhoneLink: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: (any Error)?) {
-        DispatchQueue.main.async { self.heard() }
+        DispatchQueue.main.async {
+            self.heard()
+            // After a cold start the app opens before the session is ready.
+            self.askForReadingsIfDue()
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -95,6 +124,7 @@ extension PhoneLink: WCSessionDelegate {
         DispatchQueue.main.async {
             self.heard()
             self.handle { $0.reachabilityChanged(stored: $1) }
+            self.askForReadingsIfDue()
         }
     }
 }

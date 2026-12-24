@@ -9,7 +9,7 @@ final class BackgroundSyncDiagnostics {
     static let shared = BackgroundSyncDiagnostics()
 
     enum Kind: String, Codable {
-        case observer, backgroundTask, dailyResync, unlock, serverWake
+        case observer, backgroundTask, dailyResync, unlock, serverWake, watchWake
         case accepted, noData, partial, deferred, locked, credentialsUnavailable
         case cancelled, expired, disabled, scheduled, schedulerFailed
         case deliveryEnabled, deliveryFailed, observerFailed, registrationFailed, keyMigrationFailed
@@ -21,6 +21,7 @@ final class BackgroundSyncDiagnostics {
             case .dailyResync: return String(localized: "Daily resync started")
             case .unlock: return String(localized: "Protected data became available")
             case .serverWake: return String(localized: "Woken by the server")
+            case .watchWake: return String(localized: "Asked by the watch")
             case .accepted: return String(localized: "Background upload accepted")
             case .noData: return String(localized: "No new background data")
             case .partial: return String(localized: "Background upload partially accepted")

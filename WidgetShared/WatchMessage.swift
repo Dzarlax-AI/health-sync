@@ -34,6 +34,18 @@ nonisolated enum WatchMessage {
         isKnown(message) && message["ask"] as? String == "connection"
     }
 
+    /// The watch asks the iPhone to send new readings to the server.
+    static let syncRequest: [String: Any] = ["v": version, "ask": "sync"]
+
+    static func isSyncRequest(_ message: [String: Any]) -> Bool {
+        isKnown(message) && message["ask"] as? String == "sync"
+    }
+
+    static func syncReply(sent: Bool) -> [String: Any] { ["v": version, "sent": sent] }
+
+    /// False also for the empty answer of an iPhone app that does not know the request.
+    static func hasSent(_ reply: [String: Any]) -> Bool { isKnown(reply) && reply["sent"] as? Bool == true }
+
     /// The answer of the iPhone.
     enum Reply: Equatable, Sendable {
         case connection(WidgetConnection)

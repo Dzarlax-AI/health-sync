@@ -200,6 +200,11 @@ for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if 
   WatchConnectivity, so unit tests cover them.
 - After setup the watch talks to the server itself. A refused key (401, 403) makes it ask
   the iPhone again, once.
+- **New readings**: when the watch app is opened, it asks the iPhone (`ask: sync`, at most
+  every 5 minutes, `WatchSyncAsk`) to sync. This wakes the iPhone app in the background
+  and goes the way of the silent push (`handleSyncWake`); then the watch reads the server
+  at once and again after 45 seconds. A locked iPhone cannot read HealthKit: it answers
+  "not sent" and syncs after the unlock. Complications cannot ask.
 - **Versions** of both watch targets must equal those of the app, as for the widget.
 - Building the iPhone app needs the watchOS SDK, not the watchOS simulator.
 - Screens without a server (Debug): launch the watch app with

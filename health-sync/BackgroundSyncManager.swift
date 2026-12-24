@@ -224,11 +224,11 @@ final class BackgroundSyncManager {
         run.start()
     }
 
-    /// A silent push. The server asked because data is missing, so this sync is
+    /// A silent push or the opened watch app. Someone waits for data, so this sync is
     /// not skipped after a recent one; a locked phone retries after the unlock.
-    func handleSyncWake(completion: @escaping (Bool) -> Void) {
+    func handleSyncWake(from source: BackgroundSyncDiagnostics.Kind = .serverWake, completion: @escaping (Bool) -> Void) {
         guard settings.enabled else { completion(false); return }
-        BackgroundSyncDiagnostics.shared.record(.serverWake)
+        BackgroundSyncDiagnostics.shared.record(source)
         handleObserver(completion: completion, failed: false, reason: .backgroundTask, recordTrigger: false)
     }
 

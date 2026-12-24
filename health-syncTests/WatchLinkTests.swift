@@ -34,7 +34,38 @@ struct WatchLinkTests {
         #expect(WatchLink.answer(to: ["v": 1, "ask": "other"], stored: .ready(a)).isEmpty)
     }
 
+    @Test func aRequestForReadingsIsNotAQuestionForTheKey() {
+        #expect(WatchMessage.isSyncRequest(WatchMessage.syncRequest))
+        #expect(!WatchMessage.isSyncRequest(WatchMessage.request))
+        // An iPhone app without this request answers it with nothing, and never with the key.
+        #expect(WatchLink.answer(to: WatchMessage.syncRequest, stored: .ready(a)).isEmpty)
+        #expect(WatchMessage.hasSent(WatchMessage.syncReply(sent: true)))
+        #expect(!WatchMessage.hasSent(WatchMessage.syncReply(sent: false)))
+        #expect(!WatchMessage.hasSent([:]))
+    }
+
     // MARK: Watch
+
+    @Test func asksForReadingsWhenOpenedButNotTooOften() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var ask = WatchSyncAsk()
+        #expect(ask.opened(at: start, reachable: true) == true)
+        #expect(ask.opened(at: start + 60, reachable: true) == false)
+        #expect(ask.becameReachable(at: start + 61) == false)
+        #expect(ask.opened(at: start + WatchSyncAsk.interval, reachable: true) == true)
+        #expect(ask.opened(at: start - 3600, reachable: true) == true, "the clock was set back")
+    }
+
+    @Test func asksForReadingsWhenTheIPhoneComesIntoReach() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var ask = WatchSyncAsk()
+        #expect(ask.becameReachable(at: start) == false, "nobody opened the app")
+        #expect(ask.opened(at: start, reachable: false) == false)
+        #expect(ask.becameReachable(at: start + 5) == true)
+        #expect(ask.becameReachable(at: start + 6) == false)
+        #expect(ask.opened(at: start + 1000, reachable: false) == false)
+        #expect(ask.becameReachable(at: start + 1000 + WatchSyncAsk.patience + 1) == false, "opened too long ago")
+    }
 
     @Test func signIn() {
         var state = WatchLinkState()

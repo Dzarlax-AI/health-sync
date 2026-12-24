@@ -2042,6 +2042,29 @@
         }
       }
     },
+    "Asked by the watch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asked by the watch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По запросу с часов"
+          }
+        },
+        "sr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na zahtev sata"
+          }
+        }
+      }
+    },
     "Background upload accepted": {
       "extractionState": "manual",
       "localizations": {
