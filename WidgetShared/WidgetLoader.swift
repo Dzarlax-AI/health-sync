@@ -23,7 +23,7 @@ nonisolated struct WidgetLoader: Sendable {
     var stored: @Sendable () -> WidgetContent? = { WidgetStore.shared.content() }
     var save: @Sendable (Data, WidgetConnection) -> Void = { WidgetStore.shared.saveContent($0, for: $1) }
     var clear: @Sendable () -> Void = { WidgetStore.shared.clearContent() }
-    var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { try await WidgetLoader.send($0) }
+    var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { try await ServerRequest.send($0) }
 
     func load() async -> Result {
         let connection: WidgetConnection
@@ -64,24 +64,6 @@ nonisolated struct WidgetLoader: Sendable {
 
     /// No `lang`: the server answers in the language of the reports.
     static func request(_ connection: WidgetConnection) -> URLRequest {
-        var request = URLRequest(url: connection.endpoint.appending(path: "api/screens/widget")
-            .appending(queryItems: [URLQueryItem(name: "catalog", value: "5")]),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        request.setValue(connection.key, forHTTPHeaderField: "X-API-Key")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return request
-    }
-
-    private static func send(_ request: URLRequest) async throws -> (Data, Int) {
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
-    }
-
-    /// The key must not follow a redirect to another address.
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+        ServerRequest.make(connection, path: "api/screens/widget", query: [URLQueryItem(name: "catalog", value: "5")])
     }
 }

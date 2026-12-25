@@ -25,6 +25,30 @@ struct WatchFixture {
         }
     }
 
+    /// `--watch-question checkin|wake|context|saved|closed|opened|failed`, over any state above.
+    static var question: WatchQuestionState? {
+        guard let name = argument("--watch-question") else { return nil }
+        let language = Locale.preferredLanguages.first?.prefix(2) ?? "en"
+        func pick(_ en: String, _ ru: String, _ sr: String) -> String { language == "ru" ? ru : language == "sr" ? sr : en }
+        func prompt(_ kind: String, _ title: String, _ options: [String]) -> OpenPrompt {
+            OpenPrompt(id: kind, kind: kind, title: title, options: options.map { .init(id: $0, label: PromptNotification.label($0) ?? $0) })
+        }
+        let checkin = prompt(PromptNotification.checkinKind, pick("How are you feeling this morning?", "Как ты себя чувствуешь этим утром?", "Kako se osećaš jutros?"),
+                             ["great", "ok", "meh", "sick"])
+        let wake = prompt(PromptNotification.wakeKind, pick("It looks like you woke up at 07:40. Is that right?", "Похоже, подъём был в 07:40. Верно?", "Izgleda da je buđenje bilo u 07:40. Da li je tačno?"),
+                          ["confirmed", "earlier", "later", "returned_to_sleep"])
+        return switch name {
+        case "checkin": WatchQuestionState(row: .question(checkin), opened: nil, sending: .idle)
+        case "wake": WatchQuestionState(row: .question(wake), opened: nil, sending: .idle)
+        case "context": WatchQuestionState(row: .question(prompt("prompt_context", "", [])), opened: nil, sending: .idle)
+        case "saved": WatchQuestionState(row: .saved(PromptNotification.label("ok") ?? ""), opened: nil, sending: .idle)
+        case "closed": WatchQuestionState(row: .closed, opened: nil, sending: .idle)
+        case "opened": WatchQuestionState(row: .question(wake), opened: wake, sending: .idle)
+        case "failed": WatchQuestionState(row: .question(checkin), opened: checkin, sending: .failed)
+        default: nil
+        }
+    }
+
     static func argument(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         return arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -80,13 +104,22 @@ struct WatchFixtureLaunch: ViewModifier {
     @Binding var page: WatchPage
 
     func body(content: Content) -> some View {
+        content
+            .modifier(WatchFixtureLook())
+            .onAppear {
+                if let linked = WatchFixture.argument("--watch-page").flatMap(WatchPage.init) { page = linked }
+            }
+    }
+}
+
+/// Apart, because a sheet does not take these from the screen under it.
+struct WatchFixtureLook: ViewModifier {
+    func body(content: Content) -> some View {
         let arguments = ProcessInfo.processInfo.arguments
         return content
             .dynamicTypeSize(arguments.contains("--watch-large-text") ? .accessibility2 ... .accessibility2 : .xSmall ... .accessibility5)
             .defaultScrollAnchor(arguments.contains("--watch-scroll-end") ? .bottom : .top, for: .initialOffset)
-            .onAppear {
-                if let linked = WatchFixture.argument("--watch-page").flatMap(WatchPage.init) { page = linked }
-            }
+            .defaultScrollAnchor(arguments.contains("--watch-scroll-end") ? .bottom : .top, for: .sizeChanges)
     }
 }
 #endif

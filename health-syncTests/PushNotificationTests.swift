@@ -191,6 +191,7 @@ struct PushNotificationTests {
         #expect(deleteAttempts.first?.apiKey == "key-a")
         #expect(manager.loadPendingDeregistrations().count == 1)
         #expect(manager.activeBindingIDForCurrentProfile() == bindingB)
+        #expect(manager.answerConnection() == WidgetConnection(endpoint: endpointB, key: "key-b"), "an answer goes to the server of the binding")
 
         // Stale push from server A is rejected after switch to server B.
         let router = PushNavigationRouter()

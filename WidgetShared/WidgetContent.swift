@@ -190,9 +190,3 @@ nonisolated struct WidgetContent: Equatable, Sendable {
         Value(id: "spo2", title: "SpO₂", text: "97%", fraction: nil, caption: nil, asOf: nil, state: WidgetText.string("as usual")),
     ], conclusion: WidgetText.string("A comfortable pace today"), detail: WidgetText.string("You slept almost as usual. An ordinary day suits you."))
 }
-
-/// Texts of the widget itself live in their own table, which both the app and
-/// the widget carry.
-nonisolated enum WidgetText {
-    static func string(_ key: String.LocalizationValue) -> String { String(localized: key, table: "Widget") }
-}

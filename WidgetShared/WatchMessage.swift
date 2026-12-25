@@ -27,6 +27,17 @@ nonisolated enum WatchMessage {
         }
     }
 
+    /// The state with what the watch may do. Kept out of `Account`, which only
+    /// says whose connection it is.
+    static func state(_ account: Account, viewOnly: Bool) -> [String: Any] {
+        account.message.merging(["viewOnly": viewOnly]) { $1 }
+    }
+
+    /// Nil: nothing readable. An iPhone app without this field allows answers.
+    static func isViewOnly(_ message: [String: Any]) -> Bool? {
+        isKnown(message) ? message["viewOnly"] as? Bool ?? false : nil
+    }
+
     /// The question of the watch (`sendMessage`).
     static let request: [String: Any] = ["v": version, "ask": "connection"]
 

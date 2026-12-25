@@ -76,16 +76,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        defer { completionHandler() }
         let actionID = response.actionIdentifier
-        guard actionID == UNNotificationDefaultActionIdentifier ||
-                actionID == PushNotificationConstants.checkinOpenActionID ||
-                actionID == PushNotificationConstants.promptOpenActionID
-        else {
+        let content = response.notification.request.content
+        if let answer = PromptNotification.answer(action: actionID) {
+            // iOS may suspend the app as soon as the handler returns.
+            let background = UIApplication.shared.beginBackgroundTask(withName: "prompt-answer")
+            Task {
+                await PushRegistrationManager.shared.answerFromNotification(answer, content: content)
+                completionHandler()
+                UIApplication.shared.endBackgroundTask(background)
+            }
             return
         }
-        let userInfo = response.notification.request.content.userInfo
-        _ = PushRegistrationManager.shared.routeNotification(userInfo: userInfo)
+        defer { completionHandler() }
+        // Also the "Answer" button of an earlier version, which had another id.
+        guard actionID != UNNotificationDismissActionIdentifier else { return }
+        _ = PushRegistrationManager.shared.routeNotification(userInfo: content.userInfo)
     }
 
     private func refreshPushRegistrationIfEnabled(_ application: UIApplication) {
