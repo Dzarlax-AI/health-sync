@@ -140,7 +140,7 @@ private struct WatchQuestionRow: View {
         switch row {
         case .question(let prompt):
             Button { questions.opened = prompt } label: {
-                line(title(prompt), WidgetText.string("Answer"), symbol: "chevron.right")
+                line(PromptNotification.shortTitle(prompt), WidgetText.string("Answer"), symbol: "chevron.right")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("watch-question")
@@ -150,14 +150,6 @@ private struct WatchQuestionRow: View {
         case .closed:
             line(WidgetText.string("Answer not saved"), WidgetText.string("This question is already closed."), symbol: "xmark")
                 .accessibilityElement(children: .combine)
-        }
-    }
-
-    private func title(_ prompt: OpenPrompt) -> String {
-        switch prompt.kind {
-        case PromptNotification.checkinKind: WidgetText.string("How do you feel?")
-        case PromptNotification.wakeKind: WidgetText.string("Your wake time")
-        default: WidgetText.string("A short question")
         }
     }
 

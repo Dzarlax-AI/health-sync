@@ -535,6 +535,7 @@ final class PushRegistrationManager {
                                                       canAnswer: { @MainActor in !ViewerMode.isOn }) {
             AppBadgeSync.update(unreadCount: unread)
         }
+        WidgetRefresh.reloadQuestions()
         NotificationCenter.default.post(name: PushNotificationConstants.promptAnswered, object: nil)
     }
 

@@ -656,6 +656,7 @@ final class TodayInboxController {
                 ?? CheckinAnswerLabel.localized(response.answer)
             loadGeneration = UUID()
             pendingPrompts.removeAll { $0.promptID == prompt.promptID }
+            WidgetRefresh.afterAnswer(prompt.promptID)
             if let nextUnread = response.unreadCount {
                 updateUnreadCount(nextUnread)
             }
@@ -672,6 +673,7 @@ final class TodayInboxController {
             if case .http(409, _) = error {
                 loadGeneration = UUID()
                 pendingPrompts.removeAll { $0.promptID == prompt.promptID }
+                WidgetRefresh.afterAnswer(prompt.promptID)
                 submissionState = .resolved(
                     promptID: prompt.promptID,
                     status: "expired",

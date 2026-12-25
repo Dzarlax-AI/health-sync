@@ -51,6 +51,15 @@ nonisolated enum PromptNotification {
         }
     }
 
+    /// A few words for a place where the question itself does not fit.
+    static func shortTitle(_ prompt: OpenPrompt) -> String {
+        switch prompt.kind {
+        case checkinKind: WidgetText.string("How do you feel?")
+        case wakeKind: WidgetText.string("Your wake time")
+        default: WidgetText.string("A short question")
+        }
+    }
+
     /// The answer behind a button of the notification.
     static func answer(action: String) -> String? {
         guard action.hasPrefix(answerPrefix) else { return nil }

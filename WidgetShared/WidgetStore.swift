@@ -10,6 +10,7 @@ nonisolated extension WidgetStore {
         if old == .locked || old == new.map(Connection.ready) ?? .signedOut { return false }
         clearContent()
         #if os(iOS)
+        clearQuestions()
         setUploadPlan(nil)
         #endif
         guard let new, let data = try? JSONEncoder().encode(new) else {

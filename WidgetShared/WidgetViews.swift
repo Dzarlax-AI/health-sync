@@ -1,3 +1,6 @@
+#if os(iOS)
+import AppIntents
+#endif
 import SwiftUI
 import WidgetKit
 
@@ -13,9 +16,20 @@ nonisolated enum WidgetState: Equatable, Sendable {
 struct WidgetHorizonView: View {
     let state: WidgetState
     let family: WidgetFamily
+    #if os(iOS)
+    var question: WidgetQuestions.Shown? = nil
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    /// Opens "Today" of the app, where the question is too.
+    static let questionLink = URL(string: "health-sync:today")
+    #endif
 
     var body: some View {
         switch state {
+        #if os(iOS)
+        case .content(let content) where question != nil && [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular].contains(family):
+            questionView(content).widgetURL(Self.questionLink)
+        #endif
         case .content(let content): contentView(content)
         case .signedOut: message(WidgetText.string("Open the app to sign in"))
         case .empty: message(WidgetText.string("Open the app to load data"))
@@ -41,6 +55,137 @@ struct WidgetHorizonView: View {
     }
 
     #if os(iOS)
+    // MARK: Question
+
+    @ViewBuilder private func questionView(_ content: WidgetContent) -> some View {
+        switch family {
+        case .accessoryRectangular:
+            // Anybody can see a locked phone: neither the question nor the answer.
+            if case .question = question { conclusion(content, saying: WidgetText.string("There is a question")) } else { conclusion(content) }
+        case .systemSmall: smallQuestion(content)
+        case .systemLarge:
+            ViewThatFits(in: .vertical) {
+                largeQuestion(content, valueSize: 24, buttonHeight: 40)
+                largeQuestion(content, valueSize: 19, buttonHeight: 34)
+            }
+            .foregroundStyle(WidgetColor.text)
+        default:
+            VStack(alignment: .leading, spacing: 0) {
+                // As many numbers as fit; the chosen one is always there.
+                ViewThatFits(in: .horizontal) {
+                    ForEach([3, 2, 1], id: \.self) { briefValues(content.values.prefix($0)) }
+                }
+                Spacer(minLength: 4)
+                asked(buttonHeight: 32)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(WidgetColor.text)
+        }
+    }
+
+    private func briefValues(_ values: ArraySlice<WidgetContent.Value>) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            ForEach(values) { value in
+                if value.id != values.first?.id { Spacer(minLength: 0) }
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(verbatim: value.text).font(.system(size: 15, weight: .bold, design: .rounded)).privacySensitive()
+                    Text(verbatim: value.title).font(.system(size: 12, weight: .semibold))
+                    if let caption = value.caption { captionText(caption) }
+                }
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func smallQuestion(_ content: WidgetContent) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let first = content.values.first { lead(first) }
+            Spacer(minLength: 2)
+            switch question {
+            case .question(let prompt, _):
+                HStack(spacing: 4) {
+                    Text(verbatim: PromptNotification.shortTitle(prompt)).font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 8).frame(height: 26)
+                .background(buttonFill, in: .rect(cornerRadius: 9))
+                .accessibilityElement(children: .combine)
+            case .saved: Text(verbatim: WidgetText.string("Saved")).font(.system(size: 13, weight: .semibold))
+            case .closed: Text(verbatim: WidgetText.string("Answer not saved")).font(.system(size: 13, weight: .semibold))
+            case nil: EmptyView()
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(WidgetColor.text)
+    }
+
+    /// The question takes the place of the conclusion and its explanation.
+    private func largeQuestion(_ content: WidgetContent, valueSize: CGFloat, buttonHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                if let first = content.values.first { lead(first, size: valueSize > 20 ? 54 : 40) }
+                Spacer(minLength: 0)
+                if let at = content.generatedAt { time(at) }
+            }
+            asked(buttonHeight: buttonHeight).padding(.top, 8)
+            Spacer(minLength: 8)
+            VStack(spacing: valueSize > 20 ? 6 : 2) {
+                ForEach(content.values.dropFirst()) { row($0, valueSize: valueSize, titleSize: 14, oneLine: true) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func asked(buttonHeight: CGFloat) -> some View {
+        switch question {
+        case .question(let prompt, let failed):
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: failed ? WidgetText.string("Not saved. Try again.") : prompt.title)
+                    .font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
+                    .fixedSize(horizontal: false, vertical: true)
+                Grid(horizontalSpacing: 5, verticalSpacing: 5) {
+                    ForEach([0, 2], id: \.self) { start in
+                        GridRow {
+                            ForEach(prompt.options.dropFirst(start).prefix(2)) { answerButton($0, prompt, height: buttonHeight) }
+                        }
+                    }
+                }
+            }
+        case .saved(let answer): result(answer, WidgetText.string("Answer saved"), symbol: "checkmark")
+        case .closed: result(WidgetText.string("Answer not saved"), WidgetText.string("This question is already closed."), symbol: "xmark")
+        case nil: EmptyView()
+        }
+    }
+
+    private func answerButton(_ option: OpenPrompt.Option, _ prompt: OpenPrompt, height: CGFloat) -> some View {
+        Button(intent: AnswerQuestionIntent(promptID: prompt.id, answer: option.id)) {
+            Text(verbatim: option.label).font(.system(size: 13, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity).frame(height: height)
+                .background(buttonFill, in: .rect(cornerRadius: 11))
+                .contentShape(.rect(cornerRadius: 11))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// A tinted Home Screen paints everything in one colour, so the fill has to stay faint there.
+    private var buttonFill: Color { renderingMode == .fullColor ? WidgetColor.button : .white.opacity(0.2) }
+
+    private func result(_ title: String, _ detail: String, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label { Text(verbatim: title).privacySensitive() } icon: { Image(systemName: symbol) }
+                .font(.system(size: 20, weight: .bold)).minimumScaleFactor(0.7)
+            Text(verbatim: detail).font(.system(size: 13, weight: .medium))
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Home Screen
 
     private func small(_ content: WidgetContent) -> some View {
@@ -138,11 +283,11 @@ struct WidgetHorizonView: View {
             .accessibilityLabel(Text(verbatim: WidgetText.string("Updated at \(at.formatted(date: .omitted, time: .shortened))")))
     }
 
-    private func lead(_ value: WidgetContent.Value, updated: Date? = nil, durationSize: CGFloat = 54) -> some View {
+    private func lead(_ value: WidgetContent.Value, updated: Date? = nil, durationSize: CGFloat = 54, size: CGFloat = 54) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: value.title).font(.system(size: 13, weight: .semibold))
             // "7 h 20 min" at full size would push the other values out.
-            Text(verbatim: value.text).font(.system(size: value.text.contains(where: \.isLetter) ? durationSize : 54, weight: .bold, design: .rounded))
+            Text(verbatim: value.text).font(.system(size: value.text.contains(where: \.isLetter) ? min(durationSize, size) : size, weight: .bold, design: .rounded))
                 .minimumScaleFactor(0.4).privacySensitive().widgetAccentable()
             if let caption = value.caption { captionText(caption) } else if let updated { time(updated) }
         }
@@ -241,9 +386,9 @@ struct WidgetHorizonView: View {
     }
     #endif
 
-    private func conclusion(_ content: WidgetContent) -> some View {
+    private func conclusion(_ content: WidgetContent, saying words: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let conclusion = content.conclusion {
+            if let conclusion = words ?? content.conclusion {
                 Text(verbatim: conclusion).font(.headline).minimumScaleFactor(0.7).widgetAccentable().privacySensitive()
                     #if os(watchOS)
                     .foregroundStyle(content.values.first.map { Self.colors($0)[0] } ?? .primary)
@@ -407,6 +552,9 @@ enum WidgetColor {
     static let background = dynamic(0xFCFAF7, 0x1D222B)
     static let text = dynamic(0x232633, 0xF5F3FC)
     static let secondary = dynamic(0x5A6170, 0xC2C6D5)
+    #if os(iOS)
+    static let button = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white.withAlphaComponent(0.18) : rgb(0x232633).withAlphaComponent(0.1) })
+    #endif
 
     #if os(iOS)
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {

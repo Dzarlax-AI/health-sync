@@ -74,7 +74,8 @@ struct PromptAnswerTests {
         """.utf8)
         let server = Server([200], body)
         let prompts = await server.client.open(connection, language: "ru")
-        #expect(prompts == [OpenPrompt(id: Self.id, kind: "prompt_checkin", title: "How are you feeling this morning?", options: [.init(id: "great", label: "Great")])])
+        #expect(prompts == [OpenPrompt(id: Self.id, kind: "prompt_checkin", title: "How are you feeling this morning?", options: [.init(id: "great", label: "Great")],
+                                       expires: "2026-12-25T10:00:00Z")])
         #expect(server.requests.withLock { $0.first?.url?.query() } == "lang=ru")
         #expect(await Server([503]).client.open(connection) == nil)
     }

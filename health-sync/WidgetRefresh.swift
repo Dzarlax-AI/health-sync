@@ -22,12 +22,26 @@ enum WidgetRefresh {
     static func setUpload(_ config: SyncConfiguration, appSentAt: Date?) {
         guard !SyncRuntime.isTestMode else { return }
         WidgetStore.shared.setUploadPlan(uploadPlan(config, appSentAt: appSentAt))
+        if WidgetStore.shared.setViewOnly(config.viewerOnly) { reload() }
     }
 
     static func uploadPlan(_ config: SyncConfiguration, appSentAt: Date?) -> WidgetUploadPlan? {
         guard !config.viewerOnly, config.backgroundEnabled else { return nil }
         let groups = config.metricGroups.subtracting([.sleep]).map(\.rawValue).sorted()
         return groups.isEmpty ? nil : WidgetUploadPlan(groups: groups, appSentAt: appSentAt)
+    }
+
+    /// A question answered in the app or in a notification leaves the widget at once.
+    static func afterAnswer(_ promptID: String) {
+        guard !SyncRuntime.isTestMode, let connection = WidgetStore.shared.connection().ready else { return }
+        WidgetStore.shared.updateQuestions(for: connection) { $0.answeredElsewhere(promptID) }
+        reload()
+    }
+
+    /// After an answer in a notification: saved or not, the server knows best.
+    static func reloadQuestions() {
+        guard !SyncRuntime.isTestMode else { return }
+        reload()
     }
 
     static func afterSync(_ outcome: SyncOutcome, now: Date = Date()) {

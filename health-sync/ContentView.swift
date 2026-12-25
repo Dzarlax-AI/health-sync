@@ -79,6 +79,8 @@ struct ContentView: View {
             connectionRequest = UUID()
             selection = .settings
         })
+        // The widget with a question: the question is on "Today" too.
+        .onOpenURL { if $0 == WidgetHorizonView.questionLink { selection = .today } }
         .onChange(of: pushRouter.pendingDestination) { _, destination in
             if destination != nil {
                 selection = .today

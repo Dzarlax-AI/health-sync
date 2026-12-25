@@ -1,8 +1,8 @@
 import Foundation
 
 /// A question of the server that waits for an answer, with its text and options.
-nonisolated struct OpenPrompt: Decodable, Equatable, Identifiable, Sendable {
-    struct Option: Decodable, Equatable, Identifiable, Sendable {
+nonisolated struct OpenPrompt: Codable, Equatable, Identifiable, Sendable {
+    struct Option: Codable, Equatable, Identifiable, Sendable {
         let id, label: String
     }
 
@@ -10,10 +10,17 @@ nonisolated struct OpenPrompt: Decodable, Equatable, Identifiable, Sendable {
     let kind: String?
     let title: String
     let options: [Option]
+    var expires: String? = nil
+
+    /// The server writes fractions of a second when there are any.
+    var expiresAt: Date? {
+        expires.flatMap { (try? Date($0, strategy: .iso8601)) ?? (try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) }
+    }
 
     enum CodingKeys: String, CodingKey {
         case id = "prompt_id"
         case kind, title, options
+        case expires = "expires_at"
     }
 }
 
@@ -30,7 +37,7 @@ nonisolated struct PromptClient: Sendable {
         case failed
     }
 
-    enum Channel: String, Sendable { case app = "ios_app", notification = "ios_push" }
+    enum Channel: String, Sendable { case app = "ios_app", notification = "ios_push", widget = "ios_widget" }
 
     /// iOS gives about 30 seconds after an action in a notification: three
     /// requests and the pauses between them have to fit.
@@ -39,6 +46,9 @@ nonisolated struct PromptClient: Sendable {
 
     var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { try await ServerRequest.send($0, limit: $0.timeoutInterval) }
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    /// Before the second attempt, the third and so on.
+    var pauses = Self.pauses
 
     /// Asked before every attempt: the account or "View only" may change in a pause.
     var mayTry: @Sendable () async -> Bool = { true }
@@ -55,8 +65,8 @@ nonisolated struct PromptClient: Sendable {
 
     func answer(_ answer: String, to promptID: String, from channel: Channel, _ connection: WidgetConnection) async -> Outcome {
         guard let request = Self.request(answer, to: promptID, from: channel, connection) else { return .failed }
-        for attempt in 0...Self.pauses.count {
-            if attempt > 0, (try? await sleep(Self.pauses[attempt - 1])) == nil { return .failed }
+        for attempt in 0...pauses.count {
+            if attempt > 0, (try? await sleep(pauses[attempt - 1])) == nil { return .failed }
             guard await mayTry() else { return .failed }
             guard let (data, status) = try? await fetch(request) else { continue }
             switch status {
