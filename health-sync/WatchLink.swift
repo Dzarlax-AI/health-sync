@@ -22,9 +22,10 @@ final class WatchLink: NSObject {
         let session = WCSession.default
         guard session.activationState == .activated,
               let account = Self.account(WidgetStore.shared.connection()),
-              account != WatchMessage.Account(session.applicationContext) else { return }
+              account != WatchMessage.Account(session.applicationContext)
+                || ViewerMode.isOn != WatchMessage.isViewOnly(session.applicationContext) else { return }
         // Fails without a watch app; `sessionWatchStateDidChange` tries again.
-        try? session.updateApplicationContext(account.message)
+        try? session.updateApplicationContext(WatchMessage.state(account, viewOnly: ViewerMode.isOn))
     }
 
     /// Nil while the Keychain is locked.

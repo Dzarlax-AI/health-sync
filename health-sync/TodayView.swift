@@ -190,6 +190,9 @@ struct TodayView: View {
                 aiBriefing.cancelPolling()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: PushNotificationConstants.promptAnswered)) { _ in
+            Task { await inboxController.refresh(clearResolved: true) }
+        }
         .task {
             consumePushDestination()
             syncEngine.refreshConfiguration()

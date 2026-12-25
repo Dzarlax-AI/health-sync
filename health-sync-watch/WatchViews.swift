@@ -7,6 +7,12 @@ struct WatchRootView: View {
     var body: some View {
         content
             .onOpenURL { if let linked = WatchPage(link: $0) { page = linked } }
+            .sheet(item: Bindable(model.questions).opened) {
+                WatchQuestionView(prompt: $0, questions: model.questions)
+                    #if DEBUG
+                    .modifier(WatchFixtureLook())
+                    #endif
+            }
             #if DEBUG
             .modifier(WatchFixtureLaunch(page: $page))
             #endif
@@ -17,7 +23,7 @@ struct WatchRootView: View {
         case .loading: ProgressView()
         case .connect: WatchConnectView()
         case .content(let content, let offline):
-            WatchPagesView(content: content.shown(on: model.now), offline: offline, page: $page)
+            WatchPagesView(content: content.shown(on: model.now), offline: offline, questions: model.questions, page: $page)
         case .noAnswer: WatchRetryView(text: WidgetText.string("No connection to the server"), model: model)
         case .noData: WatchRetryView(text: WidgetText.string("No data yet"), model: model)
         }
@@ -27,6 +33,7 @@ struct WatchRootView: View {
 private struct WatchPagesView: View {
     let content: WidgetContent
     let offline: Bool
+    let questions: WatchQuestions
     @Binding var page: WatchPage
 
     var body: some View {
@@ -60,7 +67,7 @@ private struct WatchPagesView: View {
 
     @ViewBuilder private func pageContent(_ page: WatchPage) -> some View {
         switch page {
-        case .today: WatchTodayView(value: value(.energy), content: content, offline: offline)
+        case .today: WatchTodayView(value: value(.energy), content: content, offline: offline, questions: questions)
         case .night, .vitals, .movement:
             VStack(alignment: .leading, spacing: page.metrics.count > 2 ? 3 : 6) {
                 ForEach(page.metrics, id: \.self) { metric in
@@ -90,10 +97,12 @@ private struct WatchTodayView: View {
     let value: WidgetContent.Value?
     let content: WidgetContent
     let offline: Bool
+    let questions: WatchQuestions
     @ScaledMetric(relativeTo: .largeTitle) private var diameter = 96
 
     var body: some View {
         VStack(spacing: 4) {
+            if let row = questions.state.row { WatchQuestionRow(row: row, questions: questions).padding(.bottom, 2) }
             VStack(spacing: 2) {
                 WatchRing(fraction: value?.fraction, colors: WatchPalette.energy, width: 10)
                     .overlay {
@@ -119,6 +128,82 @@ private struct WatchTodayView: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// One line, so the energy stays in sight while a question waits.
+private struct WatchQuestionRow: View {
+    let row: WatchQuestionState.Row
+    let questions: WatchQuestions
+
+    var body: some View {
+        switch row {
+        case .question(let prompt):
+            Button { questions.opened = prompt } label: {
+                line(title(prompt), WidgetText.string("Answer"), symbol: "chevron.right")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("watch-question")
+        case .saved(let answer):
+            line(WidgetText.string("Saved"), answer, symbol: "checkmark")
+                .accessibilityElement(children: .combine)
+        case .closed:
+            line(WidgetText.string("Answer not saved"), WidgetText.string("This question is already closed."), symbol: "xmark")
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func title(_ prompt: OpenPrompt) -> String {
+        switch prompt.kind {
+        case PromptNotification.checkinKind: WidgetText.string("How do you feel?")
+        case PromptNotification.wakeKind: WidgetText.string("Your wake time")
+        default: WidgetText.string("A short question")
+        }
+    }
+
+    private func line(_ title: String, _ detail: String, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: title).font(.footnote.weight(.semibold))
+                Text(verbatim: detail).font(.caption2).foregroundStyle(WatchPalette.sleep[1]).privacySensitive()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(WatchPalette.sleep[1]).accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(WatchPalette.question, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// The question in the words of the server, with its options.
+private struct WatchQuestionView: View {
+    let prompt: OpenPrompt
+    let questions: WatchQuestions
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: prompt.title).font(.headline).privacySensitive().accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                if questions.state.sending == .failed {
+                    Text(verbatim: WidgetText.string("Not saved. Try again."))
+                        .font(.footnote).foregroundStyle(WatchPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(prompt.options) { option in
+                    Button { Task { await questions.answer(option, to: prompt) } } label: {
+                        Text(verbatim: option.label).frame(maxWidth: .infinity)
+                    }
+                }
+                .disabled(questions.state.sending == .sending)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .scenePadding(.horizontal)
+        }
+        .overlay { if questions.state.sending == .sending { ProgressView() } }
     }
 }
 

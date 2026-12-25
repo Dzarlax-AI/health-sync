@@ -11,6 +11,8 @@ enum WatchPalette {
     static let heart = [color(0xE58BA7), color(0xFFB4CA)]
     static let track = color(0x2B3141)
     static let usual = color(0x6D7690)
+    /// Behind the line with a question.
+    static let question = color(0x231D38)
     static let warning = color(0xF59E0B)
 
     static func colors(_ metric: WatchMetric) -> [Color] {

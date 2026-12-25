@@ -5,12 +5,10 @@ import UIKit
 import UserNotifications
 
 enum PushNotificationConstants {
-    static let checkinCategoryID = "CHECKIN_MORNING"
-    static let checkinOpenActionID = "checkin.open"
-    static let promptOpenCategoryID = "PROMPT_OPEN"
-    static let promptOpenActionID = "prompt.open"
     static let inboxContractVersion = 2
     static let enabledDefaultsKey = "morningPushEnabled"
+    /// An answer went out from a notification; an open Today reads its questions again.
+    static let promptAnswered = Notification.Name("health-sync.prompt-answered")
 
     /// The kind of the silent push; it has no text and never opens a screen.
     static func isSyncWake(_ userInfo: [AnyHashable: Any]) -> Bool { userInfo["kind"] as? String == "sync_wake" }
@@ -508,29 +506,32 @@ final class PushRegistrationManager {
     }
 
     static func registerNotificationCategories(center: UNUserNotificationCenter = .current()) {
-        let openAction = UNNotificationAction(
-            identifier: PushNotificationConstants.checkinOpenActionID,
-            title: String(localized: "Answer"),
-            options: [.foreground]
-        )
-        let checkinCategory = UNNotificationCategory(
-            identifier: PushNotificationConstants.checkinCategoryID,
-            actions: [openAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        let promptOpenAction = UNNotificationAction(
-            identifier: PushNotificationConstants.promptOpenActionID,
-            title: String(localized: "Answer"),
-            options: [.foreground]
-        )
-        let promptOpenCategory = UNNotificationCategory(
-            identifier: PushNotificationConstants.promptOpenCategoryID,
-            actions: [promptOpenAction],
-            intentIdentifiers: [],
-            options: []
-        )
-        center.setNotificationCategories([checkinCategory, promptOpenCategory])
+        center.setNotificationCategories(PromptNotification.categories())
+    }
+
+    /// The question a button of the notification answers. Nil for a push of
+    /// another profile, as with opening one.
+    static func promptToAnswer(userInfo: [AnyHashable: Any], expectedBindingID: String?) -> String? {
+        guard PushNotificationPayload.parseDestination(userInfo: userInfo, expectedBindingID: expectedBindingID) != nil else { return nil }
+        return PromptNotification.promptID(userInfo)
+    }
+
+    /// Sends the answer chosen in the notification, without opening the app.
+    func answerFromNotification(_ answer: String, content: UNNotificationContent) async {
+        guard !ViewerMode.isOn,
+              let promptID = Self.promptToAnswer(userInfo: content.userInfo, expectedBindingID: activeBindingIDForCurrentProfile())
+        else {
+            // An old notification: nothing is sent, and the person has to know it.
+            if let promptID = PromptNotification.promptID(content.userInfo) {
+                await PromptNotification.post(PromptNotification.refused(), for: promptID)
+            }
+            return
+        }
+        if let unread = await PromptNotification.send(answer, for: content, to: promptID,
+                                                      connection: WidgetStore.shared.connection().ready) {
+            AppBadgeSync.update(unreadCount: unread)
+        }
+        NotificationCenter.default.post(name: PushNotificationConstants.promptAnswered, object: nil)
     }
 
     func ensureDeviceID() throws -> String {

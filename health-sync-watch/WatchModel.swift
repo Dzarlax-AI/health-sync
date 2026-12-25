@@ -16,6 +16,7 @@ final class WatchModel {
     }
 
     private(set) var state = State.loading
+    let questions = WatchQuestions()
     /// The day the values are compared with.
     private(set) var now = Date()
     @ObservationIgnored private var answeredAt: Date?
@@ -41,9 +42,15 @@ final class WatchModel {
     func start() async {
         guard !fixed else { return }
         PhoneLink.shared.onChange = { [weak self] in self?.accountChanged() }
+        PhoneLink.shared.onViewOnlyChange = { [weak self] in self?.loadQuestions() }
+        WatchNotifications.shared.onOpen = { [weak self] in
+            self?.questions.request($0)
+            self?.loadQuestions()
+        }
         PhoneLink.shared.start()
         showStored()
         askForReadings()
+        loadQuestions()
         await load()
     }
 
@@ -51,9 +58,13 @@ final class WatchModel {
         guard !fixed else { return }
         now = Date()
         askForReadings()
+        // Not limited like the numbers: the person may come from a notification.
+        loadQuestions()
         if let answeredAt, now.timeIntervalSince(answeredAt) < 60 { return }
         await load()
     }
+
+    private func loadQuestions() { Task { await questions.load() } }
 
     /// The stored values and the server's answer do not wait for the iPhone.
     private func askForReadings() {
@@ -72,6 +83,7 @@ final class WatchModel {
 
     /// A run in progress may have asked the server too early, so another one follows it.
     private func reread() async {
+        loadQuestions()
         if asking != nil { again = true } else { await load() }
     }
 
@@ -82,7 +94,9 @@ final class WatchModel {
         asking = nil
         again = false
         answeredAt = nil
+        questions.clear()
         showStored()
+        loadQuestions()
         Task { await load() }
     }
 

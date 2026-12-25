@@ -695,15 +695,9 @@ final class TodayInboxController {
 
 enum CheckinAnswerLabel {
     static func localized(_ answer: String) -> String {
+        // The words of the buttons, so one answer has one name everywhere.
+        if let label = PromptNotification.label(answer) { return label }
         switch answer {
-        case "great": return String(localized: "Great")
-        case "ok": return String(localized: "OK")
-        case "meh": return String(localized: "Meh")
-        case "sick": return String(localized: "Sick")
-        case "confirmed": return String(localized: "Accurate")
-        case "earlier": return String(localized: "Earlier")
-        case "later": return String(localized: "Later")
-        case "returned_to_sleep": return String(localized: "Went back to sleep")
         case "poor_sleep_context": return String(localized: "Poor sleep")
         case "stress_context": return String(localized: "Stress")
         case "travel_context": return String(localized: "Travel")

@@ -14,6 +14,7 @@ extension ViewerMode {
         UserDefaults.standard.set(on, forKey: defaultsKey)
         SyncEngine.shared.viewerModeChanged()
         BackgroundSyncManager.shared.applyConfiguration()
+        WatchLink.shared.publish()
         // Turning the mode off clears what an interrupted switch left on, so
         // push comes back only when it is chosen again.
         guard UserDefaults.standard.bool(forKey: PushNotificationConstants.enabledDefaultsKey) else { return }

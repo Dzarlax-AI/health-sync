@@ -11,8 +11,12 @@ final class PhoneLink: NSObject {
 
     /// Called after the stored connection has changed, also when it was removed.
     var onChange: (() -> Void)?
+    var onViewOnlyChange: (() -> Void)?
 
     private static let reportKey = "phone.report"
+    nonisolated private static let viewOnlyKey = "phone.viewOnly"
+    /// "View only" of the iPhone: then the watch answers no questions either.
+    nonisolated static var isViewOnly: Bool { UserDefaults.standard.bool(forKey: viewOnlyKey) }
     private var state = WatchLinkState(report: UserDefaults.standard.dictionary(forKey: reportKey).flatMap(WatchMessage.Account.init))
     private var started = false
     private static let syncAskKey = "phone.syncAskedAt"
@@ -91,9 +95,23 @@ final class PhoneLink: NSObject {
         }
     }
 
+    /// Reads the last state of the iPhone, waiting a little for the system to hand it over.
+    func catchUp() async {
+        start()
+        for _ in 0..<10 where WCSession.default.activationState != .activated {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        heard()
+    }
+
     private func heard(fresh: Bool = false) {
         guard WCSession.default.activationState == .activated else { return }
-        let account = WatchMessage.Account(WCSession.default.receivedApplicationContext)
+        let context = WCSession.default.receivedApplicationContext
+        if let viewOnly = WatchMessage.isViewOnly(context), viewOnly != Self.isViewOnly {
+            UserDefaults.standard.set(viewOnly, forKey: Self.viewOnlyKey)
+            onViewOnlyChange?()
+        }
+        let account = WatchMessage.Account(context)
         handle { $0.heard(account, fresh: fresh, stored: $1) }
     }
 

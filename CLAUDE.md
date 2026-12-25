@@ -207,10 +207,29 @@ for the iPhone only (upload plan, Home Screen sizes, landscapes) are under `#if 
   fail. A locked iPhone cannot read HealthKit and keeps the sync for `BackgroundUnlockRetry`; unlocking alone does not
   launch the app. Complications cannot ask. The hidden Diagnostics screen and its copied
   report show the last request and its result.
+- **Questions** (`WatchQuestionState`, `WatchQuestions`): the watch reads
+  `GET /api/inbox/pending` at every activation and answers with `PromptClient`. The rules
+  are in the state, without the network, so unit tests cover them. "View only" of the
+  iPhone comes with `applicationContext` (`viewOnly`) and turns the questions off.
 - **Versions** of both watch targets must equal those of the app, as for the widget.
 - Building the iPhone app needs the watchOS SDK, not the watchOS simulator.
 - Screens without a server (Debug): launch the watch app with
   `--watch-fixture normal --watch-page night`; the names are in `WatchFixtures.swift`.
+
+### Answers in notifications
+
+`PromptNotification` has the buttons of the morning questions; the watch takes them from
+the iPhone app. A button sends the answer without opening the app, up to three times in
+the 30 seconds iOS gives; if that fails, a local notification asks again with the same
+buttons. There is no hidden queue. The server keeps the first answer, so a repeat is safe.
+
+The push about waking has no time in it, because neither the relay nor APNs may get health
+data. `health-sync-notification/` (a notification service extension) asks the person's own
+server and only then sets the category with the answers; without the time the neutral text
+and the button that opens the app stay. It compiles only the files of `WidgetShared/`
+listed in its membership exceptions. Its versions must equal those of the app.
+
+The words of the buttons are the server's words. Change them in both places.
 
 ## Payload Format
 
