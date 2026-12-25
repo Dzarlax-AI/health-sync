@@ -52,12 +52,12 @@ struct DashboardErrorTests {
 
     @Test func quietFailuresNeedVisibleDataAndATemporaryCause() {
         for error in [URLError(.timedOut), ServerError.http(408, nil), ServerError.http(429, nil),
-                      ServerError.http(503, nil)] as [Error] {
+                      ServerError.http(503, nil), ServerError.http(404, "404 page not found\n")] as [Error] {
             #expect(!DashboardError.shouldPublish(error, quiet: true, hasData: true))
             #expect(DashboardError.shouldPublish(error, quiet: true, hasData: false))
             #expect(DashboardError.shouldPublish(error, quiet: false, hasData: true))
         }
-        for error in [ServerError.http(401, nil), .http(403, nil), .missingConfig, .decode("invalid", sample: "")] {
+        for error in [ServerError.http(401, nil), .http(403, nil), .http(404, #"{"error":"unknown screen key"}"#), .missingConfig, .decode("invalid", sample: "")] {
             #expect(DashboardError.shouldPublish(error, quiet: true, hasData: true))
             #expect(DashboardError.shouldPublish(error, quiet: true, hasData: false))
         }

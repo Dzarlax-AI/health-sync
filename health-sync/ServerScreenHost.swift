@@ -137,7 +137,7 @@ final class ServerScreenHost {
             result = .response(try await fetch(params))
         } catch {
             failure = error
-            if case ServerError.http(let code, _) = error {
+            if case ServerError.http(let code, _) = error, code != 404 || ServerError.isMissingScreen(error) {
                 result = .httpError(code)
             } else {
                 result = .networkError

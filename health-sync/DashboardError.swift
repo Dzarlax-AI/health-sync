@@ -32,7 +32,9 @@ nonisolated struct DashboardError: Equatable, Sendable {
             default: return true
             }
         }
-        if case ServerError.http(let code, _) = error { return code == 429 || (500...599).contains(code) }
+        if case ServerError.http(let code, _) = error {
+            return code == 429 || (500...599).contains(code) || (code == 404 && !ServerError.isMissingScreen(error))
+        }
         return false
     }
 

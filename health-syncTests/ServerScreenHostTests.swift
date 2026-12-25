@@ -267,7 +267,12 @@ struct ServerScreenHostTests {
         box.next = { _ in throw URLError(.timedOut) }
         await h.refresh()
         #expect(h.isShowingServerScreen && h.cachedSavedAt == t0)
-        box.next = { _ in throw ServerError.http(404, nil) }
+        // The proxy while the server is being updated.
+        box.next = { _ in throw ServerError.http(404, "404 page not found\n") }
+        await h.refresh()
+        #expect(h.isShowingServerScreen && h.cachedSavedAt == t0)
+        #expect(cache.load(account: acct, screen: "today") != nil)
+        box.next = { _ in throw ServerError.http(404, #"{"error":"unknown screen key"}"#) }
         await h.refresh()
         #expect(!h.isShowingServerScreen && h.state == .legacy)
     }
@@ -389,7 +394,7 @@ struct ServerScreenHostTests {
         await a.refresh(); await b.refresh()
         #expect(a.renderable != nil && b.renderable != nil)
         // 404 of another params variant switches the screen off for every variant.
-        box.next = { _ in throw ServerError.http(404, nil) }
+        box.next = { _ in throw ServerError.http(404, #"{"error":"unknown screen key"}"#) }
         await b.refresh()
         #expect(a.renderable == nil && b.renderable == nil)
         // 403 clears every screen of the account.

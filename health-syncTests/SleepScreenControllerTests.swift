@@ -82,7 +82,7 @@ struct SleepScreenControllerTests {
         let (cache, dir) = makeCache()
         defer { try? FileManager.default.removeItem(at: dir) }
         let box = Box(); box.account = acct
-        box.next = { throw ServerError.http(404, nil) }
+        box.next = { throw ServerError.http(404, #"{"error":"unknown screen key"}"#) }
         let c = make(cache, box)
         c.start()
         await c.refresh()
@@ -187,7 +187,7 @@ struct SleepScreenControllerTests {
         let (cache, dir) = makeCache()
         defer { try? FileManager.default.removeItem(at: dir) }
         let box = Box(); box.account = acct
-        box.next = { throw ServerError.http(404, nil) }
+        box.next = { throw ServerError.http(404, #"{"error":"unknown screen key"}"#) }
         let c = make(cache, box)
         let loads = SleepBuiltInLoads()
         let builtIn = Counter()

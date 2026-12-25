@@ -53,7 +53,7 @@ nonisolated struct WidgetLoader: Sendable {
             return Result(source: .signedOut, refreshAfter: Self.refresh)
         case 404:
             // The proxy answers 404 too while the server is being updated.
-            guard Self.isFromServer(data) else { return fallback() }
+            guard ServerRequest.isRefusal(data) else { return fallback() }
             // A server without this screen.
             clear()
             return Result(source: .empty, refreshAfter: 6 * 60 * 60)
@@ -63,12 +63,6 @@ nonisolated struct WidgetLoader: Sendable {
 
     private func fallback() -> Result {
         Result(source: stored().map(Result.Source.content) ?? .empty, refreshAfter: Self.retry)
-    }
-
-    /// The server explains a refusal in JSON, a proxy in plain text or HTML.
-    private static func isFromServer(_ data: Data) -> Bool {
-        struct Refusal: Decodable { let error: String }
-        return (try? JSONDecoder().decode(Refusal.self, from: data)) != nil
     }
 
     /// No `lang`: the server answers in the language of the reports.

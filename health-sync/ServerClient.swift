@@ -12,6 +12,13 @@ enum ServerError: LocalizedError {
     case unexpectedContentType(String, sample: String)
     case decode(String, sample: String)
 
+    /// The server itself says that it has no such screen. Any other 404 may come from
+    /// the proxy, which answers so while the server is being updated.
+    nonisolated static func isMissingScreen(_ error: Error) -> Bool {
+        guard case ServerError.http(404, let body?) = error else { return false }
+        return ServerRequest.isRefusal(Data(body.utf8))
+    }
+
     /// Strings interpolated through `String(localized:)` so each variant is
     /// a catalog key the user sees in their iOS locale. Format placeholders
     /// (`%lld`, `%@`) are inferred from the typed interpolation.
@@ -382,9 +389,7 @@ final class ServerClient {
     /// server resolves the window (health_dashboard #350).
     func sleepNights(days: Int) async throws -> [SleepNight] {
         if InsightFixtures.enabled { return InsightFixtures.sleepNights(days: days) }
-        guard let response = try await sleepNightsResponse(query: [URLQueryItem(name: "days", value: String(days))]) else {
-            return []
-        }
+        let response = try await sleepNightsResponse(query: [URLQueryItem(name: "days", value: String(days))])
         if ServerWindow.honors(days: days, from: response.from, to: response.to) { return response.nights }
         // A server before #350 ignores `days` and answers its default window.
         let window = MetricDateWindow.endingToday(days: days)
@@ -394,9 +399,7 @@ final class ServerClient {
     /// The newest night with sleep data, however old (`latest=1`, #350).
     func latestSleepNight() async throws -> SleepNight? {
         if InsightFixtures.enabled { return SleepNight.latest(in: InsightFixtures.sleepNights(days: 90)) }
-        guard let response = try await sleepNightsResponse(query: [URLQueryItem(name: "latest", value: "1")]) else {
-            return nil
-        }
+        let response = try await sleepNightsResponse(query: [URLQueryItem(name: "latest", value: "1")])
         if ServerWindow.honorsLatest(from: response.from, to: response.to, nights: response.nights.count) {
             return SleepNight.latest(in: response.nights)
         }
@@ -406,18 +409,13 @@ final class ServerClient {
     }
 
     private func sleepNights(query: [URLQueryItem]) async throws -> [SleepNight] {
-        try await sleepNightsResponse(query: query)?.nights ?? []
+        try await sleepNightsResponse(query: query).nights
     }
 
-    /// nil when the server has no such route.
-    private func sleepNightsResponse(query: [URLQueryItem]) async throws -> SleepNightsResponse? {
-        do {
-            return try await get(SleepNightsResponse.self, path: "/api/sleep/nights", query: query)
-        } catch ServerError.http(404, _) {
-            // An older server without the route: no nights, not an error.
-            // Other failures (auth, 5xx, decoding) stay visible.
-            return nil
-        }
+    /// A 404 is an error too: the proxy answers so while the server is being
+    /// updated, and that must not look like "no nights".
+    private func sleepNightsResponse(query: [URLQueryItem]) async throws -> SleepNightsResponse {
+        try await get(SleepNightsResponse.self, path: "/api/sleep/nights", query: query)
     }
 
     func dashboard() async throws -> DashboardResponse {

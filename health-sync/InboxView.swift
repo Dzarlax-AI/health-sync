@@ -127,7 +127,6 @@ struct InboxView: View {
     @State private var isMarkingAllRead = false
     @State private var feedGeneration = UUID()
     @State private var loadError: String?
-    @State private var unavailable = false
     @State private var pendingController = TodayInboxController(syncBadge: { _ in })
 
     /// Opens on the unread items when there are any, otherwise on everything.
@@ -145,27 +144,25 @@ struct InboxView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: .dsSpacing) {
-                    if !unavailable {
-                        Picker("Filter", selection: Binding(
-                            get: { page.filter },
-                            set: { selected in
-                                guard page.select(selected) else { return }
-                                feedGeneration = UUID()
-                                isLoading = true
-                                isLoadingMore = false
-                                loadError = nil
-                                Task { await loadFeed() }
-                            }
-                        )) {
-                            if unreadCount > 0 {
-                                Text("Unread (\(unreadCount))").tag(InboxFeedPage.Filter.unread)
-                            } else {
-                                Text("Unread").tag(InboxFeedPage.Filter.unread)
-                            }
-                            Text("All").tag(InboxFeedPage.Filter.all)
+                    Picker("Filter", selection: Binding(
+                        get: { page.filter },
+                        set: { selected in
+                            guard page.select(selected) else { return }
+                            feedGeneration = UUID()
+                            isLoading = true
+                            isLoadingMore = false
+                            loadError = nil
+                            Task { await loadFeed() }
                         }
-                        .pickerStyle(.segmented)
+                    )) {
+                        if unreadCount > 0 {
+                            Text("Unread (\(unreadCount))").tag(InboxFeedPage.Filter.unread)
+                        } else {
+                            Text("Unread").tag(InboxFeedPage.Filter.unread)
+                        }
+                        Text("All").tag(InboxFeedPage.Filter.all)
                     }
+                    .pickerStyle(.segmented)
 
                     if !viewerMode, pendingController.activePrompt != nil ||
                         pendingController.submissionState != .idle {
@@ -184,8 +181,6 @@ struct InboxView: View {
                         ProgressView().accessibilityLabel("Loading")
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, .dsSpacingXl)
-                    } else if unavailable {
-                        emptyState(String(localized: "Inbox is not enabled on this server."))
                     } else if let loadError, page.items.isEmpty {
                         VStack(spacing: .dsSpacingSm) {
                             emptyState(loadError)
@@ -288,7 +283,6 @@ struct InboxView: View {
         isLoading = true
         isLoadingMore = false
         loadError = nil
-        unavailable = false
         let requestedFilter = page.filter.query
         do {
             let feed = try await ServerClient.shared.inbox(limit: 20, filter: requestedFilter)
@@ -298,17 +292,6 @@ struct InboxView: View {
             page.snapshotAt = feed.snapshotAt
             if let count = feed.unreadCount {
                 applyUnreadCount(count)
-            }
-        } catch let error as ServerError {
-            guard generation == feedGeneration else { return }
-            if case .http(404, _) = error {
-                unavailable = true
-                page.items = []
-                page.nextCursor = nil
-                page.snapshotAt = nil
-                applyUnreadCount(0)
-            } else {
-                loadError = DashboardError.make(error)?.message
             }
         } catch {
             guard generation == feedGeneration else { return }
