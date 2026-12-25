@@ -80,7 +80,11 @@ struct ContentView: View {
             selection = .settings
         })
         // The widget with a question: the question is on "Today" too.
-        .onOpenURL { if $0 == WidgetHorizonView.questionLink { selection = .today } }
+        .onOpenURL {
+            guard $0 == WidgetHorizonView.questionLink else { return }
+            selection = .today
+            pushRouter.openToday()
+        }
         .onChange(of: pushRouter.pendingDestination) { _, destination in
             if destination != nil {
                 selection = .today

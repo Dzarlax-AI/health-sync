@@ -37,8 +37,9 @@ enum WidgetRefresh {
     }
 
     /// A question answered in the app or in a notification leaves the widget at once.
-    static func afterAnswer(_ promptID: String) {
-        guard !SyncRuntime.isTestMode, let connection = WidgetStore.shared.connection().ready else { return }
+    /// `connection` is the one that answered: after a change of the account nothing is marked.
+    static func afterAnswer(_ promptID: String, for connection: WidgetConnection? = WidgetStore.shared.connection().ready) {
+        guard !SyncRuntime.isTestMode, let connection else { return }
         WidgetStore.shared.updateQuestions(for: connection) { $0.answeredElsewhere(promptID) }
         reload()
     }

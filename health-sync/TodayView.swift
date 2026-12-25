@@ -164,6 +164,13 @@ struct TodayView: View {
         .onChange(of: pushRouter.pendingDestination) { _, _ in
             consumePushDestination()
         }
+        .onChange(of: pushRouter.todayRequests) { _, _ in
+            showInbox = false
+            deepLinkedInboxItemID = nil
+            push.destination = nil
+            screenExplanation = nil
+            showSyncDetail = false
+        }
         .onChange(of: nativeGate, initial: true) { _, decision in gate = decision }
         .task(id: nativeGate.isNative) {
             guard nativeGate.isNative, !Task.isCancelled else { return }

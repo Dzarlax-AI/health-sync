@@ -612,8 +612,10 @@ struct InboxDetailView: View {
         guard !submitting else { return }
         submitting = true
         actionNotice = nil
+        let connection = WidgetStore.shared.connection().ready
         do {
             let res = try await ServerClient.shared.answerInboxPrompt(promptID: promptID, answer: option.id)
+            WidgetRefresh.afterAnswer(promptID, for: connection)
             let label = options.first(where: { $0.id == res.answer })?.label
                 ?? CheckinAnswerLabel.localized(res.answer)
             if res.status == "already_answered" {
@@ -630,6 +632,7 @@ struct InboxDetailView: View {
             }
         } catch let error as ServerError {
             if case .http(409, _) = error {
+                WidgetRefresh.afterAnswer(promptID, for: connection)
                 actionNotice = String(localized: "This check-in is no longer active for today.")
                 await load()
                 if let onPromptAnswered {

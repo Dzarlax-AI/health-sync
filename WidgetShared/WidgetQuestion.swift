@@ -75,9 +75,9 @@ nonisolated struct WidgetQuestions: Codable, Equatable, Sendable {
 
     private var failedUntil: Date? { last?.result == .failed ? last?.at.addingTimeInterval(Self.failureStays) : nil }
 
-    /// True for a button of a question that is still here.
+    /// True for a button of a question that still waits for its answer.
     func offers(_ answer: String, for promptID: String) -> Bool {
-        open.contains { $0.id == promptID && $0.options.contains { $0.id == answer } }
+        !done.contains(promptID) && open.contains { $0.id == promptID && $0.options.contains { $0.id == answer } }
     }
 
     /// The moments after `now` when `shown` may change.

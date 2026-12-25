@@ -57,10 +57,12 @@ struct HorizonProvider: AppIntentTimelineProvider {
     func timeline(for options: HorizonOptions, in context: Context) async -> Timeline<HorizonEntry> {
         // Right after a button the result is drawn from what is stored: the upload
         // and the server would hold it back for many seconds.
+        let owner = WidgetStore.shared.connection()
         let answered = WidgetStore.shared.questions()
         if answered.justAnswered(Date()) {
             let result = WidgetLoader.Result(source: WidgetStore.shared.content().map { .content($0) } ?? .empty, refreshAfter: WidgetLoader.retry)
-            return timeline(result, answered, options)
+            // The question and the numbers are two reads: both of one account.
+            if WidgetStore.shared.connection() == owner { return timeline(result, answered, options) }
         }
         // Readings go out first, so that the answer below is as fresh as it can be.
         let health = await OxygenProbe.read()

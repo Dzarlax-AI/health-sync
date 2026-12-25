@@ -142,6 +142,11 @@ struct WidgetQuestionTests {
             let now = now
             await store.answer("ok", to: Self.promptID, client: client([200]), now: { now })
             #expect(store.questions().shown(at: now) == .saved("OK"))
+            // A second tap before iOS has replaced the buttons changes nothing.
+            let sent = Counter()
+            await store.answer("ok", to: Self.promptID, client: client([503, 503], sent: sent), now: { now })
+            #expect(sent.value == 0)
+            #expect(store.questions().shown(at: now) == .saved("OK"))
             #expect(store.questions().shown(at: now.addingTimeInterval(WidgetQuestions.resultStays)) == nil)
         }
     }
