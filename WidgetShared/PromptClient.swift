@@ -71,10 +71,12 @@ nonisolated struct PromptClient: Sendable {
             guard let (data, status) = try? await fetch(request) else { continue }
             switch status {
             case 200: return Self.saved(data, sent: answer)
-            case 404, 409: return .closed
+            case 409: return .closed
             case 401, 403: return .refused
             // The server is restarting or too busy; anything else would repeat.
-            case 429, 500...: continue
+            // While it is being updated the proxy answers 404, the same as the
+            // server does for a question it does not know.
+            case 404, 429, 500...: continue
             default: return .failed
             }
         }

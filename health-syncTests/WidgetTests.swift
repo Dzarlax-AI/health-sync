@@ -122,7 +122,8 @@ struct WidgetTests {
 
     @Test func failureKeepsTheLastAnswer() async throws {
         let old = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed"))), log = Log()
-        for answer: Result<(Data, Int), any Error> in [.failure(URLError(.notConnectedToInternet)), .success((Data(), 503)), .success((Data("<html>".utf8), 200)), .success((Data(), 302))] {
+        for answer: Result<(Data, Int), any Error> in [.failure(URLError(.notConnectedToInternet)), .success((Data(), 503)),
+                                                         .success((Data("404 page not found\n".utf8), 404)), .success((Data("<html>".utf8), 200)), .success((Data(), 302))] {
             #expect(await loader(answer, stored: old, log: log).load() == .init(source: .content(old), refreshAfter: WidgetLoader.retry))
         }
         #expect(await loader(.success((Data(), 200)), stored: old, connection: .locked, log: log).load().source == .content(old))
@@ -131,7 +132,7 @@ struct WidgetTests {
 
     @Test func refusedKeyAndDisabledScreenDropTheLastAnswer() async throws {
         let old = try #require(WidgetContent(response: try ScreenFixture.data("v5_widget_composed")))
-        for (status, body, source) in [(401, "", WidgetLoader.Result.Source.signedOut), (403, "", .signedOut), (404, "", .empty),
+        for (status, body, source) in [(401, "", WidgetLoader.Result.Source.signedOut), (403, "", .signedOut), (404, #"{"error":"unknown screen key"}"#, .empty),
                                        (200, #"{"enabled":false,"blocks":[]}"#, .empty)] {
             let log = Log()
             #expect(await loader(.success((Data(body.utf8), status)), stored: old, log: log).load().source == source)
