@@ -26,7 +26,7 @@ nonisolated extension WidgetStore {
     }
 
     private var file: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group)?.appending(path: "widget.json")
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group)?.appending(path: "widget\(space).json")
     }
 
     /// The stored answer with the account it belongs to: the app and the widget

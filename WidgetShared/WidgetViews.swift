@@ -105,7 +105,7 @@ struct WidgetHorizonView: View {
             switch question {
             case .question(let prompt, _):
                 HStack(spacing: 4) {
-                    Text(verbatim: PromptNotification.shortTitle(prompt)).font(.system(size: 13, weight: .semibold))
+                    Text(verbatim: PromptNotification.shortTitle(prompt)).font(.system(size: 13, weight: .semibold)).privacySensitive()
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
                 }
@@ -163,7 +163,7 @@ struct WidgetHorizonView: View {
 
     private func answerButton(_ option: OpenPrompt.Option, _ prompt: OpenPrompt, height: CGFloat) -> some View {
         Button(intent: AnswerQuestionIntent(promptID: prompt.id, answer: option.id)) {
-            Text(verbatim: option.label).font(.system(size: 13, weight: .semibold))
+            Text(verbatim: option.label).font(.system(size: 13, weight: .semibold)).privacySensitive()
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity).frame(height: height)

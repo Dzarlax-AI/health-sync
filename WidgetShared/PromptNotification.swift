@@ -123,6 +123,7 @@ nonisolated enum PromptNotification {
                      isCurrent: @escaping @Sendable (WidgetConnection) async -> Bool = { WidgetStore.shared.isStill($0) },
                      canAnswer: @escaping @Sendable () async -> Bool = { true },
                      onRefusedKey: @Sendable () async -> Void = {},
+                     onDone: @Sendable () async -> Void = {},
                      notify: @Sendable (UNNotificationContent, String) async -> Void = post) async -> Int? {
         let outcome = if let connection {
             await client.asking {
@@ -134,6 +135,7 @@ nonisolated enum PromptNotification {
         }
         // Another account must not get the question or the count of this one.
         if let connection, await !isCurrent(connection) { return nil }
+        if outcome != .failed, outcome != .refused { await onDone() }
         switch outcome {
         case .saved(let kept, let unread):
             if kept != answer { await notify(answeredEarlier(kept), promptID) }

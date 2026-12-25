@@ -532,10 +532,10 @@ final class PushRegistrationManager {
         if let unread = await PromptNotification.send(answer, for: content, to: promptID,
                                                       connection: connection,
                                                       isCurrent: { @MainActor in self.answerConnection() == $0 },
-                                                      canAnswer: { @MainActor in !ViewerMode.isOn }) {
+                                                      canAnswer: { @MainActor in !ViewerMode.isOn },
+                                                      onDone: { @MainActor in WidgetRefresh.afterAnswer(promptID) }) {
             AppBadgeSync.update(unreadCount: unread)
         }
-        WidgetRefresh.reloadQuestions()
         NotificationCenter.default.post(name: PushNotificationConstants.promptAnswered, object: nil)
     }
 

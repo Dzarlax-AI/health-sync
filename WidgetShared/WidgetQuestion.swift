@@ -26,6 +26,9 @@ nonisolated struct WidgetQuestions: Codable, Equatable, Sendable {
 
     /// Long enough to read one word.
     static let resultStays: TimeInterval = 8
+    /// "Try again" stands where the question was, and the question has to come
+    /// back: nobody should confirm a wake time that is not in sight.
+    static let failureStays: TimeInterval = 60
 
     private(set) var open: [OpenPrompt] = []
     /// Answered or closed here; an older reply of the server may still list them.
@@ -67,13 +70,20 @@ nonisolated struct WidgetQuestions: Codable, Equatable, Sendable {
         guard let prompt = open.first(where: {
             !done.contains($0.id) && (2...4).contains($0.options.count) && $0.expiresAt.map { $0 > date } ?? true
         }) else { return nil }
-        return .question(prompt, failed: last?.promptID == prompt.id && last?.result == .failed)
+        return .question(prompt, failed: failedUntil.map { last?.promptID == prompt.id && date < $0 } ?? false)
+    }
+
+    private var failedUntil: Date? { last?.result == .failed ? last?.at.addingTimeInterval(Self.failureStays) : nil }
+
+    /// True for a button of a question that is still here.
+    func offers(_ answer: String, for promptID: String) -> Bool {
+        open.contains { $0.id == promptID && $0.options.contains { $0.id == answer } }
     }
 
     /// The moments after `now` when `shown` may change.
     func changes(after now: Date) -> [Date] {
         let result = last.map { $0.at.addingTimeInterval(Self.resultStays) }
-        return ([result] + open.map(\.expiresAt)).compactMap(\.self).filter { $0 > now }.sorted()
+        return ([result, failedUntil] + open.map(\.expiresAt)).compactMap(\.self).filter { $0 > now }.sorted()
     }
 }
 
@@ -88,12 +98,12 @@ nonisolated extension WidgetStore {
     private static let questionLock = NSLock()
 
     /// Nil until the app has written it: without it nothing is asked.
-    var isViewOnly: Bool? { questionDefaults?.object(forKey: "viewOnly") as? Bool }
+    var isViewOnly: Bool? { questionDefaults?.object(forKey: "viewOnly" + space) as? Bool }
 
     /// Returns true when it changed.
     @discardableResult func setViewOnly(_ on: Bool) -> Bool {
         guard isViewOnly != on else { return false }
-        questionDefaults?.set(on, forKey: "viewOnly")
+        questionDefaults?.set(on, forKey: "viewOnly" + space)
         return true
     }
 
@@ -111,14 +121,14 @@ nonisolated extension WidgetStore {
             guard self.connection() == .ready(connection) else { return }
             var stored = StoredQuestions(owner: connection.fingerprint, questions: storedQuestions(connection.fingerprint))
             change(&stored.questions)
-            questionDefaults?.set(try? JSONEncoder().encode(stored), forKey: "questions")
+            questionDefaults?.set(try? JSONEncoder().encode(stored), forKey: "questions" + space)
         }
     }
 
-    func clearQuestions() { questionDefaults?.removeObject(forKey: "questions") }
+    func clearQuestions() { questionDefaults?.removeObject(forKey: "questions" + space) }
 
     private func storedQuestions(_ owner: String) -> WidgetQuestions {
-        guard let data = questionDefaults?.data(forKey: "questions"),
+        guard let data = questionDefaults?.data(forKey: "questions" + space),
               let stored = try? JSONDecoder().decode(StoredQuestions.self, from: data), stored.owner == owner else { return WidgetQuestions() }
         return stored.questions
     }
@@ -133,7 +143,10 @@ nonisolated extension WidgetStore {
 
     /// Sends the answer and keeps the result for the next drawing.
     func answer(_ answer: String, to promptID: String, client: PromptClient = PromptClient(), now: @Sendable () -> Date = { Date() }) async {
-        guard let connection = connection().ready, mayAnswer(connection) else { return }
+        guard let connection = connection().ready, mayAnswer(connection),
+              // After a change of the account the old buttons stay on the screen
+              // for a while; their question is not one of the new account.
+              questions().offers(answer, for: promptID) else { return }
         var client = client.asking { mayAnswer(connection) }
         // A button of a widget shows no progress, so a failure is told soon.
         client.pauses = [.seconds(1)]

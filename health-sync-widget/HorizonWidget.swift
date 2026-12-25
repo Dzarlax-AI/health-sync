@@ -65,9 +65,14 @@ struct HorizonProvider: AppIntentTimelineProvider {
         // Readings go out first, so that the answer below is as fresh as it can be.
         let health = await OxygenProbe.read()
         let sent = health == .readable || health == .failed ? await WidgetUpload.run() : nil
+        let account = WidgetStore.shared.connection()
         async let questions: Void = WidgetStore.shared.loadQuestions()
         let result = await WidgetLoader().load()
         await questions
+        // The numbers belong to the account that was there before the wait.
+        guard WidgetStore.shared.connection() == account else {
+            return timeline(WidgetLoader.Result(source: .empty, refreshAfter: WidgetLoader.retry), WidgetQuestions(), options)
+        }
         WidgetStore.shared.record(.init(at: Date(), health: health, sent: sent))
         return timeline(result, WidgetStore.shared.questions(), options)
     }

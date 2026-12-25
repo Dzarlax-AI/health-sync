@@ -167,6 +167,7 @@ final class SyncEngine {
             uiState = fixture
             return
         }
+        if productionComposition { WidgetRefresh.setViewOnly(configuration.viewerOnly) }
         let config: SyncConfiguration
         do { config = try configuration.snapshot() }
         catch is APIKeyError {

@@ -51,7 +51,10 @@ struct WidgetQuestionTests {
         var questions = questions(prompt("a"))
         questions.finished("a", .failed, at: now)
         #expect(questions.shown(at: now) == .question(prompt("a"), failed: true))
-        #expect(questions.shown(at: now.addingTimeInterval(600)) == .question(prompt("a"), failed: true))
+        // The question itself comes back over the buttons.
+        let back = now.addingTimeInterval(WidgetQuestions.failureStays)
+        #expect(questions.changes(after: now).contains(back))
+        #expect(questions.shown(at: back) == .question(prompt("a"), failed: false))
         questions.finished("a", .saved("OK"), at: now.addingTimeInterval(700))
         #expect(questions.shown(at: now.addingTimeInterval(800)) == nil)
     }
@@ -91,5 +94,94 @@ struct WidgetQuestionTests {
         #expect(requests.count == 2)
         let body = try JSONDecoder().decode([String: String].self, from: #require(requests.first?.httpBody))
         #expect(body == ["answer": "ok", "channel": "ios_widget"])
+    }
+
+    // MARK: Store
+
+    private static let promptID = "11111111-1111-4111-8111-111111111111"
+
+    private func account(_ key: String) -> WidgetConnection {
+        WidgetConnection(endpoint: URL(string: "https://example.test")!, key: key)
+    }
+
+    /// Runs with a store of its own, where account "a" has one open question.
+    private func withStore(_ body: (WidgetStore) async throws -> Void) async throws {
+        let store = WidgetStore(space: "-test-\(UUID().uuidString)")
+        #expect(store.isViewOnly == nil && !store.mayAnswer(account("a")))
+        store.setConnection(account("a"))
+        store.setViewOnly(false)
+        store.updateQuestions(for: account("a")) { $0.received([prompt(Self.promptID, closes: 86400 * 3650)]) }
+        try await body(store)
+        store.setConnection(nil)
+        UserDefaults(suiteName: WidgetStore.group)?.removeObject(forKey: "viewOnly" + store.space)
+    }
+
+    private final class Counter: Sendable {
+        private let count = Mutex(0)
+        var value: Int { count.withLock { $0 } }
+        func add() { count.withLock { $0 += 1 } }
+    }
+
+    private final class Statuses: Sendable {
+        private let left: Mutex<[Int]>
+        init(_ statuses: [Int]) { left = Mutex(statuses) }
+        func next() -> Int { left.withLock { $0.removeFirst() } }
+    }
+
+    private func client(_ statuses: [Int], sent: Counter? = nil, during: @escaping @Sendable () -> Void = {}) -> PromptClient {
+        let left = Statuses(statuses)
+        return PromptClient(fetch: { _ in
+            sent?.add()
+            during()
+            return (Data(#"{"answer":"ok"}"#.utf8), left.next())
+        }, sleep: { _ in })
+    }
+
+    @Test func aSavedAnswerIsShownAndThenTheOrdinaryView() async throws {
+        try await withStore { store in
+            let now = now
+            await store.answer("ok", to: Self.promptID, client: client([200]), now: { now })
+            #expect(store.questions().shown(at: now) == .saved("OK"))
+            #expect(store.questions().shown(at: now.addingTimeInterval(WidgetQuestions.resultStays)) == nil)
+        }
+    }
+
+    @Test(arguments: [([409], false), ([401], true), ([503, 503], true)])
+    func otherOutcomesAreKept(statuses: [Int], failed: Bool) async throws {
+        try await withStore { store in
+            let now = now
+            await store.answer("ok", to: Self.promptID, client: client(statuses), now: { now })
+            let expected: WidgetQuestions.Shown = failed ? .question(try #require(store.questions().open.first), failed: true) : .closed
+            #expect(store.questions().shown(at: now) == expected)
+        }
+    }
+
+    @Test func aButtonOfThePreviousAccountSendsNothing() async throws {
+        try await withStore { store in
+            store.setConnection(account("b"))
+            let sent = Counter()
+            await store.answer("ok", to: Self.promptID, client: client([200], sent: sent))
+            #expect(sent.value == 0)
+            #expect(store.questions() == WidgetQuestions())
+        }
+    }
+
+    @Test func anAccountThatChangesDuringTheAnswerKeepsNothingOfIt() async throws {
+        try await withStore { store in
+            let other = account("b")
+            await store.answer("ok", to: Self.promptID, client: client([200]) { store.setConnection(other) })
+            #expect(store.questions() == WidgetQuestions())
+        }
+    }
+
+    @Test func viewOnlyStopsTheSecondAttemptAndHidesTheQuestion() async throws {
+        try await withStore { store in
+            let sent = Counter()
+            await store.answer("ok", to: Self.promptID, client: client([503, 200], sent: sent) { store.setViewOnly(true) })
+            #expect(sent.value == 1)
+            #expect(store.questions() == WidgetQuestions())
+            await store.loadQuestions(client([200], sent: sent))
+            #expect(sent.value == 1)
+        }
     }
 }

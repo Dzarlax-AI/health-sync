@@ -17,12 +17,17 @@ enum WidgetRefresh {
         if changed { reload() }
     }
 
+    /// Before anything that may fail: view only must reach the widget in any case.
+    static func setViewOnly(_ on: Bool) {
+        guard !SyncRuntime.isTestMode else { return }
+        if WidgetStore.shared.setViewOnly(on) { reload() }
+    }
+
     /// What the widget may send by itself. Called with every read of the
     /// configuration and after every sync.
     static func setUpload(_ config: SyncConfiguration, appSentAt: Date?) {
         guard !SyncRuntime.isTestMode else { return }
         WidgetStore.shared.setUploadPlan(uploadPlan(config, appSentAt: appSentAt))
-        if WidgetStore.shared.setViewOnly(config.viewerOnly) { reload() }
     }
 
     static func uploadPlan(_ config: SyncConfiguration, appSentAt: Date?) -> WidgetUploadPlan? {
@@ -35,12 +40,6 @@ enum WidgetRefresh {
     static func afterAnswer(_ promptID: String) {
         guard !SyncRuntime.isTestMode, let connection = WidgetStore.shared.connection().ready else { return }
         WidgetStore.shared.updateQuestions(for: connection) { $0.answeredElsewhere(promptID) }
-        reload()
-    }
-
-    /// After an answer in a notification: saved or not, the server knows best.
-    static func reloadQuestions() {
-        guard !SyncRuntime.isTestMode else { return }
         reload()
     }
 
