@@ -1,5 +1,5 @@
 {
-  "status": "draft_not_saved",
+  "status": "draft_saved_2026-12-25",
   "appName": "Sync for Health dash",
   "version": "1.5",
   "supportUrl": "https://dzarlax-ai.github.io/health-sync/support.html",
@@ -42,7 +42,7 @@
   "category": "Health & Fitness",
   "releaseMode": "manual",
   "pricing": "free",
-  "availability": "all 175 countries or regions, on app release",
+  "availability": "174 countries or regions; China mainland removed 2026-12-25",
   "ageRating": "13+ with regional variants",
   "regulatedMedicalDevice": false,
   "dsa": "non-trader, Active verified in Business",
