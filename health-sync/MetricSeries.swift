@@ -76,7 +76,7 @@ extension MetricSeries {
     /// A failed request is not an empty series. A server without this screen
     /// answers 404: there is nothing to retry.
     @MainActor static func failure(_ error: Error) -> DashboardError? {
-        if case ServerError.http(404, _) = error { return nil }
+        if ServerError.isMissingScreen(error) { return nil }
         return DashboardError.make(error)
     }
 }

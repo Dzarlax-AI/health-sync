@@ -84,6 +84,26 @@ struct InboxTests {
     }
 
     @Test
+    func controllerKeepsQuestionsAndBadgeWhileTheServerIsBeingUpdated() async throws {
+        let response = try JSONDecoder().decode(InboxPendingResponse.self, from: Data(#"""
+        {"prompts":[{"prompt_id":"11111111-1111-1111-1111-111111111111","local_date":"2026-12-25",
+        "expires_at":"2026-12-25T10:00:00Z","title":"How are you feeling?","options":[]}],"unread_count":2}
+        """#.utf8))
+        var updating = false
+        var badges: [Int] = []
+        let controller = TodayInboxController(
+            fetchPending: { if updating { throw ServerError.http(404, "404 page not found\n") }; return response },
+            submitAnswer: { _, _ in throw ServerError.missingConfig }, syncBadge: { badges.append($0) }
+        )
+        await controller.refresh()
+        updating = true
+        await controller.refresh()
+
+        #expect(controller.supported && controller.pendingPrompts.count == 1)
+        #expect(controller.unreadCount == 2 && badges == [2])
+    }
+
+    @Test
     func controllerHandlesSavedRaceErrorAnd409Expired() async {
         let prompt = PendingCheckinPrompt(
             promptID: "11111111-1111-1111-1111-111111111111",

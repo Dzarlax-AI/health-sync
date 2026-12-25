@@ -626,18 +626,10 @@ final class TodayInboxController {
             case .idle, .submitting:
                 break
             }
-        } catch let error as ServerError {
-            guard generation == loadGeneration else { return }
-            if case .http(404, _) = error {
-                supported = false
-                pendingPrompts = []
-                submissionState = .idle
-                if unreadSnapshot == unreadGeneration {
-                    updateUnreadCount(0)
-                }
-            }
         } catch {
-            // Non-404 errors keep current Inbox state without disrupting Today.
+            // Errors keep the current Inbox state without disrupting Today. A server
+            // without the Inbox never makes it `supported`; a later 404 comes from the
+            // proxy while the server is being updated.
         }
     }
 

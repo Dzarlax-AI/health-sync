@@ -8132,28 +8132,6 @@
         }
       }
     },
-    "Inbox is not enabled on this server.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inbox is not enabled on this server."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Входящие недоступны на этом сервере."
-          }
-        },
-        "sr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prijemno nije dostupno na ovom serveru."
-          }
-        }
-      }
-    },
     "Load older": {
       "localizations": {
         "en": {

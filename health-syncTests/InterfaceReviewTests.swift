@@ -85,7 +85,8 @@ struct InterfaceReviewTests {
     @Test func failedMetricRequestIsNotAnEmptySeries() {
         #expect(MetricSeries.failure(ServerError.http(500, nil)) != nil)
         #expect(MetricSeries.failure(URLError(.notConnectedToInternet)) != nil)
-        #expect(MetricSeries.failure(ServerError.http(404, nil)) == nil)
+        #expect(MetricSeries.failure(ServerError.http(404, #"{"error":"unknown screen key"}"#)) == nil)
+        #expect(MetricSeries.failure(ServerError.http(404, "404 page not found\n")) != nil)
     }
 
     @Test func onlyIncompleteCoverageIsShown() {

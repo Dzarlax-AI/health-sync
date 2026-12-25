@@ -15,7 +15,7 @@ nonisolated enum ScreenLoadState: Sendable, Equatable {
     case cached(ScreenResponse, savedAt: Date)
     /// Failed with no snapshot: the current error state.
     case error
-    /// `enabled:false` or 404: show the built-in screen.
+    /// `enabled:false` or the server's own 404: show the built-in screen.
     case legacy
     /// 401/403: the current access-error state.
     case accessDenied
@@ -25,6 +25,7 @@ nonisolated enum ScreenLoadState: Sendable, Equatable {
 
 nonisolated enum ScreenFetchResult: Sendable, Equatable {
     case response(ScreenPayload)
+    /// 404 only when the server itself sent it, see `ServerError.isMissingScreen`.
     case httpError(Int)
     /// Transport failure, timeout, decode failure of the whole body.
     case networkError
