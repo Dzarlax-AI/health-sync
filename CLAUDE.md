@@ -165,6 +165,14 @@ the content rules and the views.
   keeps the copy in step; signing out or changing the account removes the stored values.
 - **Refresh**: every 30 minutes by the widget itself, after a sync that sent data
   (at most every 30 minutes) and on leaving the app. iOS may allow fewer.
+- **Questions** (`WidgetQuestion.swift`): an open question with 2–4 answers takes the
+  place of the conclusion; the buttons are `AnswerQuestionIntent`, which runs in the
+  widget, and answer with the channel `ios_widget`. `WidgetQuestions` is a function of
+  the time, and the timeline holds "Answer saved" together with the ordinary view 8
+  seconds later, so the way back needs neither the network nor another run. Right after
+  a button the timeline is built only from what is stored. No question in view only
+  (`WidgetStore.isViewOnly`, written by the app) and until the app has run once. The
+  Lock Screen says only that there is a question.
 - **The widget does not wake the app; it sends readings itself** (`WidgetUpload`): what is
   new since the last upload, at most the last 12 hours and once in 15 minutes, with the
   app's own reader and uploader (files of `health-sync/` listed as members of the widget

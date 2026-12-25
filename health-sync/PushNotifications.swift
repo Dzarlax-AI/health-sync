@@ -313,6 +313,10 @@ final class PushNavigationRouter {
     static let shared = PushNavigationRouter()
 
     private(set) var pendingDestination: PushDestination?
+    /// Grows with every request for the Today screen itself, without what was opened over it.
+    private(set) var todayRequests = 0
+
+    func openToday() { todayRequests += 1 }
 
     func enqueue(_ destination: PushDestination) {
         pendingDestination = destination
@@ -532,7 +536,8 @@ final class PushRegistrationManager {
         if let unread = await PromptNotification.send(answer, for: content, to: promptID,
                                                       connection: connection,
                                                       isCurrent: { @MainActor in self.answerConnection() == $0 },
-                                                      canAnswer: { @MainActor in !ViewerMode.isOn }) {
+                                                      canAnswer: { @MainActor in !ViewerMode.isOn },
+                                                      onDone: { @MainActor in WidgetRefresh.afterAnswer(promptID, for: connection) }) {
             AppBadgeSync.update(unreadCount: unread)
         }
         NotificationCenter.default.post(name: PushNotificationConstants.promptAnswered, object: nil)

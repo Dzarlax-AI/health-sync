@@ -17,6 +17,12 @@ enum WidgetRefresh {
         if changed { reload() }
     }
 
+    /// Before anything that may fail: view only must reach the widget in any case.
+    static func setViewOnly(_ on: Bool) {
+        guard !SyncRuntime.isTestMode else { return }
+        if WidgetStore.shared.setViewOnly(on) { reload() }
+    }
+
     /// What the widget may send by itself. Called with every read of the
     /// configuration and after every sync.
     static func setUpload(_ config: SyncConfiguration, appSentAt: Date?) {
@@ -28,6 +34,14 @@ enum WidgetRefresh {
         guard !config.viewerOnly, config.backgroundEnabled else { return nil }
         let groups = config.metricGroups.subtracting([.sleep]).map(\.rawValue).sorted()
         return groups.isEmpty ? nil : WidgetUploadPlan(groups: groups, appSentAt: appSentAt)
+    }
+
+    /// A question answered in the app or in a notification leaves the widget at once.
+    /// `connection` is the one that answered: after a change of the account nothing is marked.
+    static func afterAnswer(_ promptID: String, for connection: WidgetConnection? = WidgetStore.shared.connection().ready) {
+        guard !SyncRuntime.isTestMode, let connection else { return }
+        WidgetStore.shared.updateQuestions(for: connection) { $0.answeredElsewhere(promptID) }
+        reload()
     }
 
     static func afterSync(_ outcome: SyncOutcome, now: Date = Date()) {

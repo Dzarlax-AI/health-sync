@@ -10,6 +10,7 @@ nonisolated extension WidgetStore {
         if old == .locked || old == new.map(Connection.ready) ?? .signedOut { return false }
         clearContent()
         #if os(iOS)
+        clearQuestions()
         setUploadPlan(nil)
         #endif
         guard let new, let data = try? JSONEncoder().encode(new) else {
@@ -25,7 +26,7 @@ nonisolated extension WidgetStore {
     }
 
     private var file: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group)?.appending(path: "widget.json")
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group)?.appending(path: "widget\(space).json")
     }
 
     /// The stored answer with the account it belongs to: the app and the widget

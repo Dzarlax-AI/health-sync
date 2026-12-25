@@ -23,6 +23,9 @@ nonisolated struct WidgetStore: Sendable {
     static let kind = "horizon"
     static let shared = WidgetStore()
 
+    /// Tests keep their accounts and questions apart from those of the app.
+    var space = ""
+
     enum Connection: Equatable, Sendable {
         case ready(WidgetConnection)
         case signedOut
@@ -31,7 +34,7 @@ nonisolated struct WidgetStore: Sendable {
     }
 
     var query: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "health-sync.widget-connection",
+        [kSecClass: kSecClassGenericPassword, kSecAttrAccount: "health-sync.widget-connection" + space,
          kSecAttrAccessGroup: Self.group]
     }
 

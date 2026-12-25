@@ -51,6 +51,15 @@ nonisolated enum PromptNotification {
         }
     }
 
+    /// A few words for a place where the question itself does not fit.
+    static func shortTitle(_ prompt: OpenPrompt) -> String {
+        switch prompt.kind {
+        case checkinKind: WidgetText.string("How do you feel?")
+        case wakeKind: WidgetText.string("Your wake time")
+        default: WidgetText.string("A short question")
+        }
+    }
+
     /// The answer behind a button of the notification.
     static func answer(action: String) -> String? {
         guard action.hasPrefix(answerPrefix) else { return nil }
@@ -114,6 +123,7 @@ nonisolated enum PromptNotification {
                      isCurrent: @escaping @Sendable (WidgetConnection) async -> Bool = { WidgetStore.shared.isStill($0) },
                      canAnswer: @escaping @Sendable () async -> Bool = { true },
                      onRefusedKey: @Sendable () async -> Void = {},
+                     onDone: @Sendable () async -> Void = {},
                      notify: @Sendable (UNNotificationContent, String) async -> Void = post) async -> Int? {
         let outcome = if let connection {
             await client.asking {
@@ -125,6 +135,7 @@ nonisolated enum PromptNotification {
         }
         // Another account must not get the question or the count of this one.
         if let connection, await !isCurrent(connection) { return nil }
+        if outcome != .failed, outcome != .refused { await onDone() }
         switch outcome {
         case .saved(let kept, let unread):
             if kept != answer { await notify(answeredEarlier(kept), promptID) }

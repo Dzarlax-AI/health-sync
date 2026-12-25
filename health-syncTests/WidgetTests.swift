@@ -397,13 +397,26 @@ struct WidgetTests {
                                  detail: "Ночью удалось хорошо отдохнуть, пульс во сне вернулся к твоему обычному. Нагрузка за последние дни была небольшой, силы накопились. Обычно после таких ночей тренировка идёт легче. Если чувствуешь силы, сегодня хороший день для тренировки. Если нет, обычный день тоже подойдёт, заставлять себя не надо.")
         let usual = WidgetContent(date: content.date, generatedAt: content.generatedAt, values: content.values, conclusion: "Сегодня можно двигаться",
                                   detail: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.")
-        for (state, value) in WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
+        func asked(_ title: String, _ options: [String], failed: Bool = false) -> WidgetQuestions.Shown {
+            .question(OpenPrompt(id: "q", kind: PromptNotification.checkinKind, title: title, options: options.map { .init(id: $0, label: $0) }), failed: failed)
+        }
+        let checkin = ["Отлично", "Нормально", "Так себе", "Нездоровится"]
+        let questions: [(String, WidgetQuestions.Shown)] = [
+            ("question", asked("Как ты себя чувствуешь этим утром?", checkin)),
+            ("question-failed", asked("Как ты себя чувствуешь этим утром?", checkin, failed: true)),
+            ("question-wake", asked("Похоже, подъём был в 07:40. Верно?", ["Да", "Раньше", "Позже", "Потом снова был сон"])),
+            ("question-sr", asked("Izgleda da si ustao/la u 07:40. Tačno?", ["Da", "Ranije", "Kasnije", "Posle sam opet spavao/la"])),
+            ("question-saved", .saved("Нормально")), ("question-closed", .closed)]
+        for (state, value, question) in questions.map({ ($0.0, WidgetState.content(content), WidgetQuestions.Shown?.some($0.1)) })
+            + [("question-old", .content(old), asked("Как ты себя чувствуешь этим утром?", checkin)),
+               ("question-many", .content(many), asked("Как ты себя чувствуешь этим утром?", checkin))]
+            + (WidgetMetric.allCases.map({ ("today-\($0.rawValue)", WidgetState.content(content.leading(with: $0))) })
             + [("old", .content(old)), ("long", .content(long)), ("usual", .content(usual)), ("signed-out", .signedOut),
-               ("many-steps", .content(many)), ("many-steps-old", .content(many.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))))] {
+               ("many-steps", .content(many)), ("many-steps-old", .content(many.shown(on: try at("2026-12-13T10:00:00Z"), calendar: calendar, locale: Locale(identifier: "ru_RU"))))]).map({ ($0.0, $0.1, nil) }) {
             for (name, family, size) in sizes {
                 let lock = family == .accessoryRectangular || family == .accessoryCircular
                 for style in lock ? [UIUserInterfaceStyle.dark] : [.light, .dark] {
-                    let view = WidgetHorizonView(state: value, family: family).padding(lock ? 0 : 16)
+                    let view = WidgetHorizonView(state: value, family: family, question: question).padding(lock ? 0 : 16)
                         .frame(width: size.width, height: size.height)
                         .background { if lock { LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing) } else { WidgetHorizonBackground(family: family) } }
                         .clipShape(.rect(cornerRadius: lock ? 0 : 24))

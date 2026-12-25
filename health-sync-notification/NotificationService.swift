@@ -1,4 +1,5 @@
 import UserNotifications
+import WidgetKit
 
 /// Puts the wake time into the question about it. The push carries no health
 /// data: the time comes from the person's own server. Without it the neutral
@@ -44,5 +45,8 @@ nonisolated final class NotificationService: UNNotificationServiceExtension, @un
         content.body = text
         content.categoryIdentifier = PromptNotification.Category.wake
         deliver(content)
+        // The same question may stand in the widget. Apple does not say whether an
+        // extension may ask for this; without it the widget comes to it by itself.
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }

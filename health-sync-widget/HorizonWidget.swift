@@ -26,6 +26,7 @@ struct HorizonOptions: WidgetConfigurationIntent {
 struct HorizonEntry: TimelineEntry {
     let date: Date
     let state: WidgetState
+    var question: WidgetQuestions.Shown? = nil
 }
 
 private struct HorizonEntryView: View {
@@ -33,7 +34,7 @@ private struct HorizonEntryView: View {
     let entry: HorizonEntry
 
     var body: some View {
-        WidgetHorizonView(state: entry.state, family: family)
+        WidgetHorizonView(state: entry.state, family: family, question: entry.question)
             .containerBackground(for: .widget) {
                 switch family {
                 case .accessoryInline, .accessoryCircular, .accessoryRectangular: Color.clear
@@ -54,16 +55,36 @@ struct HorizonProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for options: HorizonOptions, in context: Context) async -> Timeline<HorizonEntry> {
+        // Right after a button the result is drawn from what is stored: the upload
+        // and the server would hold it back for many seconds.
+        let owner = WidgetStore.shared.connection()
+        let answered = WidgetStore.shared.questions()
+        if answered.justAnswered(Date()) {
+            let result = WidgetLoader.Result(source: WidgetStore.shared.content().map { .content($0) } ?? .empty, refreshAfter: WidgetLoader.retry)
+            // The question and the numbers are two reads: both of one account.
+            if WidgetStore.shared.connection() == owner { return timeline(result, answered, options) }
+        }
         // Readings go out first, so that the answer below is as fresh as it can be.
         let health = await OxygenProbe.read()
         let sent = health == .readable || health == .failed ? await WidgetUpload.run() : nil
+        let account = WidgetStore.shared.connection()
+        async let questions: Void = WidgetStore.shared.loadQuestions()
         let result = await WidgetLoader().load()
+        await questions
+        // The numbers belong to the account that was there before the wait.
+        guard WidgetStore.shared.connection() == account else {
+            return timeline(WidgetLoader.Result(source: .empty, refreshAfter: WidgetLoader.retry), WidgetQuestions(), options)
+        }
         WidgetStore.shared.record(.init(at: Date(), health: health, sent: sent))
+        return timeline(result, WidgetStore.shared.questions(), options)
+    }
+
+    private func timeline(_ result: WidgetLoader.Result, _ questions: WidgetQuestions, _ options: HorizonOptions) -> Timeline<HorizonEntry> {
         let now = Date()
-        var entries = [HorizonEntry(date: now, state: result.state(on: now, leading: options.metric))]
         // Without a new answer the values of today turn into dated ones at midnight.
-        if let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
-            entries.append(HorizonEntry(date: midnight, state: result.state(on: midnight, leading: options.metric)))
+        let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime)
+        let entries = ([now, midnight].compactMap(\.self) + questions.changes(after: now)).sorted().map {
+            HorizonEntry(date: $0, state: result.state(on: $0, leading: options.metric), question: questions.shown(at: $0))
         }
         return Timeline(entries: entries, policy: .after(now.addingTimeInterval(result.refreshAfter)))
     }
