@@ -111,21 +111,28 @@ nonisolated enum PromptNotification {
     /// Returns the number of unread items when the server told it.
     static func send(_ answer: String, for content: UNNotificationContent, to promptID: String,
                      connection: WidgetConnection?, client: PromptClient = PromptClient(),
-                     isCurrent: @Sendable (WidgetConnection) -> Bool = { WidgetStore.shared.isStill($0) },
+                     isCurrent: @escaping @Sendable (WidgetConnection) async -> Bool = { WidgetStore.shared.isStill($0) },
+                     canAnswer: @escaping @Sendable () async -> Bool = { true },
+                     onRefusedKey: @Sendable () async -> Void = {},
                      notify: @Sendable (UNNotificationContent, String) async -> Void = post) async -> Int? {
         let outcome = if let connection {
-            await client.answer(answer, to: promptID, from: .notification, connection)
+            await client.asking {
+                guard await isCurrent(connection) else { return false }
+                return await canAnswer()
+            }.answer(answer, to: promptID, from: .notification, connection)
         } else {
             PromptClient.Outcome.failed
         }
         // Another account must not get the question or the count of this one.
-        if let connection, !isCurrent(connection) { return nil }
+        if let connection, await !isCurrent(connection) { return nil }
         switch outcome {
         case .saved(let kept, let unread):
             if kept != answer { await notify(answeredEarlier(kept), promptID) }
             return unread
         case .closed: await notify(closed(), promptID)
-        case .failed: await notify(retry(of: content), promptID)
+        case .refused, .failed:
+            if outcome == .refused { await onRefusedKey() }
+            await notify(await canAnswer() ? retry(of: content) : refused(), promptID)
         }
         return nil
     }
@@ -133,6 +140,14 @@ nonisolated enum PromptNotification {
     static func post(_ content: UNNotificationContent, for promptID: String) async {
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "prompt.unsaved.\(promptID)", content: content, trigger: nil))
+    }
+}
+
+nonisolated extension PromptClient {
+    func asking(_ mayTry: @escaping @Sendable () async -> Bool) -> PromptClient {
+        var client = self
+        client.mayTry = mayTry
+        return client
     }
 }
 

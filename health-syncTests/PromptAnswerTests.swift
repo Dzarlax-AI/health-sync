@@ -42,7 +42,7 @@ struct PromptAnswerTests {
     @Test(arguments: [
         ([nil, 503, 200], PromptClient.Outcome.saved(answer: "ok", unread: 3), 3),
         ([nil, nil, nil], .failed, 3), ([409], .closed, 1), ([404], .closed, 1),
-        ([401], .failed, 1), ([400], .failed, 1), ([302], .failed, 1),
+        ([401], .refused, 1), ([403], .refused, 1), ([400], .failed, 1), ([302], .failed, 1),
     ] as [([Int?], PromptClient.Outcome, Int)])
     func repeatsOnlyWhatMayHelp(statuses: [Int?], outcome: PromptClient.Outcome, count: Int) async {
         let server = Server(statuses)
@@ -104,13 +104,14 @@ struct PromptAnswerTests {
         #expect(text(OpenPrompt(id: Self.id, kind: "prompt_checkin", title: Self.wake.title, options: Self.wake.options)) == nil)
     }
 
-    private func notified(_ statuses: [Int?], connection: WidgetConnection?, answer: String = "ok", isCurrent: Bool = true) async -> (unread: Int?, shown: [UNNotificationContent]) {
+    private func notified(_ statuses: [Int?], connection: WidgetConnection?, answer: String = "ok", isCurrent: Bool = true,
+                          canAnswer: Bool = true) async -> (unread: Int?, shown: [UNNotificationContent]) {
         let content = UNMutableNotificationContent()
         content.body = Self.wake.title
         content.categoryIdentifier = "WAKE_FEEDBACK"
         content.userInfo = ["kind": "prompt_wake_feedback", "prompt_id": Self.id, "reg_id": "r"]
         let shown = OSAllocatedUnfairLock(uncheckedState: [UNNotificationContent]())
-        let unread = await PromptNotification.send(answer, for: content, to: Self.id, connection: connection, client: Server(statuses).client, isCurrent: { _ in isCurrent }) { content, _ in
+        let unread = await PromptNotification.send(answer, for: content, to: Self.id, connection: connection, client: Server(statuses).client, isCurrent: { _ in isCurrent }, canAnswer: { canAnswer }) { content, _ in
             shown.withLockUnchecked { $0.append(content) }
         }
         return (unread, shown.withLockUnchecked { $0 })
@@ -141,6 +142,20 @@ struct PromptAnswerTests {
             #expect(result.unread == nil)
             #expect(result.shown.isEmpty)
         }
+    }
+
+    @Test func nothingMoreIsSentAfterThePermissionIsGone() async {
+        let server = Server([503, 200])
+        let outcome = await server.client.asking { server.requests.withLock { $0.isEmpty } }
+            .answer("ok", to: Self.id, from: .notification, connection)
+        #expect(outcome == .failed)
+        #expect(server.requests.withLock { $0.count } == 1)
+    }
+
+    @Test func viewOnlyOffersNoButtonsAgain() async throws {
+        let content = try #require(await notified([], connection: connection, canAnswer: false).shown.first)
+        #expect(content.categoryIdentifier.isEmpty)
+        #expect(content.body == PromptNotification.refused().body)
     }
 
     @Test func anotherAnswerKeptByTheServerIsNamed() async throws {

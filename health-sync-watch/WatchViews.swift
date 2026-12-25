@@ -402,6 +402,8 @@ private struct WatchRetryView: View {
 
     var body: some View {
         WatchMessageScreen {
+            // The questions come from another request and may be here without the numbers.
+            if let row = model.questions.state.row { WatchQuestionRow(row: row, questions: model.questions) }
             Text(verbatim: text).font(.headline)
             Button(WidgetText.string("Try again")) { Task { await model.load() } }
         }

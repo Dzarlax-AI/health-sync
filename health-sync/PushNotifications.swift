@@ -518,7 +518,9 @@ final class PushRegistrationManager {
 
     /// Sends the answer chosen in the notification, without opening the app.
     func answerFromNotification(_ answer: String, content: UNNotificationContent) async {
-        guard !ViewerMode.isOn,
+        // The connection this push was registered with. The copy for the widget may
+        // be an older one, and an answer must not go to another server.
+        guard !ViewerMode.isOn, let connection = answerConnection(),
               let promptID = Self.promptToAnswer(userInfo: content.userInfo, expectedBindingID: activeBindingIDForCurrentProfile())
         else {
             // An old notification: nothing is sent, and the person has to know it.
@@ -528,10 +530,16 @@ final class PushRegistrationManager {
             return
         }
         if let unread = await PromptNotification.send(answer, for: content, to: promptID,
-                                                      connection: WidgetStore.shared.connection().ready) {
+                                                      connection: connection,
+                                                      isCurrent: { @MainActor in self.answerConnection() == $0 },
+                                                      canAnswer: { @MainActor in !ViewerMode.isOn }) {
             AppBadgeSync.update(unreadCount: unread)
         }
         NotificationCenter.default.post(name: PushNotificationConstants.promptAnswered, object: nil)
+    }
+
+    func answerConnection() -> WidgetConnection? {
+        (try? configSnapshot()).map { WidgetConnection(endpoint: $0.endpoint, key: $0.apiKey) }
     }
 
     func ensureDeviceID() throws -> String {

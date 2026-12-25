@@ -29,7 +29,9 @@ final class WatchNotifications: NSObject, UNUserNotificationCenterDelegate {
                     return await PromptNotification.post(PromptNotification.refused(), for: promptID)
                 }
                 _ = await PromptNotification.send(answer, for: content, to: promptID,
-                                                  connection: WidgetStore.shared.connection().ready)
+                                                  connection: WidgetStore.shared.connection().ready,
+                                                  canAnswer: { !PhoneLink.isViewOnly },
+                                                  onRefusedKey: { await PhoneLink.shared.ask(rejected: true) })
             }
             return
         }

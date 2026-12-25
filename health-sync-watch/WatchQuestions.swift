@@ -59,13 +59,18 @@ final class WatchQuestions {
         guard state.startSending() else { return }
         guard let connection = WidgetStore.shared.connection().ready else { return state.failed(prompt) }
         let current = epoch
-        let outcome = await PromptClient().answer(option.id, to: prompt.id, from: .app, connection)
+        let client = PromptClient().asking { !PhoneLink.isViewOnly && WidgetStore.shared.isStill(connection) }
+        let outcome = await client.answer(option.id, to: prompt.id, from: .app, connection)
         // Another account or view only meanwhile: `clear` has removed the question.
         guard current == epoch, WidgetStore.shared.isStill(connection) else { return }
         switch outcome {
         case .saved(let answer, _):
             state.finished(prompt, saved: prompt.options.first { $0.id == answer }?.label ?? option.label)
         case .closed: state.finished(prompt, saved: nil)
+        case .refused:
+            // As with the numbers: the iPhone may have a new key.
+            PhoneLink.shared.ask(rejected: true)
+            return state.failed(prompt)
         case .failed: return state.failed(prompt)
         }
         hiding?.cancel()

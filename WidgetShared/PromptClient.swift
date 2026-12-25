@@ -25,6 +25,8 @@ nonisolated struct PromptClient: Sendable {
         case saved(answer: String, unread: Int?)
         /// The question is not open any more.
         case closed
+        /// The server does not accept the key.
+        case refused
         case failed
     }
 
@@ -37,6 +39,9 @@ nonisolated struct PromptClient: Sendable {
 
     var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { try await ServerRequest.send($0, limit: $0.timeoutInterval) }
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    /// Asked before every attempt: the account or "View only" may change in a pause.
+    var mayTry: @Sendable () async -> Bool = { true }
 
     /// Nil: no readable answer. Without `language` the server uses the language of the reports.
     func open(_ connection: WidgetConnection, language: String? = nil) async -> [OpenPrompt]? {
@@ -52,10 +57,12 @@ nonisolated struct PromptClient: Sendable {
         guard let request = Self.request(answer, to: promptID, from: channel, connection) else { return .failed }
         for attempt in 0...Self.pauses.count {
             if attempt > 0, (try? await sleep(Self.pauses[attempt - 1])) == nil { return .failed }
+            guard await mayTry() else { return .failed }
             guard let (data, status) = try? await fetch(request) else { continue }
             switch status {
             case 200: return Self.saved(data, sent: answer)
             case 404, 409: return .closed
+            case 401, 403: return .refused
             // The server is restarting or too busy; anything else would repeat.
             case 429, 500...: continue
             default: return .failed
