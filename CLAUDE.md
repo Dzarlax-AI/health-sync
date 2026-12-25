@@ -159,6 +159,9 @@ the content rules and the views.
   lets the person choose the main number (`WidgetMetric`, energy by default); the
   others follow in the order of the server, so none appears twice. The client only
   dates values of an earlier day and hides an old conclusion.
+- **404**: while the server is being updated the proxy answers 404. The last numbers are
+  dropped only for a 404 in JSON, which comes from the server; an answer to a question is
+  sent again, because the server's own 404 there looks like the proxy's.
 - **Access**: the app keeps its own API key item and gives the widget a copy of
   the endpoint and key in the Keychain of the App Group
   `group.com.dzarlax.health-sync` (`WidgetStore`). `SyncEngine.refreshConfiguration`

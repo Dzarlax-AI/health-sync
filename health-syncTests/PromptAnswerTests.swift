@@ -41,7 +41,7 @@ struct PromptAnswerTests {
 
     @Test(arguments: [
         ([nil, 503, 200], PromptClient.Outcome.saved(answer: "ok", unread: 3), 3),
-        ([nil, nil, nil], .failed, 3), ([409], .closed, 1), ([404], .closed, 1),
+        ([nil, nil, nil], .failed, 3), ([409], .closed, 1), ([404, 404, 404], .failed, 3), ([404, 200], .saved(answer: "ok", unread: 3), 2),
         ([401], .refused, 1), ([403], .refused, 1), ([400], .failed, 1), ([302], .failed, 1),
     ] as [([Int?], PromptClient.Outcome, Int)])
     func repeatsOnlyWhatMayHelp(statuses: [Int?], outcome: PromptClient.Outcome, count: Int) async {
