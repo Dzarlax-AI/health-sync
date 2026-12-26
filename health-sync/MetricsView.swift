@@ -54,7 +54,13 @@ struct MetricsView: View {
                 HStack(spacing: 0) {
                     Group {
                         if pad {
-                            catalog(wide: true, inlineSearch: true)
+                            // In a stack of its own: a tab built after launch gives the
+                            // inset of the top bar only to navigation stacks.
+                            NavigationStack {
+                                catalog(wide: true, inlineSearch: true)
+                                    .background { Color.dsHorizonBackground.ignoresSafeArea() }
+                                    .toolbar(.hidden, for: .navigationBar)
+                            }
                         } else {
                             NavigationStack { drawerCatalog(wide: true) }
                         }

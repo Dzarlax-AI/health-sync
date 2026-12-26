@@ -18,53 +18,56 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            Tab("Today", systemImage: "sun.max", value: TabSelection.today) {
-                #if DEBUG
-                if SyncRuntime.isTestMode, ProcessInfo.processInfo.arguments.contains("--score-preview"),
-                   let payload = ProcessInfo.processInfo.environment["TEST_SCORE_PREVIEW"],
-                   let score = try? JSONDecoder().decode(ScreenResponse.self, from: Data(payload.utf8)) {
-                    let appearance = DomainAppearance(key: score.params?["section"] ?? score.key)
-                    let model = ServerScreenContainerModel(key: score.key, params: score.params ?? [:]) { key, params in
-                        let cache = ScreenCache(baseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
-                                                writeFile: { _, _ in })
-                        return ServerScreenHost(key: key, params: params, cache: cache, fetch: { request in
-                            ScreenPayload(response: score, data: Data(payload.utf8), account: "preview", requestParams: request)
-                        }, accountKey: { "preview" }, defaults: UserDefaults(suiteName: "score-preview") ?? .standard)
-                    }
-                    NavigationStack {
-                        ScrollView {
-                            ServerScreenContainer(key: score.key, model: model, appearance: appearance,
-                                                  fallbackTitle: score.title ?? "") { EmptyView() }
-                                .foregroundStyle(Color.dsHorizonText)
-                                .padding(.dsSpacing)
-                                .dsTabBarPadding()
+            // The tabs start over when the connection changes, so they never show
+            // data of the previous account. The tabs themselves are replaced, not
+            // the pages in them: on iPad a page replaced inside a tab that was
+            // already opened loses the inset of the top bar and slides under it.
+            ForEach([configRevision], id: \.self) { _ in
+                Tab("Today", systemImage: "sun.max", value: TabSelection.today) {
+                    #if DEBUG
+                    if SyncRuntime.isTestMode, ProcessInfo.processInfo.arguments.contains("--score-preview"),
+                       let payload = ProcessInfo.processInfo.environment["TEST_SCORE_PREVIEW"],
+                       let score = try? JSONDecoder().decode(ScreenResponse.self, from: Data(payload.utf8)) {
+                        let appearance = DomainAppearance(key: score.params?["section"] ?? score.key)
+                        let model = ServerScreenContainerModel(key: score.key, params: score.params ?? [:]) { key, params in
+                            let cache = ScreenCache(baseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                                                    writeFile: { _, _ in })
+                            return ServerScreenHost(key: key, params: params, cache: cache, fetch: { request in
+                                ScreenPayload(response: score, data: Data(payload.utf8), account: "preview", requestParams: request)
+                            }, accountKey: { "preview" }, defaults: UserDefaults(suiteName: "score-preview") ?? .standard)
                         }
-                        .domainScrollViewport(appearance)
-                        .background { DomainBackdrop(appearance: appearance) }
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbarBackground(.hidden, for: .navigationBar)
+                        NavigationStack {
+                            ScrollView {
+                                ServerScreenContainer(key: score.key, model: model, appearance: appearance,
+                                                      fallbackTitle: score.title ?? "") { EmptyView() }
+                                    .foregroundStyle(Color.dsHorizonText)
+                                    .padding(.dsSpacing)
+                                    .dsTabBarPadding()
+                            }
+                            .domainScrollViewport(appearance)
+                            .background { DomainBackdrop(appearance: appearance) }
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarBackground(.hidden, for: .navigationBar)
+                        }
+                    } else {
+                        TodayView(selection: $selection)
                     }
-                } else {
-                    TodayView(selection: $selection).id("today-\(configRevision)")
+                    #else
+                    TodayView(selection: $selection)
+                    #endif
                 }
-                #else
-                TodayView(selection: $selection).id("today-\(configRevision)")
-                #endif
-            }
-            Tab("Sleep", systemImage: "moon.zzz", value: TabSelection.sleep) {
-                SleepView()
-                    .id("sleep-\(configRevision)")
-                    .environment(\.dashboardTabSelected, selection == .sleep)
-            }
-            Tab("Trends", systemImage: "chart.xyaxis.line", value: TabSelection.trends) {
-                TrendsView()
-                    .id("trends-\(configRevision)")
-                    .environment(\.dashboardTabSelected, selection == .trends)
-            }
-            Tab("Metrics", systemImage: "list.bullet", value: TabSelection.metrics) {
-                MetricsView()
-                    .id("metrics-\(configRevision)")
-                    .environment(\.dashboardTabSelected, selection == .metrics)
+                Tab("Sleep", systemImage: "moon.zzz", value: TabSelection.sleep) {
+                    SleepView()
+                        .environment(\.dashboardTabSelected, selection == .sleep)
+                }
+                Tab("Trends", systemImage: "chart.xyaxis.line", value: TabSelection.trends) {
+                    TrendsView()
+                        .environment(\.dashboardTabSelected, selection == .trends)
+                }
+                Tab("Metrics", systemImage: "list.bullet", value: TabSelection.metrics) {
+                    MetricsView()
+                        .environment(\.dashboardTabSelected, selection == .metrics)
+                }
             }
             Tab("Settings", systemImage: "gearshape", value: TabSelection.settings) {
                 SettingsView(connectionRequest: connectionRequest)
