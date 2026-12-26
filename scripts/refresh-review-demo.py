@@ -140,7 +140,11 @@ def remote_apply(anchor, days):
             'notification_credentials_present',(SELECT EXISTS(SELECT 1 FROM health_review.settings
                 WHERE key IN ('telegram_token','telegram_chat_id') AND coalesce(value,'')<>'')));""")
 
-    internal = "http://" + app["NetworkSettings"]["Networks"]["traefik"]["IPAddress"] + ":8080"
+    # Any network of the container works: the host reaches all of them.
+    addresses = [net["IPAddress"] for net in app["NetworkSettings"]["Networks"].values() if net.get("IPAddress")]
+    if not addresses:
+        raise RuntimeError("The receiver has no network address")
+    internal = "http://" + addresses[0] + ":8080"
 
     def request(base, path, key, body=None, extra=None):
         headers = {"X-API-Key": key, "Accept": "application/json", **(extra or {})}
