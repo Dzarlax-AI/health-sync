@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Refresh only the existing synthetic review tenant; default is an offline dry run.
 
---apply runs the refresh on the production host over SSH as `ssh ovh`, so it
-needs an `ovh` Host alias in ~/.ssh/config that logs in as root with a key
+--apply runs the refresh on the production host over SSH as `ssh vps`, so it
+needs a `vps` Host alias in ~/.ssh/config that logs in as root with a key
 (no password prompt: BatchMode is on). Check it first with
-`ssh -o BatchMode=yes ovh true`.
+`ssh -o BatchMode=yes vps true`.
 """
 
 import argparse
@@ -140,7 +140,11 @@ def remote_apply(anchor, days):
             'notification_credentials_present',(SELECT EXISTS(SELECT 1 FROM health_review.settings
                 WHERE key IN ('telegram_token','telegram_chat_id') AND coalesce(value,'')<>'')));""")
 
-    internal = "http://" + app["NetworkSettings"]["Networks"]["traefik"]["IPAddress"] + ":8080"
+    # Any network of the container works: the host reaches all of them.
+    addresses = [net["IPAddress"] for net in app["NetworkSettings"]["Networks"].values() if net.get("IPAddress")]
+    if not addresses:
+        raise RuntimeError("The receiver has no network address")
+    internal = "http://" + addresses[0] + ":8080"
 
     def request(base, path, key, body=None, extra=None):
         headers = {"X-API-Key": key, "Accept": "application/json", **(extra or {})}
@@ -211,13 +215,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--anchor", type=iso_date, default=datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat())
     parser.add_argument("--days", type=int, default=120)
-    parser.add_argument("--apply", action="store_true", help="write on the production host via `ssh ovh`")
+    parser.add_argument("--apply", action="store_true", help="write on the production host via `ssh vps`")
     parser.add_argument("--remote-apply", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.remote_apply:
         remote_apply(args.anchor, args.days)
     elif args.apply:
-        subprocess.run(["ssh", "-o", "BatchMode=yes", "ovh", "python3", "-", "--remote-apply", "--anchor", args.anchor,
+        subprocess.run(["ssh", "-o", "BatchMode=yes", "vps", "python3", "-", "--remote-apply", "--anchor", args.anchor,
                         "--days", str(args.days)], input=Path(__file__).read_bytes(), check=True)
     else:
         payload = make_payload(args.anchor, args.days)

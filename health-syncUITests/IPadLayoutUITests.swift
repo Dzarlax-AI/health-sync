@@ -139,6 +139,64 @@ final class IPadLayoutUITests: XCTestCase {
         capture("server-sleep-ru", app)
     }
 
+    /// Saving a key rebuilds the tabs while Settings is in front. A tab opened
+    /// before that lost the inset of the top bar and slid under it.
+    @MainActor
+    func testTabsKeepTheirPlaceAfterSigningIn() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "trends_v10_ru", withExtension: "json"))
+        app.launchEnvironment["TEST_TRENDS_SCREEN"] = try String(contentsOf: file, encoding: .utf8)
+        app.launchArguments = ["--ui-test-mode", "--insights-fixture", "--post-sync-fixture",
+                               "--metrics-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en"]
+        launchTestApplication(app)
+
+        let marks: [(tab: String, element: XCUIElement)] = [
+            ("Today", app.buttons["today-ring-recovery"]),
+            ("Sleep", app.scrollViews["sleep-scroll"].staticTexts.firstMatch),
+            ("Trends", app.scrollViews["trends-scroll"].staticTexts.firstMatch),
+            ("Metrics", app.buttons["metric-row-active_energy"])
+        ]
+        func positions() -> [CGFloat] {
+            marks.map { mark in
+                open(mark.tab, app)
+                XCTAssertTrue(mark.element.appears(timeout: 10), "\(mark.tab) has no content")
+                return mark.element.frame.minY
+            }
+        }
+        let before = positions()
+
+        open("Settings", app)
+        let connect = app.buttons["settings-connect-server"]
+        XCTAssertTrue(connect.appears(timeout: 5))
+        connect.tap()
+        let key = app.secureTextFields.firstMatch
+        XCTAssertTrue(key.appears(timeout: 5))
+        key.tap()
+        key.typeText("ui-test-key\n") // Return closes the keyboard over the tab bar.
+        app.buttons["settings-test-connection"].tap()
+        let signOut = app.buttons["settings-sign-out"]
+        XCTAssertTrue(signOut.appears(timeout: 5), "The key was not saved")
+
+        let after = positions()
+        capture("after-sign-in", app)
+
+        // Leave no key in the simulator for the other tests.
+        open("Settings", app)
+        scrollToElement(signOut, in: app)
+        signOut.tap()
+        app.alerts["Sign out?"].buttons["Sign out"].tap()
+        XCTAssertTrue(signOut.waitForNonExistence(timeout: 5))
+
+        continueAfterFailure = true
+        for (mark, places) in zip(marks, zip(before, after)) {
+            XCTAssertEqual(places.0, places.1, accuracy: 1, "\(mark.tab) moved after signing in")
+        }
+        for (mark, places) in zip(marks, zip(before, positions())) {
+            XCTAssertEqual(places.0, places.1, accuracy: 1, "\(mark.tab) moved after signing out")
+        }
+    }
+
     /// The top bar on iPad is no `TabBar`; its buttons carry the symbol name.
     @MainActor private func tab(_ name: String, _ app: XCUIApplication) -> XCUIElement {
         let symbols = ["sun.max", "moon.zzz", "chart.xyaxis.line", "list.bullet", "gearshape"]
