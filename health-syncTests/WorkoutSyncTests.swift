@@ -126,13 +126,20 @@ struct WorkoutSyncTests {
     @Test func unknownActivityFallsBackToWorkout() {
         // `.other` IS in our switch — it maps to "Other".
         #expect(workoutDisplayName(.other, isIndoor: false) == "Other")
-        // An activity type the switch deliberately doesn't enumerate
-        // (rare sports — archery, fencing, golf, etc.) falls through to
-        // the default. Pin this so adding cases doesn't accidentally
-        // change unrelated rows' labels.
-        #expect(workoutDisplayName(.archery,    isIndoor: false) == "Workout")
-        #expect(workoutDisplayName(.golf,       isIndoor: false) == "Workout")
-        #expect(workoutDisplayName(.fencing,    isIndoor: true)  == "Workout")
+        // A type newer than this build.
+        #expect(workoutDisplayName(HKWorkoutActivityType(rawValue: 2000)!, isIndoor: false) == "Workout")
+    }
+
+    @Test func everyActivityHasItsOwnName() {
+        // HealthKit numbers its types 1...84, with 81 unused; `.other` is 3000.
+        let types = (1...84).filter { $0 != 81 }.compactMap { HKWorkoutActivityType(rawValue: UInt($0)) }
+        #expect(types.count == 83)
+        #expect(types.filter { workoutDisplayName($0, isIndoor: false) == "Workout" }.isEmpty)
+        // Only kinds of one activity share a name.
+        let shared = Dictionary(grouping: types) { workoutDisplayName($0, isIndoor: false) }.filter { $0.value.count > 1 }
+        #expect(Set(shared.keys) == ["Stair Stepper", "Dance", "Mixed Cardio"])
+        #expect(workoutDisplayName(.tableTennis, isIndoor: true) == "Table Tennis")
+        #expect(workoutDisplayName(.trackAndField, isIndoor: false) == "Track And Field")
     }
 
     // MARK: - Payload JSON shape

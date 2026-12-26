@@ -93,11 +93,10 @@ struct WorkoutItem: Encodable, Sendable {
 // MARK: - Display-name mapping
 
 /// Maps `HKWorkoutActivityType` to the human-readable activity name the
-/// server uses as `workouts.name`. Falls back to `"Workout"` for types we
-/// don't enumerate explicitly — those are rare on Apple Watch and the
-/// server treats `name` as a free-form string, so a generic label degrades
-/// gracefully (the workout still records, just without a specific filter
-/// label in `list_workout_types`).
+/// server uses as `workouts.name`. Every HealthKit type has a name of its own:
+/// the server compares a workout with earlier ones of the same name, so two
+/// sports under one name would be compared with each other. `"Workout"` is
+/// left for types newer than this build; the server compares those with nothing.
 ///
 /// The strings match the server's canonical names: the Apple Health XML
 /// importer (`internal/applehealth/parse.go::workoutName`) and the Health
@@ -125,7 +124,7 @@ nonisolated func workoutDisplayName(_ type: HKWorkoutActivityType, isIndoor: Boo
     case .flexibility:                      return "Flexibility"
     case .mindAndBody:                      return "Mind and Body"
     case .dance, .socialDance,
-         .cardioDance:                      return "Dance"
+         .cardioDance, .danceInspiredTraining: return "Dance"
     case .tennis:                           return "Tennis"
     case .basketball:                       return "Basketball"
     case .soccer:                           return "Soccer"
@@ -136,7 +135,8 @@ nonisolated func workoutDisplayName(_ type: HKWorkoutActivityType, isIndoor: Boo
     case .martialArts:                      return "Martial Arts"
     case .climbing:                         return "Climbing"
     case .crossTraining:                    return "Cross Training"
-    case .mixedCardio:                      return "Mixed Cardio"
+    case .mixedCardio,
+         .mixedMetabolicCardioTraining:     return "Mixed Cardio"
     case .skatingSports:                    return "Skating"
     case .snowSports:                       return "Snow Sports"
     case .surfingSports:                    return "Surfing"
@@ -145,6 +145,48 @@ nonisolated func workoutDisplayName(_ type: HKWorkoutActivityType, isIndoor: Boo
     case .downhillSkiing:                   return "Downhill Skiing"
     case .equestrianSports:                 return "Equestrian Sports"
     case .underwaterDiving:                 return "Underwater Diving"
+    // Spelled as the server's XML importer splits the HealthKit names.
+    case .archery:                           return "Archery"
+    case .australianFootball:                return "Australian Football"
+    case .badminton:                         return "Badminton"
+    case .barre:                             return "Barre"
+    case .bowling:                           return "Bowling"
+    case .cooldown:                          return "Cooldown"
+    case .cricket:                           return "Cricket"
+    case .crossCountrySkiing:                return "Cross Country Skiing"
+    case .curling:                           return "Curling"
+    case .discSports:                        return "Disc Sports"
+    case .fencing:                           return "Fencing"
+    case .fishing:                           return "Fishing"
+    case .fitnessGaming:                     return "Fitness Gaming"
+    case .golf:                              return "Golf"
+    case .gymnastics:                        return "Gymnastics"
+    case .handCycling:                       return "Hand Cycling"
+    case .handball:                          return "Handball"
+    case .hockey:                            return "Hockey"
+    case .hunting:                           return "Hunting"
+    case .jumpRope:                          return "Jump Rope"
+    case .lacrosse:                          return "Lacrosse"
+    case .paddleSports:                      return "Paddle Sports"
+    case .pickleball:                        return "Pickleball"
+    case .preparationAndRecovery:            return "Preparation And Recovery"
+    case .racquetball:                       return "Racquetball"
+    case .rugby:                             return "Rugby"
+    case .sailing:                           return "Sailing"
+    case .snowboarding:                      return "Snowboarding"
+    case .softball:                          return "Softball"
+    case .squash:                            return "Squash"
+    case .swimBikeRun:                       return "Swim Bike Run"
+    case .tableTennis:                       return "Table Tennis"
+    case .taiChi:                            return "Tai Chi"
+    case .trackAndField:                     return "Track And Field"
+    case .transition:                        return "Transition"
+    case .volleyball:                        return "Volleyball"
+    case .waterFitness:                      return "Water Fitness"
+    case .waterPolo:                         return "Water Polo"
+    case .wheelchairRunPace:                 return "Wheelchair Run Pace"
+    case .wheelchairWalkPace:                return "Wheelchair Walk Pace"
+    case .wrestling:                         return "Wrestling"
     case .other:                            return "Other"
     default:                                return "Workout"
     }
